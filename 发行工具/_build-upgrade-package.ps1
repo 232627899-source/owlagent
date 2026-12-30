@@ -293,6 +293,22 @@ $RenamedFrom = [ordered]@{ '启动 OwlAgent-云服务器版.cmd' = '启动 OwlAg
 foreach($n in @($RenamedFrom.Keys)){ if(-not (Test-Path -LiteralPath (Join-Path $PayloadDir $RenamedFrom[$n]))){ $RenamedFrom.Remove($n) } }
 $StartNames = @($Primary) + @($RenamedFrom.Keys | Where-Object { $RenamedFrom[$_] -eq $Primary })
 function Get-StartName { return ($StartNames | Where-Object { Test-Path -LiteralPath (Join-Path $Old $_) -PathType Leaf } | Select-Object -First 1) }
+function Show-OwlStartHint([switch]$Cancelled) {
+  $name = Get-StartName
+  if($Primary -eq '启动 OwlAgent-云服务器.cmd'){
+    if($Cancelled){ L '    如果服务已停止，需要重新启动时请先核对原访问方式。' }
+    L '    请沿用原访问方式。'
+    $secure = '启动 OwlAgent-HTTPS反向代理.cmd', '启动 OwlAgent-HTTPS域名版.cmd' |
+      Where-Object { Test-Path -LiteralPath (Join-Path $Old $_) -PathType Leaf } | Select-Object -First 1
+    if($secure){ L ('    HTTPS 请双击「' + $secure + '」启动。') }
+    else { L '    HTTPS 用户请先核对原 HTTPS 入口，请勿改用明文 HTTP。' }
+    L ('    明文 HTTP 仅限可信隔离网络。原来使用明文 HTTP 时，双击「' + $name + '」启动。')
+  } elseif($Cancelled){
+    L ('    它也可能已经停下了。想接着用但打不开时，双击「' + $name + '」启动。')
+  } else {
+    L ('    现在可以像平时一样，双击「' + $name + '」启动使用。')
+  }
+}
 # 中断可能恰好发生在写启动器时。先认目录，再核对中断记录和完整备份，不能单凭目录名放行。
 $missingStart = -not (Get-StartName)
 $otherKind = if($Primary -eq '启动 OwlAgent.cmd'){ $cloudFound } else { $desktopFound }
@@ -1050,7 +1066,7 @@ if($NoStop){
         if($ans -notmatch '^[Yy]$'){
           L '    [已取消] 程序没有改动。OwlAgent 可能还在运行，等任务做完后双击「停止 OwlAgent.cmd」，再重新运行。'
           if($Interrupted){ L '    上次没有换完，现在的程序不完整，做完之前请不要启动 OwlAgent。' }
-          else { L ('    它也可能已经停下了。想接着用但打不开时，双击「' + (Get-StartName) + '」启动。') }
+          else { Show-OwlStartHint -Cancelled }
           exit 1
         }
         $left = @(Get-OwnStragglers)    # 等回答的时候可能已经有变化
@@ -1461,7 +1477,7 @@ if(($LostPorts.Count + $BadPorts.Count) -gt 0){
   L '         都已原样保留，无需重新配置。'
 }
 L ''
-L ('    现在可以像平时一样，双击「' + (Get-StartName) + '」启动使用。')
+Show-OwlStartHint
 L '    ====================================================================='
 exit 0
 } finally {
@@ -1493,11 +1509,11 @@ OwlAgent · @@KINDLABEL@@ 升级包使用说明
      例如程序在 D:\OwlAgent，升级包可解压到 D:\OwlAgent-升级包。保留包内所有文件。
   2. 双击「一键升级.cmd」。
   3. 在弹出的窗口里，选择你「已经安装好的 OwlAgent」文件夹
-     （就是你平时双击「@@PRIMARY@@」启动的那个文件夹，里面有 app、runtime 等）。
+     （@@FOLDERHINT@@，里面有 app、runtime 等）。
      不要选升级包、payload、源码目录或 _upgrade-prev 内的程序副本。
      也可以将原安装文件夹直接拖到「一键升级.cmd」图标上，省去选择。
   4. 按提示确认，等它跑完，看到「升级成功」即可。
-  5. 之后照常双击「@@PRIMARY@@」启动，一切配置和数据都还在。
+  5. @@STARTHINT@@
 
 三、它做什么 / 不做什么
   · 会更新：程序文件（app、runtime、启动脚本）——即软件本体。
@@ -1538,7 +1554,13 @@ OwlAgent · @@KINDLABEL@@ 升级包使用说明
   · 建议升级前先停止程序，另存安装目录中的 data 和 cert（如有）。这些文件可能含有密钥，请妥善保管。
   · 若 app 或 _upgrade-prev\app 内有 portable.flag 或 data，请先备份当前安装和上一版，核对并迁移便携资料。不要直接删除。
 '@
-WriteTxt "$UP\升级说明.txt" ($noteTemplate.Replace('@@PRIMARY@@', $PrimaryLauncher).Replace('@@KINDLABEL@@', $KindLabel))
+$folderHint = "就是你平时双击「$PrimaryLauncher」启动的那个文件夹"
+$startHint = "之后照常双击「$PrimaryLauncher」启动，一切配置和数据都还在。"
+if($PrimaryLauncher -eq $cloudLauncher){
+  $folderHint = '原云服务器程序目录'
+  $startHint = "请沿用原访问方式。HTTPS 请双击「启动 OwlAgent-HTTPS反向代理.cmd」启动。明文 HTTP 仅限可信隔离网络，原来使用明文 HTTP 时请双击「$PrimaryLauncher」。"
+}
+WriteTxt "$UP\升级说明.txt" ($noteTemplate.Replace('@@FOLDERHINT@@', $folderHint).Replace('@@STARTHINT@@', $startHint).Replace('@@KINDLABEL@@', $KindLabel))
 
 Step "3/5 体积统计"
 $sz = (Get-ChildItem -LiteralPath $UP -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum

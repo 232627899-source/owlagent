@@ -180,7 +180,7 @@ def require_kernel(windows_hint: str) -> Path:
 def kernel_missing_text() -> str:
     """有程序、没有渲染内核时怎么说。"""
     if os.name == "nt":
-        return "三维动画组件不完整（缺运行环境），请重新安装「三维动画组件包」。"
+        return "三维动画组件缺少渲染内核。请核对自行准备的三维运行时是否完整。"
     offered = (sys.platform == "darwin" and platform.machine() == "arm64") or (sys.platform.startswith("linux") and platform.machine() == "x86_64")
     if not offered:
         return ("没找到渲染内核：官方的 Blender 5.2 只有 macOS（苹果芯片）和 Linux（x86_64）两种，这台机器的处理器没有对应的安装包，三维动画用不了。"
@@ -859,9 +859,9 @@ def _run_step(home: Path, data: Path, action: str, args: dict):
 
 def _check(home: Path | None) -> str:
     if home is None:
-        return "这台电脑上的 OwlAgent 没有带三维动画组件（渲染内核 + 程序 + 素材，约 1.3GB），所以现在做不了三维动画。" + toolpaths.install_hint(
+        return "这台电脑上的 OwlAgent 没有带三维动画组件。此功能需要另行准备有权使用的运行时和素材。" + toolpaths.install_hint(
             "animation",
-            "请解压 OwlAgent-components.zip，双击「一键配置.exe」，选择主程序解压根目录，勾选「三维动画与听写」。开发环境运行 node scripts/prepare-animation-runtime.mjs --source <三维动画生成程序文件夹>。"
+            "Windows 的可选依赖包不含此组件。开发环境可运行 node scripts/prepare-animation-runtime.mjs --source <三维动画生成程序文件夹>。"
         )
     data = data_root()
     _seed(home, data)
@@ -870,7 +870,7 @@ def _check(home: Path | None) -> str:
     probe = videoqa._ffprobe_bin(ffmpeg)
     tools_ok = os.path.isfile(str(ffmpeg)) and os.path.isfile(str(probe))
     rows.append("视频处理组件：" + ("齐全。" if tools_ok else "不齐（缺编码程序或探测程序），加字幕、出成片这几步会失败，"
-                + toolpaths.install_hint("media", "请重新安装「三维动画组件包」；还不行再重装 OwlAgent。")))
+                + toolpaths.install_hint("media", "请用「一键安装依赖.cmd」安装「音视频处理」。")))
     code, lines = _run(home, data, ["doctor"], progress=False, timeout=240)
     # 听写核对、视频处理组件上面各有一行单独说，不重复算进「缺」
     missing = [line.strip() for line in lines if "缺！" in line and "听写" not in line and "ffmpeg" not in line]

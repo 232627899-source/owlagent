@@ -870,7 +870,7 @@ test('平台判断：musl、过旧的系统、Windows 都如实拒绝', () => {
   assert.equal(systemProblem({ glibc: '2.28' }, { platform: 'linux', glibc: '2.41' }), '');
   assert.match(systemProblem({ macos: '14.0' }, { platform: 'darwin', macos: '13.6' }), /13\.6/);
   assert.equal(systemProblem({ macos: '14.0' }, { platform: 'darwin', macos: '27.0' }), '');
-  assert.throws(() => platformKey({ platform: 'win32', arch: 'x64' }), /一键配置/);
+  assert.throws(() => platformKey({ platform: 'win32', arch: 'x64' }), /OwlAgent-public-windows-dependencies\.zip.*一键安装依赖\.cmd/);
   assert.throws(() => platformKey({ platform: 'linux', arch: 'riscv64' }), /没有适合/);
 });
 

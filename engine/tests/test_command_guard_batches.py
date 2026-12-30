@@ -242,6 +242,27 @@ class TestCommandBatches(unittest.TestCase):
                 with self.subTest(length=len(line), budget=limit):
                     self.assertEqual(state(line, limit, True), state(line, limit, False))
 
+    def test_outer_cmd_wrapper_preserves_arguments_and_budget(self):
+        def trace(text, limit, readonly):
+            around = shellscan._Around(host=True, readonly=readonly)
+            cmd = shellscan._Cmd("C:/work", shellscan._windows_env(), True, [], [limit], around=around)
+            with mock.patch.object(cmd, "posix", wraps=cmd.posix) as handoff:
+                try:
+                    cmd.run(text)
+                    exhausted = False
+                except OverflowError:
+                    exhausted = True
+                return handoff.call_args_list, list(cmd.budget), exhausted, cmd.cwd, segments(cmd.out)
+
+        for prefix, tail in (("env " * 64, "-S 'echo   hello world'"), ("\tEnV ", "-S 'unfinished"),
+                             ("env ", "echo 'a' & cd next"), ("env ", "echo 'file' > out"),
+                             ("env ", "echo '%CD%'"), ("sudo ", "env echo 'word'")):
+            text = prefix + "note " * 52 + tail
+            cost = len(text) + 1
+            for limit in (0, cost - 1, cost, cost + 1, 4096):
+                with self.subTest(prefix=prefix, tail=tail, budget=limit):
+                    self.assertEqual(trace(text, limit, True), trace(text, limit, False))
+
     def test_nested_groups_return_to_the_outer_word(self):
         for op, close in (("(", ")"), ("{", "}")):
             plain = ("part " + op) * 80 + "body"

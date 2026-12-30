@@ -221,5 +221,13 @@ test('桌面包和云端包用的是同一份停止脚本，桌面包带使用�
   assert.match(build, /\$pkgRootKeep = @\([^)]*'使用说明\.txt'/);
   assert.match(build, /WriteCmd "\$PKG\\使用说明\.txt"/);
   const guide = read('发行工具', 'windows', '使用说明.txt');
-  for (const name of ['启动 OwlAgent.cmd', '停止 OwlAgent.cmd', '一键升级.cmd', '一键配置.exe']) assert.ok(guide.includes(name), name);
+  for (const name of ['启动 OwlAgent.cmd', '停止 OwlAgent.cmd', '一键升级.cmd']) assert.ok(guide.includes(name), name);
+  const cloud = read('发行工具', '云端启动文件', '云服务器部署说明.txt');
+  const cloudBuild = read('scripts', 'build-cloud-package.ps1');
+  assert.equal(/\$guide = @'\n([\s\S]*?)\n'@/.exec(cloudBuild)?.[1], cloud, '云端包内说明应与打包模板一致');
+  for (const text of [guide, cloud]) {
+    assert.ok(text.includes('OwlAgent-public-windows-dependencies.zip'));
+    assert.ok(text.includes('一键安装依赖.cmd'));
+    assert.doesNotMatch(text, /OwlAgent-components\.zip|一键配置\.exe/);
+  }
 });

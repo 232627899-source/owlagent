@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// macOS / Linux 的可选组件安装器（Windows 用「一键配置.exe」）。
+// macOS / Linux 的可选组件安装器。Windows 发行版使用「一键安装依赖.cmd」。
 //
 //   node scripts/install-optional.mjs --list            看有哪些组件、装没装、要下载多少
 //   node scripts/install-optional.mjs media voice       安装这两个
@@ -43,7 +43,7 @@ const mb = (bytes) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math
 export function platformKey(facts = {}) {
   const platform = facts.platform ?? process.platform;
   const arch = facts.arch ?? process.arch;
-  if (platform === 'win32') fail('Windows 请使用「一键配置.exe」。这个脚本只用于 macOS 和 Linux。');
+  if (platform === 'win32') fail('Windows 请完整解压 OwlAgent-public-windows-dependencies.zip，运行「一键安装依赖.cmd」。源码中的同一入口为 scripts/windows-setup/Install-Dependencies.cmd。');
   if (!['darwin', 'linux'].includes(platform) || !['arm64', 'x64'].includes(arch)) fail(`没有适合这台机器的组件（${platform} ${arch}）。支持 macOS 和 Linux 的 arm64、x64。`);
   return `${platform}-${arch}`;
 }

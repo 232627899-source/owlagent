@@ -2412,6 +2412,12 @@ class _Cmd(_Removals):
                 self.spend(min(len(s), max(self.budget[0], 0)) + 1)
                 return self.outside(name, s[lead_word.end():])
             if not self.depth:
+                # 外层包装程序只把原文交给 posix。sudo 等需要在 cmd 中逐词检查的命令仍走原流程。
+                # 限定无变量、转义、重定向或分段的单行。单引号仍由原来的 _argv 处理。
+                if (name in _WRAPPERS and name not in _CMD_LEADS and name not in self.skip and "'" in s
+                        and re.fullmatch(r"[A-Za-z0-9_./:\\ '\t-]+", s)):
+                    self.spend(min(len(s), max(0, self.budget[0])) + 1)
+                    return self.posix(_argv(s[lead_word.start(1):], "\"'"))
                 # cmd 的 cd 后面整行都是目录，分号也是目录文字。双层外壳对这行另按自己的规则拆。
                 if name in _CD and name not in self.skip and _SIMPLE_CD.fullmatch(s, lead_word.end()):
                     self.spend(min(len(s), max(self.budget[0], 0)) + 1)

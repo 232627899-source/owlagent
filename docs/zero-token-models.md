@@ -4,8 +4,8 @@ QA22 · 2026-12-30 UTC
 
 ## 添加模型
 
-1. 在模型配置中选择零词元，确认基础地址为 `https://zzq.si/v1`。这里只填写基础地址，不要再拼接 `/models` 或 `/chat/completions`。
-2. 在本机填写密钥并测试连接。OwlAgent 根据这把密钥从 [GET /v1/models](https://zzq.si/docs/api-reference/models) 取得型号。核对模型 ID 和用途后，再分配对话、编程、图像等角色。
+1. 在「模型配置」中点「添加模型」，选择「零词元大模型」。预设已固定基础地址为 `https://zzq.si/v1`，无需另填或拼接路径。「注册获取 API Key」是推荐链接，旁边的「配置文档」可直接打开服务商文档。
+2. 在本机填写 API Key，点「测试连通」。OwlAgent 通过 [GET /v1/models](https://zzq.si/docs/api-reference/models) 获取当前密钥可用的型号。核对所选型号和用途后点「保存」。
 3. 如果在服务商目录中能看到型号，却无法绑定，请检查当前密钥所属分组、服务商是否已为该账户开放，以及下表中的接口支持状态。请勿把密钥写到反馈、截图或源码中。
 
 [公开目录](https://zzq.si/models)这次列出 164 个 ID，应用的内置目录已全部收录。按应用的预设分组，Claude 有 18 个，OpenAI 有 29 个，国内组有 117 个。相比上次增加 10 个，未移除任何型号。143 个型号至少有一种用途通过了离线请求构造检查。其余 21 个只供识别，包括实时会话、专用配音、语音克隆、三维后处理等，应用会阻止不兼容的用途。
@@ -14,7 +14,7 @@ QA22 · 2026-12-30 UTC
 
 ## Setup
 
-Choose ZeroToken in model settings. Use `https://zzq.si/v1` as the base URL, enter your own key locally and test the connection. Assign a role only after reviewing the models returned for your key. Availability depends on the account, access group and current service. Keep credentials out of screenshots and issue reports. The registration link in the application includes a referral code.
+In **Model setup**, choose **Add model** and then **ZeroToken models**. This preset already uses `https://zzq.si/v1`. There is no URL to enter. **Register for an API key** is a referral link. **Setup guide** opens the provider documentation. Enter your own API key, select **Test connection**, review the returned models and their assigned roles, then save your selection. Availability depends on your account, access group and service. Keep credentials out of screenshots and issue reports.
 
 OwlAgent recognizes all 164 public IDs in the snapshot. The offline checks covered request construction for 143 models. The remaining 21 are listed for identification and cannot be assigned to an incompatible role. No paid generation, account permissions, service quality, or live pricing were tested. Endpoint paths below identify requests made by the adapters. They are not values to paste into the base URL field.
 

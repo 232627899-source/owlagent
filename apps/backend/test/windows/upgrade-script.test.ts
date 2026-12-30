@@ -265,6 +265,8 @@ test('升级、换回、再升级：程序各是完整的一版，停止标记�
   assert.match(r.text, /请不要关闭本窗口/);
   assert.match(r.text, /换回上一版\.cmd/);
   assert.equal(launcherAt(r.text, DESKTOP), 'v2:1');
+  assert.ok(r.text.includes('双击「' + DESKTOP + '」启动使用。'));
+  assert.doesNotMatch(r.text, /明文 HTTP|请沿用原访问方式/);
   assert.ok(sameBytes(path.join(s.prev, 'root/_stop.ps1'), originalStop), '备份必须保留旧版停止脚本');
   assert.ok(sameBytes(path.join(s.old, '_stop.ps1'), path.join(base, '停止脚本新版.ps1')), '升级应安装新版停止脚本');
 
@@ -790,6 +792,10 @@ test('旧名字启动器的云端安装：能升级，端口带到新名字，�
   assert.equal(versionAt(s.old), 'v2', r.text);
   assert.deepEqual([CLOUD, CLOUD_OLD, HTTPS].map((name) => launcherAt(r.text, name)), ['v2:9123', 'v2:9123', 'v2:8787'], r.text);
   assert.match(r.text, /以后改端口，请改新名字那份/);
+  assert.ok(r.text.includes('请沿用原访问方式。'));
+  assert.ok(r.text.includes('HTTPS 请双击「' + HTTPS + '」启动。'));
+  assert.ok(r.text.includes('明文 HTTP 仅限可信隔离网络。'));
+  assert.doesNotMatch(r.text, /像平时一样，双击「启动 OwlAgent-云服务器/);
   assert.equal(fs.statSync(path.join(s.old, 'data/app/stop-new.log')).size, 9123, '停止时用的不是旧启动器里的端口');
 
   r = await go(s, { pack: 'cloud', rollback: true, yes: true });
@@ -797,6 +803,8 @@ test('旧名字启动器的云端安装：能升级，端口带到新名字，�
   assert.equal(versionAt(s.old), 'v1', r.text);
   assert.deepEqual([CLOUD, CLOUD_OLD, HTTPS].map((name) => launcherAt(r.text, name)), [undefined, 'v1:9123', undefined], '新版才有的启动文件要收走');
   assert.match(r.text, new RegExp(`双击「${CLOUD_OLD}」启动`));
+  assert.match(r.text, /请先核对原 HTTPS 入口/);
+  assert.ok(!r.text.includes('双击「' + HTTPS + '」启动'), '回到没有该启动器的旧版后不应指向不存在的文件');
 });
 
 test('打包时跑的升级验证：桌面版和云端版的用例都跑得完、全过；用例自己出错只记一条红，不中断整道验证', options, async () => {
