@@ -10626,7 +10626,7 @@ test('搜索命中的字在标题/片段里高亮·大小写不敏感·多处都
     .readFileSync(new URL('../../frontend/src/components/ConversationSidebar.vue', import.meta.url), 'utf8')
     .replace(/\r\n/g, '\n');
   assert.ok(side.includes("import { highlightParts } from '../utils/highlight'"), '侧栏要引入 highlightParts');
-  assert.ok(side.includes("highlightParts(c.title || '新对话', query)"), '标题要按搜索词高亮');
+  assert.ok(side.includes("highlightParts(conversationLabel(c.title), query)"), '标题和当前语言的默认对话名都要按搜索词高亮');
   assert.ok(side.includes('highlightParts(snippetFor(c), query)'), '内容命中片段要按搜索词高亮');
   // 命中段用 <mark class="cs-hit"> + 文本插值 {{ }}（自动转义），绝不用 v-html 塞用户内容 → 杜绝 XSS
   assert.ok(side.includes('<mark v-if="tp.hit" class="cs-hit">{{ tp.text }}</mark'), '标题命中段用 <mark> + 文本插值渲染（自动转义防 XSS）');

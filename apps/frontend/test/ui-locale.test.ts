@@ -1,11 +1,37 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compileTemplate, parse } from 'vue/compiler-sfc';
-import { toDisplayString } from 'vue';
+import { computed, toDisplayString } from 'vue';
 import { formatUi, normalizeLocale, setUiLocale, ui } from '../src/i18n/ui';
 import { transformUiTemplate } from '../ui-template';
 import { effectiveJobCron, humanSchedule } from '../src/utils/jobSchedule';
 import { unsavedNoteText } from '../src/utils/pptEditorNav';
+import { conversationLabel } from '../src/utils/conversationHistory';
+import { highlightParts } from '../src/utils/highlight';
+
+test('未命名会话的搜索与高亮跟随界面语言，已有标题与用户文本不被翻译', async () => {
+  const title = computed(() => conversationLabel(''));
+  const query = 'nEw cHaT';
+  const matches = computed(() => title.value.toLowerCase().includes(query.toLowerCase()));
+  const custom = ['新对话', 'New chat', '设置', '  <b>报价</b> & Q4  '];
+  try {
+    await setUiLocale('zh-CN', false);
+    assert.equal(title.value, '新对话');
+    assert.equal(matches.value, false);
+    assert.deepEqual(highlightParts(title.value, '新对话'), [{ text: '新对话', hit: true }]);
+    await setUiLocale('en', false);
+    assert.equal(matches.value, true);
+    assert.equal(conversationLabel(null), 'New chat');
+    assert.equal(conversationLabel(undefined), 'New chat');
+    assert.deepEqual(highlightParts(title.value, query), [{ text: 'New chat', hit: true }]);
+    assert.deepEqual(custom.map(conversationLabel), custom);
+    await setUiLocale('zh-CN', false);
+    assert.equal(matches.value, false);
+    assert.deepEqual(custom.map(conversationLabel), custom);
+  } finally {
+    await setUiLocale('zh-CN', false);
+  }
+});
 
 test('切换语言只改变计划的显示文字，保留原始频率、时间和编辑前的表达式', () => {
   const cases = [

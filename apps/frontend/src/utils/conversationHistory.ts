@@ -3,6 +3,11 @@ import { reactive, ref, watch, onScopeDispose, type Ref } from 'vue';
 import { apiGet } from '../api/client';
 import type { Conversation } from './conversation';
 
+/** 只翻译缺省标题。用户命名的标题即使与界面文案相同，也必须保留原文。 */
+export function conversationLabel(title: string | null | undefined): string {
+  return title || uiText('新对话');
+}
+
 export const RECENT_COUNT = 60;
 export interface HistoryPage {
   conversations: Conversation[];

@@ -5,7 +5,7 @@ import { onEnter, onEscape } from '../utils/panelStack'; // 回车提交守卫�
 import { stepMenuFocus } from '../utils/focusScope';
 import OwlSign from './chat/OwlSign.vue';
 import { ICONS } from '../utils/icons';
-import { useHistorySearch, type HistoryHit } from '../utils/conversationHistory';
+import { conversationLabel, useHistorySearch, type HistoryHit } from '../utils/conversationHistory';
 import { formatConvTime, formatFullTimeMin } from '../utils/datetime';
 import { highlightParts } from '../utils/highlight';
 import { stripThink } from '../utils/markdown';
@@ -190,7 +190,7 @@ const localHits = computed(() => {
   const results = new Map<string, string>();
   if (!q) return results;
   for (const c of props.conversations) {
-    if ((c.title || '').toLowerCase().includes(q)) {
+    if (conversationLabel(c.title).toLowerCase().includes(q)) {
       results.set(c.id, '');
       continue;
     }
@@ -539,7 +539,7 @@ onBeforeUnmount(() => {
           :class="{ on: c.id === currentId, sel: selected.has(c.id), editing: editingId === c.id }"
           :data-id="c.id"
           role="group"
-          :aria-label="c.title || '新对话'"
+          :aria-label="conversationLabel(c.title)"
           :aria-current="c.id === currentId ? 'true' : undefined"
           :tabindex="editingId === c.id ? -1 : 0"
           aria-keyshortcuts="Enter Space"
@@ -553,7 +553,7 @@ onBeforeUnmount(() => {
           @touchcancel="cancelLp"
         >
           <button type="button" role="checkbox" class="cs-check" :class="{ checked: selected.has(c.id) }" title="选择"
-            :aria-checked="selected.has(c.id)" :aria-label="'选择 ' + (c.title || '新对话')" @click.stop="toggleSel(c.id)"></button>
+            :aria-checked="selected.has(c.id)" :aria-label="'选择 ' + conversationLabel(c.title)" @click.stop="toggleSel(c.id)"></button>
           <span v-if="generatingSet.has(c.id)" class="cs-gen" title="生成中…"></span>
 
           <!-- 删除确认条（防手滑）：点垃圾桶进入此态，需再点"删除"才真删 -->
@@ -575,9 +575,9 @@ onBeforeUnmount(() => {
           />
           <template v-else>
             <span class="cs-title">
-              <span class="cs-name" :class="{ wrapping: wrapTitles || query.trim() }" :title="c.title || '新对话'"
+              <span class="cs-name" :class="{ wrapping: wrapTitles || query.trim() }" :title="conversationLabel(c.title)"
                 ><span v-if="c.pinned" class="cs-pin" title="已置顶" v-html="ICONS.pin"></span
-                ><template v-for="(tp, ti) in highlightParts(c.title || $ui('新对话'), query)" :key="'t' + ti"
+                ><template v-for="(tp, ti) in highlightParts(conversationLabel(c.title), query)" :key="'t' + ti"
                   ><mark v-if="tp.hit" class="cs-hit">{{ tp.text }}</mark
                   ><template v-else>{{ tp.text }}</template></template
                 ></span
@@ -632,9 +632,9 @@ onBeforeUnmount(() => {
   <!-- 右键菜单 -->
   <template v-if="ctxMenu">
     <div class="cs-ctx-backdrop" @click="ctxMenu = null" @contextmenu.prevent="ctxMenu = null"></div>
-    <div ref="ctxPanel" class="cs-ctx" role="menu" tabindex="-1" :aria-label="(ctxMenu.c.title || '新对话') + '的操作'"
+    <div ref="ctxPanel" class="cs-ctx" role="menu" tabindex="-1" :aria-label="conversationLabel(ctxMenu.c.title) + '的操作'"
          :style="{ '--x': `${ctxMenu.x}px`, '--y': `${ctxMenu.y}px` }" @keydown="ctxPanel && stepMenuFocus($event, ctxPanel)" @keydown.tab.prevent="ctxMenu = null" @keydown.esc.stop.prevent="ctxMenu = null">
-      <div class="cs-ctx-title">{{ ctxMenu.c.title || '新对话' }}</div>
+      <div class="cs-ctx-title">{{ conversationLabel(ctxMenu.c.title) }}</div>
       <button class="cs-ctx-item" type="button" role="menuitem" @click="ctxPin">
         <span class="ic" v-html="ICONS.pin"></span>{{ ctxMenu.c.pinned ? '取消置顶' : '置顶' }}
       </button>
