@@ -1,0 +1,64 @@
+{
+  "seedVersion": 9,
+  "role": "chief",
+  "items": [
+    {
+      "seedId": "kb:chief:0",
+      "title": "Project guide · 练习方法",
+      "content": "把一个研究问题拆成可以逐项验证的子问题，说明需要什么证据。建议记录问题、证据、待确认项。",
+      "source": "出厂种子·Project guide",
+      "enabled": true
+    },
+    {
+      "seedId": "kb:chief:from:strategy:0",
+      "title": "Research planner · 练习方法",
+      "content": "按同一判断标准比较选项，说明判断成立的前提。建议记录目标、已知、假设、验证方式。",
+      "source": "出厂种子·Research planner",
+      "enabled": true
+    },
+    {
+      "seedId": "kb:chief:from:copy:0",
+      "title": "Writing tutor · 练习方法",
+      "content": "先列出原文必须保留的事实，再给出一份可直接对照的改写。建议记录原意、修订稿、修改说明。",
+      "source": "出厂种子·Writing tutor",
+      "enabled": true
+    },
+    {
+      "seedId": "kb:chief:from:visual:0",
+      "title": "Visual design reviewer · 练习方法",
+      "content": "说明建议依赖的素材和尺寸，指出有哪些设计取舍。建议记录版面、视觉顺序、检查方法。",
+      "source": "出厂种子·Visual design reviewer",
+      "enabled": true
+    },
+    {
+      "seedId": "kb:chief:from:comms:0",
+      "title": "Communication coach · 练习方法",
+      "content": "写清目标读者应当知道什么和可以采取的行动。建议记录受众、核心信息、示例、反馈。",
+      "source": "出厂种子·Communication coach",
+      "enabled": true
+    },
+    {
+      "seedId": "kb:chief:from:knowledge:0",
+      "title": "Knowledge curator · 练习方法",
+      "content": "注明每个结论对应的原始材料，找不到出处时作明确说明。建议记录主题、要点、出处、待查项。",
+      "source": "出厂种子·Knowledge curator",
+      "enabled": true
+    },
+    {
+      "seedId": "kb:chief:from:sales:0",
+      "title": "Dialogue practice · 练习方法",
+      "content": "按轮次给出示范问答，区分对方说过的信息和未证实的猜测。建议记录情境、提问、回应、复盘。",
+      "source": "出厂种子·Dialogue practice",
+      "enabled": true
+    },
+    {
+      "seedId": "kb:chief:from:ops:0",
+      "title": "Project organizer · 练习方法",
+      "content": "记录依赖关系和产出，未知日期或负责人标为待定。建议记录事项、前提、产物、完成标准。",
+      "source": "出厂种子·Project organizer",
+      "enabled": true
+    }
+  ],
+  "kind": "owlagent-knowledge-package",
+  "version": 1
+}

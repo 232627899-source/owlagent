@@ -1,0 +1,91 @@
+:where(.model-ui) :where(.purpose-nav,.library,.providers-page,.append-page,.add-switch,.ph) button {
+  padding:0; background:transparent; border:0; font:inherit; cursor:pointer; color:inherit;
+}
+.model-ui .model-title { display:flex; align-items:center; flex-wrap:wrap; gap:4px 9px; max-width:100%; min-width:0; }
+.model-ui .ph .add { margin-block:0; }
+.model-ui .ph .head-btn { line-height:1.5; }
+.model-ui .switches select { padding-block:5px; }
+/* 只管模型面板自己的控件，里面嵌的服务商表单有自己的排版。 */
+.model-ui :is(.library,.providers-page,.append-page) button:disabled { cursor:default; opacity:.5; }
+.model-ui :is(.library,.providers-page,.append-page) button:not(:disabled) { cursor:pointer; }
+/* 列表会滚动裁边，焦点圈往里画才看得全。 */
+.model-ui :is(.library,.providers-page,.append-page) button:focus-visible { outline-offset:-3px; }
+.model-ui .filters {
+  display:flex; align-items:center; gap:8px; min-width:0; padding:14px var(--model-pad) 10px;
+}
+.model-ui .filters .model-select { min-width:0; max-width:18%; width:132px; }
+.model-ui .filters .provider-filter { max-width:24%; width:184px; }
+/* 圆角不用整圆：长名称折成两三行时，字会碰到弧线。20px 在单行时照样是胶囊。 */
+.model-ui .filters .model-select .model-trigger { border-radius:20px; padding-inline:14px 11px; }
+.model-ui .filters .model-trigger .value { word-break:normal; }
+.model-ui .filters .query-row { flex:1; display:flex; gap:10px; align-items:center; min-width:0; }
+.model-ui .filters .reset { padding:6px 0; font-size:var(--font-caption); flex:none; }
+.model-ui .model-search {
+  display:flex; align-items:center; flex:1; min-width:0; gap:8px; height:34px; padding:0 10px 0 12px;
+  background:var(--chip-bg); border:1px solid transparent; border-radius:var(--button-radius); color:var(--fg-dim);
+}
+.model-ui .model-search:focus-within { background:var(--input-bg); border-color:color-mix(in srgb,var(--primary-fill) 70%,transparent); box-shadow:var(--focus-ring); }
+.model-ui .model-search span,.model-ui .model-search svg { width:16px; height:16px; display:block; flex:none; }
+.model-ui .model-search input[type=search] {
+  flex:1; width:100%; min-width:0; height:100%; padding:0; border:0; background:none; color:var(--fg);
+  box-shadow:none; outline:0; min-height:0;
+}
+.model-ui .model-search input::-webkit-search-cancel-button { display:none; }
+.model-ui .model-search button { font:20px/1 system-ui; padding:4px; color:var(--fg-dim); }
+.model-ui .model-search button:hover { color:var(--fg); }
+.model-ui kbd { font:inherit; font-size:var(--font-caption); color:var(--fg-dim); white-space:nowrap; padding:0 2px; }
+.model-ui .text-btn { color:var(--action-ink); font-weight:500; }
+.model-ui .text-btn:hover:not(:disabled) { color:var(--fg); }
+/* 三种按钮要分开写：合成一个 :is()，整组权重按 button.compact 算，会把下面的蓝底、红底盖成灰的。 */
+.model-ui button.compact,.model-ui .red-btn,.model-ui .blue-btn {
+  min-height:32px; padding:6px 15px; font-weight:500; border-radius:var(--button-radius); background:var(--chip-bg); color:var(--fg); white-space:nowrap; border:0;
+}
+.model-ui button.compact:hover:not(:disabled) { background:var(--chip-hover); }
+.model-ui .red-btn { color:#fff; background:var(--danger-fill); }
+.model-ui .red-btn:hover:not(:disabled) { filter:brightness(1.06); }
+.model-ui .blue-btn { color:#fff; background:var(--primary-fill); }
+.model-ui .blue-btn:hover:not(:disabled) { background:var(--primary-hover); }
+.model-ui .end-actions { display:flex; align-items:center; justify-content:flex-end; gap:10px; flex-wrap:wrap; margin-top:12px; }
+.model-ui .warning,.model-ui .confirm .warning { color:var(--danger); }
+/* 提示条和下面的列表对齐，不顶到两边 */
+.model-ui .feedback { flex:none; margin:0 var(--model-pad) 10px; padding:8px 14px; border-radius:10px; font-size:var(--font-caption); color:var(--fg); background:var(--ui-selected); overflow-wrap:anywhere; }
+.model-ui .no-results { display:flex; flex-direction:column; gap:10px; padding:clamp(22px,9vh,88px) 10px; align-items:center; color:var(--fg-dim); text-align:center; }
+.model-ui .no-results strong { font-weight:600; color:var(--fg); }
+.model-ui .no-results svg { width:34px; height:34px; display:block; color:var(--fg-faint); }
+@container library (max-width:900px) {
+  .model-ui kbd { display:none; }
+  .model-ui .filters { gap:6px; }
+}
+@container library (max-width:735px) {
+  .model-ui .filters { flex-wrap:wrap; padding-block:9px; }
+  .model-ui .filters .model-select .model-trigger { padding:5px 10px 5px 12px; }
+  .model-ui .filters .model-select { flex:1; width:0; max-width:100%; min-width:0; }
+  .model-ui .filters .query-row { flex:0 0 100%; }
+  .model-ui .filters .provider-filter { flex-grow:1.15; }
+  .model-ui .filters .provider-filter.active { flex-grow:1.7; }
+}
+@container library (max-width:430px) {
+  .model-ui .filters .model-select .model-trigger { padding-inline:9px 6px; gap:3px; font-size:var(--font-caption); }
+}
+@container library (max-width:350px) {
+  .model-ui .filters { gap:4px; }
+  .model-ui .filters .model-select .model-trigger { padding-inline:7px 4px; gap:1px; font-size:min(12px,var(--font-caption)); }
+  .model-ui .filters .provider-filter { flex-grow:1.2; }
+}
+@media(max-width:630px) {
+  .model-ui .providers-page kbd { display:none; }
+}
+@media(hover:none) {
+  .model-ui .model-search { height:40px; }
+  .model-ui :is(button.compact,.red-btn,.blue-btn,.text-btn) { min-height:40px; }
+}
+@media(max-height:520px) {
+  .model-ui .filters { padding-block:5px; }
+  .model-ui .model-search { height:33px; min-height:33px; }
+  .model-ui .filters .model-select .model-trigger { min-height:33px; padding-block:4px; }
+  @container library (min-width:620px) and (max-width:735px) {
+    .model-ui .filters .query-row { flex:1.7; }
+    .model-ui .filters .provider-filter.active { flex-grow:1.25; }
+    .model-ui .filters .model-select .model-trigger { padding-inline:8px 6px; font-size:var(--font-caption); }
+  }
+}

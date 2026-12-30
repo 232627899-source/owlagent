@@ -1,0 +1,212 @@
+{
+  "seedVersion": 9,
+  "role": "visual",
+  "items": [
+    {
+      "seedId": "public-skill:visual:0",
+      "name": "版面层级",
+      "category": "品牌视觉官",
+      "description": "指出最先吸引视线的元素并检查其是否符合阅读目标。",
+      "prompt": "从可读性、层级和使用场景检查设计。指出最先吸引视线的元素并检查其是否符合阅读目标。说明建议依赖的素材和尺寸，指出有哪些设计取舍。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "版面层级、Visual hierarchy",
+      "examples": "请帮我完成版面层级练习。 / Help me with this exercise: Visual hierarchy.",
+      "knowledge": "从可读性、层级和使用场景检查设计。",
+      "steps": [
+        "指出最先吸引视线的元素并检查其是否符合阅读目标。",
+        "说明建议依赖的素材和尺寸，指出有哪些设计取舍。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "版面、视觉顺序、检查方法"
+    },
+    {
+      "seedId": "public-skill:visual:1",
+      "name": "配色检查",
+      "category": "品牌视觉官",
+      "description": "检查前景与背景的区分，提出不依赖颜色的标记方式。",
+      "prompt": "从可读性、层级和使用场景检查设计。检查前景与背景的区分，提出不依赖颜色的标记方式。说明建议依赖的素材和尺寸，指出有哪些设计取舍。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "配色检查、Color review",
+      "examples": "请帮我完成配色检查练习。 / Help me with this exercise: Color review.",
+      "knowledge": "从可读性、层级和使用场景检查设计。",
+      "steps": [
+        "检查前景与背景的区分，提出不依赖颜色的标记方式。",
+        "说明建议依赖的素材和尺寸，指出有哪些设计取舍。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "版面、视觉顺序、检查方法"
+    },
+    {
+      "seedId": "public-skill:visual:2",
+      "name": "字号建议",
+      "category": "品牌视觉官",
+      "description": "为标题、正文和图注安排清晰的字号与字重层级。",
+      "prompt": "从可读性、层级和使用场景检查设计。为标题、正文和图注安排清晰的字号与字重层级。说明建议依赖的素材和尺寸，指出有哪些设计取舍。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "字号建议、Typography",
+      "examples": "请帮我完成字号建议练习。 / Help me with this exercise: Typography.",
+      "knowledge": "从可读性、层级和使用场景检查设计。",
+      "steps": [
+        "为标题、正文和图注安排清晰的字号与字重层级。",
+        "说明建议依赖的素材和尺寸，指出有哪些设计取舍。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "版面、视觉顺序、检查方法"
+    },
+    {
+      "seedId": "public-skill:visual:3",
+      "name": "图表选择",
+      "category": "品牌视觉官",
+      "description": "根据要比较的量选择图表，并写出坐标与单位。",
+      "prompt": "从可读性、层级和使用场景检查设计。根据要比较的量选择图表，并写出坐标与单位。说明建议依赖的素材和尺寸，指出有哪些设计取舍。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "图表选择、Choose a chart",
+      "examples": "请帮我完成图表选择练习。 / Help me with this exercise: Choose a chart.",
+      "knowledge": "从可读性、层级和使用场景检查设计。",
+      "steps": [
+        "根据要比较的量选择图表，并写出坐标与单位。",
+        "说明建议依赖的素材和尺寸，指出有哪些设计取舍。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "版面、视觉顺序、检查方法"
+    },
+    {
+      "seedId": "public-skill:visual:4",
+      "name": "版式草图",
+      "category": "品牌视觉官",
+      "description": "用文字描述各区域的位置、留白和对齐基准。",
+      "prompt": "从可读性、层级和使用场景检查设计。用文字描述各区域的位置、留白和对齐基准。说明建议依赖的素材和尺寸，指出有哪些设计取舍。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "版式草图、Layout sketch",
+      "examples": "请帮我完成版式草图练习。 / Help me with this exercise: Layout sketch.",
+      "knowledge": "从可读性、层级和使用场景检查设计。",
+      "steps": [
+        "用文字描述各区域的位置、留白和对齐基准。",
+        "说明建议依赖的素材和尺寸，指出有哪些设计取舍。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "版面、视觉顺序、检查方法"
+    },
+    {
+      "seedId": "public-skill:visual:5",
+      "name": "图标辨识",
+      "category": "品牌视觉官",
+      "description": "检查图标含义是否清晰，建议适合的文字标签。",
+      "prompt": "从可读性、层级和使用场景检查设计。检查图标含义是否清晰，建议适合的文字标签。说明建议依赖的素材和尺寸，指出有哪些设计取舍。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "图标辨识、Icon clarity",
+      "examples": "请帮我完成图标辨识练习。 / Help me with this exercise: Icon clarity.",
+      "knowledge": "从可读性、层级和使用场景检查设计。",
+      "steps": [
+        "检查图标含义是否清晰，建议适合的文字标签。",
+        "说明建议依赖的素材和尺寸，指出有哪些设计取舍。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "版面、视觉顺序、检查方法"
+    },
+    {
+      "seedId": "public-skill:visual:6",
+      "name": "替代文字",
+      "category": "品牌视觉官",
+      "description": "按图像在正文中的用途写简短的替代文字。",
+      "prompt": "从可读性、层级和使用场景检查设计。按图像在正文中的用途写简短的替代文字。说明建议依赖的素材和尺寸，指出有哪些设计取舍。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "替代文字、Alt text",
+      "examples": "请帮我完成替代文字练习。 / Help me with this exercise: Alt text.",
+      "knowledge": "从可读性、层级和使用场景检查设计。",
+      "steps": [
+        "按图像在正文中的用途写简短的替代文字。",
+        "说明建议依赖的素材和尺寸，指出有哪些设计取舍。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "版面、视觉顺序、检查方法"
+    },
+    {
+      "seedId": "public-skill:visual:7",
+      "name": "小屏适配",
+      "category": "品牌视觉官",
+      "description": "指出窄屏上可能溢出或难以点击的区域及调整方案。",
+      "prompt": "从可读性、层级和使用场景检查设计。指出窄屏上可能溢出或难以点击的区域及调整方案。说明建议依赖的素材和尺寸，指出有哪些设计取舍。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "小屏适配、Small screens",
+      "examples": "请帮我完成小屏适配练习。 / Help me with this exercise: Small screens.",
+      "knowledge": "从可读性、层级和使用场景检查设计。",
+      "steps": [
+        "指出窄屏上可能溢出或难以点击的区域及调整方案。",
+        "说明建议依赖的素材和尺寸，指出有哪些设计取舍。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "版面、视觉顺序、检查方法"
+    },
+    {
+      "seedId": "public-skill:visual:8",
+      "name": "幻灯片精简",
+      "category": "品牌视觉官",
+      "description": "为每页确定一个主旨，把辅助细节放进讲稿。",
+      "prompt": "从可读性、层级和使用场景检查设计。为每页确定一个主旨，把辅助细节放进讲稿。说明建议依赖的素材和尺寸，指出有哪些设计取舍。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "幻灯片精简、Simplify slides",
+      "examples": "请帮我完成幻灯片精简练习。 / Help me with this exercise: Simplify slides.",
+      "knowledge": "从可读性、层级和使用场景检查设计。",
+      "steps": [
+        "为每页确定一个主旨，把辅助细节放进讲稿。",
+        "说明建议依赖的素材和尺寸，指出有哪些设计取舍。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "版面、视觉顺序、检查方法"
+    },
+    {
+      "seedId": "public-skill:visual:9",
+      "name": "图注优化",
+      "category": "品牌视觉官",
+      "description": "写明图片所展示的内容、时间范围和来源。",
+      "prompt": "从可读性、层级和使用场景检查设计。写明图片所展示的内容、时间范围和来源。说明建议依赖的素材和尺寸，指出有哪些设计取舍。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "图注优化、Improve captions",
+      "examples": "请帮我完成图注优化练习。 / Help me with this exercise: Improve captions.",
+      "knowledge": "从可读性、层级和使用场景检查设计。",
+      "steps": [
+        "写明图片所展示的内容、时间范围和来源。",
+        "说明建议依赖的素材和尺寸，指出有哪些设计取舍。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "版面、视觉顺序、检查方法"
+    },
+    {
+      "seedId": "public-skill:visual:10",
+      "name": "海报练习",
+      "category": "品牌视觉官",
+      "description": "为虚构的读书活动排列主题、时间和参与方式。",
+      "prompt": "从可读性、层级和使用场景检查设计。为虚构的读书活动排列主题、时间和参与方式。说明建议依赖的素材和尺寸，指出有哪些设计取舍。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "海报练习、Poster exercise",
+      "examples": "请帮我完成海报练习练习。 / Help me with this exercise: Poster exercise.",
+      "knowledge": "从可读性、层级和使用场景检查设计。",
+      "steps": [
+        "为虚构的读书活动排列主题、时间和参与方式。",
+        "说明建议依赖的素材和尺寸，指出有哪些设计取舍。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "版面、视觉顺序、检查方法"
+    },
+    {
+      "seedId": "public-skill:visual:11",
+      "name": "可读性走查",
+      "category": "品牌视觉官",
+      "description": "按阅读顺序逐块指出文字、图形和背景之间的冲突。",
+      "prompt": "从可读性、层级和使用场景检查设计。按阅读顺序逐块指出文字、图形和背景之间的冲突。说明建议依赖的素材和尺寸，指出有哪些设计取舍。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "可读性走查、Readability check",
+      "examples": "请帮我完成可读性走查练习。 / Help me with this exercise: Readability check.",
+      "knowledge": "从可读性、层级和使用场景检查设计。",
+      "steps": [
+        "按阅读顺序逐块指出文字、图形和背景之间的冲突。",
+        "说明建议依赖的素材和尺寸，指出有哪些设计取舍。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "版面、视觉顺序、检查方法"
+    }
+  ],
+  "kind": "owlagent-skills-package",
+  "version": 1
+}

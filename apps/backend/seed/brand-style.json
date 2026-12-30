@@ -1,0 +1,28 @@
+{
+  "seedVersion": 9,
+  "style": {
+    "enabled": false,
+    "logos": [],
+    "colors": {
+      "brand": "#1E4A92",
+      "gold": "#D19B37"
+    },
+    "fonts": {
+      "zh": "思源黑体",
+      "en": "Inter"
+    },
+    "forbidden": [
+      "未经许可的标志",
+      "不可辨识的小字",
+      "正文与背景对比过低",
+      "冒用个人身份"
+    ],
+    "shape": "圆角克制、留白充足、线性图标",
+    "sourceWatermark": {
+      "enabled": false,
+      "text": "",
+      "position": "br",
+      "opacity": 0.12
+    }
+  }
+}

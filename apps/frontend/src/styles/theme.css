@@ -1,0 +1,296 @@
+:root {
+  color-scheme: dark; /* 日期、下拉、数字框等原生控件跟着主题走 */
+  --ui-weight: 300;
+  --ui-font: 'Source Han Sans CN', 'Source Han Sans SC', '思源黑体', 'Noto Sans SC', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', system-ui, sans-serif;
+  --ui-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', 'Source Han Sans CN', monospace;
+  --font-caption: 13px;
+  --font-control: 14px;
+  --font-reading: 16px;
+  --ui-title: 18px;
+  --ui-gutter: clamp(16px, 3.8vw, 24px);
+  --control-radius: 8px;
+  --ui-radius: 12px;
+  --ui-panel-radius: 22px;
+  --accent-text-shadow: none;
+  --aura-1: color-mix(in srgb, var(--accent) 4%, transparent);
+  --aura-2: color-mix(in srgb, var(--accent) 2%, transparent);
+  --ui-muted: color-mix(in srgb, var(--fg) 3%, var(--page-bg));
+  --ui-selected: color-mix(in srgb, var(--accent) 10%, var(--tile-bg));
+  --model-active-bg: color-mix(in srgb, var(--ok) 7%, var(--dialog-surface));
+  --focus-ring: 0 0 0 3.5px color-mix(in srgb, var(--primary-fill) 34%, transparent);
+  --accent-glow: color-mix(in srgb, var(--accent) 13%, transparent);
+  --accent-text: var(--action-ink);
+  --glass-border: var(--tile-line);
+  --glass: var(--dialog-surface);
+  --glass-hover: var(--chip-bg);
+  --glass-highlight: var(--tile-highlight);
+  --bg: var(--dialog-surface);
+  --card-surface: var(--tile-bg);
+  --composer-surface: #2a2a2d;
+  --chip-fg: var(--fg-dim);
+  --rail-bg: #252527;
+  --page-bg: #1c1c1e;
+  --dialog-surface: #242426;
+  --tile-bg: #2f2f32;
+  --input-bg: #1a1a1c;
+  --chip-bg: #7676803d;
+  --nav-active: #ffffff1f;
+  --fg: #f5f5f7;
+  --fg-dim: #bcbcc2;
+  --fg-faint: #a9a9b0;
+  --line-soft: #ffffff17;
+  --tile-line: #ffffff21;
+  --tile-highlight: #ffffff12;
+  --action-ink: #74bbff;
+  --accent: #74bbff;
+  --accent-2: #8cc7ff;
+  --accent-soft: #a5d3ff;
+  --primary-fill: #0071e3;
+  --primary-hover: #0068d1;
+  --glass-shadow: #00000080;
+  --overlay-bg: #0000007a;
+  --overlay-bg-soft: #00000052;
+  --bubble-ai-bg: #242426;
+  --submenu-mask: #2b2b2eee;
+  --ok: #5fd97f;
+  --warn: #ffb340;
+  --danger: #ff8078;
+  --danger-fill: #d92c23;
+  --text-gold: #e5c28d;
+  --text-amber: #ffb95c;
+  --text-blue: #8cc7ff;
+  --text-green: #6fdc8c;
+  --paper-shadow: none;
+  --field-shadow: 0 1px 2px #00000040;
+  --ui-shadow: 0 0 0 .5px #ffffff2b, 0 26px 80px #000000a6;
+  --button-radius: 999px;
+  --menu-radius: 13px;
+  --material-blur: saturate(180%) blur(30px);
+  --chip-hover: #76768057;
+  --material: #2b2b2ee0;
+  --switch-on: #0a7cf0;
+  --switch-off: #7676805c;
+  --segment-on: #636366;
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%23a9a9b0' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.5 4.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
+  --segment-shadow: 0 1px 3px #00000021, 0 0 0 .5px #0000000f;
+  --menu-shadow: 0 0 0 .5px #ffffff2e, 0 12px 36px #00000085;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --rail-bg: #f5f5f7;
+  --page-bg: #ffffff;
+  --dialog-surface: #ffffff;
+  --tile-bg: #f6f6f8;
+  --input-bg: #ffffff;
+  --chip-bg: #7676801f;
+  --nav-active: #0000000f;
+  --fg: #1d1d1f;
+  --fg-dim: #5f5f64;
+  --fg-faint: #67676c;
+  --line-soft: #00000014;
+  --tile-line: #0000001c;
+  --tile-highlight: #ffffff00;
+  --action-ink: #0062c4;
+  --accent: #0062c4;
+  --accent-2: #0071e3;
+  --accent-soft: #3a7fc8;
+  --primary-fill: #0071e3;
+  --primary-hover: #0066cc;
+  --glass-shadow: #00000026;
+  --overlay-bg: #0000003d;
+  --overlay-bg-soft: #00000026;
+  --bubble-ai-bg: #ffffff;
+  --submenu-mask: #fffffff2;
+  --ok: #1a7431;
+  --warn: #8f4e00;
+  --danger: #c8102e;
+  --danger-fill: #d70015;
+  --text-gold: #78501b;
+  --text-amber: #8a4b00;
+  --text-blue: #0062c4;
+  --text-green: #1a7431;
+  --paper-shadow: 0 1px 2px #0000000d;
+  --field-shadow: 0 1px 2px #0000000a;
+  --ui-shadow: 0 0 0 .5px #00000021, 0 24px 74px #00000042;
+  --composer-surface: #ffffff;
+  --chip-hover: #76768033;
+  --material: #f8f8fae0;
+  --switch-on: #0a7cf0;
+  --switch-off: #7878802e;
+  --segment-on: #ffffff;
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%2367676c' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.5 4.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
+  --menu-shadow: 0 0 0 .5px #00000026, 0 10px 34px #0000002e;
+}
+
+/* 苹果设备用系统自带的字体。别的系统没有这套字体，也不能随程序分发，继续用思源黑体。
+   data-ui 由 index.html 写上，与 utils/platform.ts 的 appleKeys 判断同一件事。 */
+:root[data-ui='apple'] {
+  --ui-weight: 400;
+  --ui-font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Source Han Sans CN', system-ui, sans-serif;
+  --ui-mono: ui-monospace, 'SF Mono', Menlo, 'PingFang SC', monospace;
+}
+
+:root[data-reading-size='12'] {
+  --font-caption: 12px;
+  --font-control: 12px;
+  --font-reading: 12px;
+  --ui-title: 16px;
+}
+:root[data-reading-size='14'] {
+  --font-caption: 12px;
+  --font-control: 13px;
+  --font-reading: 14px;
+  --ui-title: 17px;
+}
+:root[data-reading-size='18'] {
+  --font-caption: 14px;
+  --font-control: 16px;
+  --font-reading: 18px;
+  --ui-title: 20px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+/* 冰蓝边只作用于 OwlAgent 标识，不改变用户头像、附件和选定角色。 */
+html[data-theme="dark"] :is(.owl-sign, .robot-owl > img, .robot-owl > canvas) {
+  filter: brightness(1.13) url("#owl-ice-edge");
+}
+
+/* 界面使用思源黑体可变字体，文档和幻灯片的预览字重独立设置。 */
+@font-face {
+  font-family: 'Source Han Sans CN';
+  src: url('/fonts/SourceHanSansCN-VF.woff2') format('woff2');
+  font-weight: 250 900;
+  font-style: normal;
+  font-display: swap; /* 首屏先用系统字体顶上、字体到达即换，绝不白屏等字体 */
+}
+/* 文档和幻灯片预览保留原字体别名，复用本地字库。 */
+@font-face {
+  font-family: 'Noto Sans SC Light';
+  src: url('/fonts/SourceHanSansCN-VF.woff2') format('woff2');
+  font-weight: 250 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+body {
+  font-family: var(--ui-font);
+  font-weight: var(--ui-weight);
+  background: var(--page-bg) fixed;
+  color: var(--fg);
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+button, input, select, textarea, optgroup, option {
+  font-family: var(--ui-font);
+  font-weight: var(--ui-weight);
+  accent-color: var(--primary-fill);
+}
+:where(input) { text-overflow: ellipsis; } /* 示例文字太长时以省略号收尾，不切掉半个字 */
+:where(input, textarea)::placeholder {
+  color: var(--fg-faint);
+  opacity: 1;
+}
+
+a {
+  color: var(--accent);
+}
+::selection { background: color-mix(in srgb, var(--primary-fill) 26%, transparent); }
+:where(input, textarea) { caret-color: var(--primary-fill); }
+/* 搜索框自带的清除按钮各家长得不一样，统一成灰圆底的叉。 */
+:where(input[type='search'])::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0 0 0 6px;
+  background: var(--fg-faint);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M8 0a8 8 0 1 0 0 16A8 8 0 0 0 8 0ZM5.7 4.6 8 6.9l2.3-2.3 1.1 1.1L9.1 8l2.3 2.3-1.1 1.1L8 9.1l-2.3 2.3-1.1-1.1L6.9 8 4.6 5.7Z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M8 0a8 8 0 1 0 0 16A8 8 0 0 0 8 0ZM5.7 4.6 8 6.9l2.3-2.3 1.1 1.1L9.1 8l2.3 2.3-1.1 1.1L8 9.1l-2.3 2.3-1.1-1.1L6.9 8 4.6 5.7Z'/%3E%3C/svg%3E") center / contain no-repeat;
+  cursor: pointer;
+}
+
+/* 系统打开「降低透明度」或「增强对比度」时照办。 */
+@media (prefers-reduced-transparency: reduce) {
+  :root { --material: #2b2b2e; --submenu-mask: #2b2b2e; --material-blur: none; }
+  :root[data-theme='light'] { --material: #f8f8fa; --submenu-mask: #ffffff; }
+}
+@media (prefers-contrast: more) {
+  :root { --line-soft: #ffffff4d; --tile-line: #ffffff66; --fg-dim: #dedee3; --fg-faint: #d1d1d6; --switch-off: #8e8e93; }
+  :root[data-theme='light'] { --line-soft: #0000004d; --tile-line: #00000066; --fg-dim: #3a3a3c; --fg-faint: #48484a; --switch-off: #75757a; }
+}
+
+option {
+  color: var(--fg);
+  background: var(--page-bg);
+}
+
+/* 全局滚动条（用户 2026-06-15 体验优化；2026-06-30 修「右侧粗滑块挡住右上角设置/角色按钮」）：
+   默认 Windows 滚动条又粗又灰、与玻璃质感不搭，统一成细窄、半透明 accent 的滑块。
+   ⚠️ 只用 ::-webkit-scrollbar，绝不再加 scrollbar-width / scrollbar-color：本机 Edge 实测——只要元素上有
+   scrollbar-width，浏览器就「认标准属性、忽略 ::-webkit-scrollbar 的精细宽度」，滑块退回 10px（比 webkit 8px 还粗），
+   小窗口/低分辨率下会贴住右上角按钮。删掉这两个标准属性后，下面的 webkit 宽度（8px）才真正生效。
+   组件内单独定制滚动条的（.thread/.cs-list/.cr-body/.gr-body 等）同理：均已改为只用 webkit、不带 scrollbar-width。
+   Firefox 不认 ::-webkit-scrollbar，标准属性只写在下面这个 @supports 里，别的浏览器不会命中。 */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--accent) 38%, transparent) transparent;
+  }
+}
+/* 苹果设备用系统自带的滚动条：平时不占地方，滚动时才出现。只要写了 ::-webkit-scrollbar 就会变成常驻的，所以整组排除。 */
+:root:not([data-ui='apple']) ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+:root:not([data-ui='apple']) ::-webkit-scrollbar-track {
+  background: transparent;
+}
+:root:not([data-ui='apple']) ::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--fg) 24%, transparent);
+  border-radius: 999px;
+}
+:root:not([data-ui='apple']) ::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--fg) 42%, transparent);
+}
+
+/* 弹层打开时焦点落在弹层主体上，给读屏软件用，不画描边。 */
+:where([role='dialog'], [role='alertdialog'], [role='menu'], .overlay)[tabindex='-1']:focus { outline: none; }
+
+/* 减少动效：设置里选了「减少」，或系统要求减少动态效果。
+   过渡直接取消：压成极短的话，每个元素的每次样式变化都要晚一帧才生效，脚本紧接着量尺寸会量到旧值。
+   动画压到极短而不是取消，停在最后一帧的那些才落得到位。
+   剪辑器画面里的动效是成片内容，照常播放。 */
+html[data-motion='reduce'] *:not(.se-stage, .se-stage *),
+html[data-motion='reduce'] *:not(.se-stage, .se-stage *)::before,
+html[data-motion='reduce'] *:not(.se-stage, .se-stage *)::after {
+  animation-duration: .01ms !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+/* 表示「还在进行」的记号不能停，停了像卡死。改成原地慢慢变暗变亮，不转、不跳、不滑。
+   新加这类循环动画，要在这里登记；纯装饰的登记在 test/motion-preference.test.ts。 */
+@keyframes busy-fade { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
+html[data-motion='reduce'] :is(
+  .boot-pulse, .typing-dot, .gen-count-dot, .sched-dot, .img-spinner, .cs-gen, .gr-dot,
+  .cv-spin, .pe-spin, .pe-wait-spin, .pe-wait-bar i, .pe-live-dot, .ai-spin, .btn-spin, .creating-hint .pdot, .bfill.indet,
+  .se-export-spin, .recording:not(.paused) .recdot, .rec-return-dot, .mic-btn.recording, .cr-mic-btn.recording, .mic-spin, .operate-dot,
+  .tl-status.on .tl-dot, .tl-caret, .cr-pending-dot, .cr-send-spin, .cr-typing-dot, .cr-skel-bubble, .cr-jobrec-badge.running,
+  .badge.running, .tl-dot.running, .running-now, .rec-on
+) {
+  animation: busy-fade 2.4s ease-in-out infinite !important;
+}

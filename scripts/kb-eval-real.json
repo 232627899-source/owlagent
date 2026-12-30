@@ -1,0 +1,46 @@
+{
+  "generatedAt": "2026-09-26T03:07:24.600Z",
+  "questionsVersion": "kb-eval-real-v3",
+  "ctxWindow": 1000000,
+  "workspaces": 5,
+  "byMode": {
+    "keyword": {
+      "questions": 77,
+      "negatives": 4,
+      "answerHit1": 64,
+      "answerHit3": 73,
+      "answerHitAll": 74,
+      "docHit3": 74,
+      "docHitAll": 75,
+      "mrr": 0.884,
+      "bodyHit1": 63,
+      "bodyHit3": 73,
+      "bodyHitAll": 74,
+      "bodyMrr": 0.878,
+      "negativeClean": 4,
+      "missed": [
+        "ry-05",
+        "ry-21",
+        "fu-06"
+      ],
+      "ms": 1098
+    },
+    "fused": {
+      "questions": 77,
+      "negatives": 4,
+      "answerHit1": 73,
+      "answerHit3": 76,
+      "answerHitAll": 77,
+      "docHit3": 75,
+      "docHitAll": 76,
+      "mrr": 0.969,
+      "bodyHit1": 73,
+      "bodyHit3": 76,
+      "bodyHitAll": 77,
+      "bodyMrr": 0.969,
+      "negativeClean": 4,
+      "missed": [],
+      "ms": 5446
+    }
+  }
+}

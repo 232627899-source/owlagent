@@ -1,0 +1,67 @@
+[project]
+name = "owlagent-engine"
+version = "0.1.0"
+description = "AI业务系统 智能体引擎（理解消息·组装上下文·调大模型·用工具·流式返回）"
+# 硬地板：引擎**能跑**的最低版本。抬到 3.11 等于对外声明不再支持 3.10，
+# 本机受控 venv 2026-09-24 起换成 3.14.7（与随包运行时同一版本，测的就是同事实际跑的）；地板仍留 3.10——抬地板是对外声明，另议。
+# 「建议/CI 用哪个版本」是另一件事，写在 engine/.python-version（现为 3.14），两者不许混为一谈。
+requires-python = ">=3.10"
+dependencies = [
+  "Pillow==12.3.0; python_version < '3.11'",
+  "Pillow==13.0.0; python_version >= '3.11'",
+  "numpy==2.2.6; python_version < '3.11'",
+  "numpy==2.4.6; python_version >= '3.11' and python_version < '3.12'",
+  "numpy==2.5.5; python_version >= '3.12'",
+  "python-docx==1.2.0",
+  "openpyxl==3.1.5",
+  "python-pptx==1.0.2",
+  "pypdf==7.4.2",
+  "pypdfium2==5.16.0",
+  "reportlab==5.0.0; python_version < '3.11'",
+  "reportlab==5.2.0; python_version >= '3.11'",
+  "pdfminer.six==20260107",
+  "httpx==0.29.0",
+  "qrcode==8.3.1",
+  "pillow-heif==1.4.0; python_version < '3.11'",
+  "pillow-heif==1.9.0; python_version >= '3.11'",
+  "lxml==6.2.1",
+  "pycryptodomex==3.24.2",
+  "certifi==2026.11.20",
+]
+
+[project.optional-dependencies]
+showcase = [
+  "scipy==1.16.3; python_version < '3.11'",
+  "scipy==1.18.1; python_version >= '3.11'",
+  "onnxruntime==1.22.1; python_version < '3.13'",
+  "onnxruntime==1.31.0; python_version >= '3.13'",
+]
+dev = [
+  "ruff==0.17.8",
+  "tomli==2.2.1; python_version < '3.11'",
+]
+
+[project.scripts]
+owlagent-engine = "owlagent_engine.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["owlagent_engine*"]
+
+[tool.setuptools.package-data]
+owlagent_engine = ["mcp_env_policy.json"]
+
+# ── 静态检查（C26·2026-09-06）────────────────────────────────────────────────
+# 只开**致命档**：语法错(E9)、恒假的比较(F63)、错误的 except 形态(F7)、未定义名(F82)。
+# 全档 = 几千条历史告警，唯一现实的「修法」是全局 noqa，那是把闸做成假的。
+# 致命档挑的是「跑起来必炸」的那几类，条条是真 bug。跑法见 scripts/engine-lint.mjs
+# （命令行里也显式传同一份 select，配置被改宽了命令行这份仍把致命档钉死）。
+[tool.ruff]
+target-version = "py310"   # 与 requires-python 的硬地板一致：按最低支持版本判语法，别按本机版本判
+
+[tool.ruff.lint]
+select = ["E9", "F63", "F7", "F82"]

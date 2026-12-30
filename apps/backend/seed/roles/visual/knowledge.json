@@ -1,0 +1,15 @@
+{
+  "seedVersion": 9,
+  "role": "visual",
+  "items": [
+    {
+      "seedId": "kb:visual:0",
+      "title": "Visual design reviewer · 练习方法",
+      "content": "说明建议依赖的素材和尺寸，指出有哪些设计取舍。建议记录版面、视觉顺序、检查方法。",
+      "source": "出厂种子·Visual design reviewer",
+      "enabled": true
+    }
+  ],
+  "kind": "owlagent-knowledge-package",
+  "version": 1
+}

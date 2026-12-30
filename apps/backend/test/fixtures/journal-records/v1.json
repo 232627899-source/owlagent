@@ -1,0 +1,214 @@
+{
+  "$comment": "RWR-R07 共享样例（v1）：后端 TypeScript 与引擎 Python 双端合同测试用同一份验证——必填字段/版本/序号/recordId 幂等/前向兼容。事件族至少覆盖 work.accepted / run.queued / run.started / output.appended / tool.requested / tool.authorized / tool.started / tool.finished / run.stopRequested / run.finished / recovery.planned / module.ready / config.switched。",
+  "version": 1,
+  "valid": [
+    {
+      "recordId": "rec_000001",
+      "ordinal": 1,
+      "ts": 1786825952195,
+      "runId": "run_abc",
+      "workId": "work_xyz",
+      "kind": "work.accepted",
+      "subject": "alice",
+      "version": 1
+    },
+    {
+      "recordId": "rec_000002",
+      "ordinal": 2,
+      "ts": 1786825952200,
+      "runId": "run_abc",
+      "workId": "work_xyz",
+      "kind": "run.queued",
+      "attemptId": "att_1",
+      "version": 1
+    },
+    {
+      "recordId": "rec_000003",
+      "ordinal": 3,
+      "ts": 1786825952250,
+      "runId": "run_abc",
+      "workId": "work_xyz",
+      "kind": "run.started",
+      "attemptId": "att_1",
+      "model": "doubao-seed-2-5",
+      "version": 1
+    },
+    {
+      "recordId": "rec_000004",
+      "ordinal": 4,
+      "ts": 1786825952300,
+      "runId": "run_abc",
+      "workId": "work_xyz",
+      "kind": "tool.requested",
+      "callId": "call_1",
+      "tool": "make_document",
+      "version": 1
+    },
+    {
+      "recordId": "rec_000005",
+      "ordinal": 5,
+      "ts": 1786825952310,
+      "runId": "run_abc",
+      "workId": "work_xyz",
+      "kind": "tool.authorized",
+      "callId": "call_1",
+      "ticketId": "tk_abc",
+      "version": 1
+    },
+    {
+      "recordId": "rec_000006",
+      "ordinal": 6,
+      "ts": 1786825952320,
+      "runId": "run_abc",
+      "workId": "work_xyz",
+      "kind": "tool.started",
+      "callId": "call_1",
+      "version": 1
+    },
+    {
+      "recordId": "rec_000007",
+      "ordinal": 7,
+      "ts": 1786825953400,
+      "runId": "run_abc",
+      "workId": "work_xyz",
+      "kind": "tool.finished",
+      "callId": "call_1",
+      "outcome": {
+        "summary": "文档已生成"
+      },
+      "version": 1
+    },
+    {
+      "recordId": "rec_000008",
+      "ordinal": 8,
+      "ts": 1786825953450,
+      "runId": "run_abc",
+      "workId": "work_xyz",
+      "kind": "output.appended",
+      "text": "报告已生成。",
+      "version": 1
+    },
+    {
+      "recordId": "rec_000009",
+      "ordinal": 9,
+      "ts": 1786825953500,
+      "runId": "run_abc",
+      "workId": "work_xyz",
+      "kind": "run.stopRequested",
+      "reason": "user-cancel",
+      "version": 1
+    },
+    {
+      "recordId": "rec_000010",
+      "ordinal": 10,
+      "ts": 1786825953600,
+      "runId": "run_abc",
+      "workId": "work_xyz",
+      "kind": "run.finished",
+      "status": "cancelled",
+      "version": 1
+    },
+    {
+      "recordId": "rec_000011",
+      "ordinal": 11,
+      "ts": 1786825953700,
+      "runId": "run_recovered",
+      "workId": "work_rec",
+      "kind": "recovery.planned",
+      "decision": "recovered_retry",
+      "version": 1
+    },
+    {
+      "recordId": "rec_000012",
+      "ordinal": 12,
+      "ts": 1786825953800,
+      "runId": "run_mod",
+      "workId": "work_mod",
+      "kind": "module.ready",
+      "moduleId": "mod_ark",
+      "version": 1
+    },
+    {
+      "recordId": "rec_000013",
+      "ordinal": 13,
+      "ts": 1786825953900,
+      "runId": "run_cfg",
+      "workId": "work_cfg",
+      "kind": "config.switched",
+      "revisionId": "rev_42",
+      "version": 1
+    },
+    {
+      "recordId": "rec_000014",
+      "ordinal": 14,
+      "ts": 1786825953950,
+      "runId": "run_cfg",
+      "workId": "work_cfg",
+      "kind": "config.switched",
+      "revisionId": "rev_43",
+      "futureField": "未知字段——前向兼容·保留不丢",
+      "version": 1
+    }
+  ],
+  "invalid": [
+    {
+      "reason": "缺 recordId",
+      "record": {
+        "ordinal": 1,
+        "ts": 1,
+        "runId": "r",
+        "workId": "w",
+        "kind": "run.started",
+        "version": 1
+      }
+    },
+    {
+      "reason": "缺 ordinal",
+      "record": {
+        "recordId": "rec_x",
+        "ts": 1,
+        "runId": "r",
+        "workId": "w",
+        "kind": "run.started",
+        "version": 1
+      }
+    },
+    {
+      "reason": "未知 kind",
+      "record": {
+        "recordId": "rec_x",
+        "ordinal": 1,
+        "ts": 1,
+        "runId": "r",
+        "workId": "w",
+        "kind": "not.a.kind",
+        "version": 1
+      }
+    },
+    {
+      "reason": "tool.requested 缺 callId",
+      "record": {
+        "recordId": "rec_x",
+        "ordinal": 1,
+        "ts": 1,
+        "runId": "r",
+        "workId": "w",
+        "kind": "tool.requested",
+        "tool": "t",
+        "version": 1
+      }
+    },
+    {
+      "reason": "run.started 缺 model",
+      "record": {
+        "recordId": "rec_x",
+        "ordinal": 1,
+        "ts": 1,
+        "runId": "r",
+        "workId": "w",
+        "kind": "run.started",
+        "version": 1
+      }
+    }
+  ]
+}

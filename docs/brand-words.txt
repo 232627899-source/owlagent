@@ -1,0 +1,28 @@
+
+剪映
+CapCut
+必剪
+快影
+爱剪辑
+会声会影
+万兴
+Filmora
+Premiere
+Final Cut
+DaVinci
+达芬奇
+
++GPT
++Claude
++Gemini
++DeepSeek
++Kimi
++OpenAI
++Anthropic
++通义
++豆包
++文心
++讯飞
++灵刻
+
+~微软雅黑 # 功能性字体名：docgen/pdfgen/pptxgen/pptlayout/doctools/prompt 与前端 theme.css 靠它做中文字形回退，删掉会让成品文档出方框。改动须用户明令。

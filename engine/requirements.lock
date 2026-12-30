@@ -1,0 +1,41 @@
+# RWR-B00 · 引擎依赖锁（用户 2026-08-15 插件页面优化文档「建立可信测试基线」）。
+# 引擎运行/测试所需的三方库精确版本——CI 与本机统一用这份锁安装，杜绝「开发机隐式版本」。
+# 注意：pypdf / reportlab 是**运行时依赖**（docmerge/docsplit/docedit_ops/pdflayout 等在函数内延迟 import，
+# 只扫模块顶层 import 会漏掉——RWR-B00 真机踩过）。
+# 变更依赖时：先在 engine/pyproject.toml 声明，再刷新本文件（pip install 后 pip freeze 取精确版本）。
+# Pillow 13 / pillow-heif 1.9 起不支持 3.10；3.10 用各自最后一个可用版，更高版本用带安全修复的新版。
+Pillow==12.3.0; python_version < '3.11'
+Pillow==13.0.0; python_version >= '3.11'
+python-docx==1.2.0
+openpyxl==3.1.5
+python-pptx==1.0.2
+pypdf==7.4.2
+pypdfium2==5.16.0
+reportlab==5.0.0; python_version < '3.11'
+reportlab==5.2.0; python_version >= '3.11'
+pdfminer.six==20260107
+# Office 渲染质检的图像数组处理（Pillow + numpy）是运行时能力，随包 Python 必须带上。
+# 2.5.5 要求 >=3.12、2.4.6 要求 >=3.11；3.10 使用实测可安装、可导入的 2.2.6。
+numpy==2.2.6; python_version < '3.11'
+numpy==2.4.6; python_version >= '3.11' and python_version < '3.12'
+numpy==2.5.5; python_version >= '3.12'
+# 连接复用池（agentretry httpx keep-alive·首响加速⑩；打包/受控 venv 都带上——测试验真池化路）
+httpx==0.29.0
+# 扫码登录二维码（cli 登录 ⑭：qrcode 生成接线说明二维码·测试真跑该组）
+qrcode==8.3.1
+# HEIC/HEIF（iPhone 拍照格式·微信来图常见）：装了即可识别转换（缺它则该类图如实跳过）
+pillow-heif==1.4.0; python_version < '3.11'
+pillow-heif==1.9.0; python_version >= '3.11'
+# lxml（引擎直接 import：报表面/网页解析——此前靠传递依赖拖着·显式锁死防上游换依赖断链）
+lxml==6.2.1
+# pycryptodomex（微信聊天记录解密 AES/SQLCipher——try-import 缺了会静默降级·解密功能随包必带）
+pycryptodomex==3.24.2
+# certifi（Mozilla 根证书集：出站 HTTPS 校验用它·不再依赖宿主机根证书库状态——2026-08-31 云端真机
+#   「服务器上浏览器能开中转站图片、引擎下载却 SSL 校验失败」的根治件；net.py 惰性 import，缺了退回系统库）
+certifi==2026.11.20
+# ruff（引擎静态检查·只跑致命档 E9/F63/F7/F82，见 engine/pyproject.toml 与 scripts/engine-lint.mjs）。
+#   它是**开发期检查工具**，引擎运行时一行都不 import；装不上时 engine-lint.mjs 如实 SKIP 退 0，
+#   绝不因此让干净克隆 / 打包验证目录 / 无网环境跑不了 verify。
+ruff==0.17.8  # dev-only
+# tomllib 在 3.11 才进入标准库；锁对账测试在 3.10 使用同名 API 的 tomli。
+tomli==2.2.1; python_version < '3.11'  # dev-only

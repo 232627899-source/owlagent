@@ -1,0 +1,23 @@
+{
+  "__说明": [
+    "T52/T53 拆分与更早年代留下的历史死 CSS 台账——scoped 样式里写了、同 SFC 模板/脚本里却找不到出处的类名。",
+    "它们只是死码（不像 T171 修的那 15 组是「错位到别的作用域」），没有可见坏处，故先入册、不在一次任务里清完。",
+    "规矩两条：① 只准变少，清干净了必须把条目从这里删掉（闸④棘轮会红）；② 绝不许新增（闸③会红）。",
+    "chat 链路（src/views/ChatHome.vue 与 src/components/chat/**）永远零容忍，闸②写死不许写进这份台账。",
+    "确属「修饰类由数据驱动、字面量不在本 SFC」的活规则，请在样式上一行写 /* scoped-style-gate: allow <类名> — <理由> */，别往这里塞。"
+  ],
+  "src/components/ChannelRecordsView.vue": [
+    "doc",
+    "pdf",
+    "ppt",
+    "running",
+    "xls"
+  ],
+  "src/components/UserManager.vue": [
+    "none"
+  ],
+  "src/components/skills/SkillReviewOverlay.vue": [
+    "false-trigger",
+    "warn"
+  ]
+}

@@ -1,0 +1,504 @@
+{
+  "generatedAt": "2026-11-21T01:25:54.660Z",
+  "note": "合并读家族的两本台账（P9）。autoMerged＝按「再导出闭包」自动并入合并读的成员，实测集合必须与这里**相等**（多一份＝有人新拆了一族，要确认并跑喂绿检查；少一份＝发现判据被改窄了）；它是**真把文件塞进合并读**的那一半，所以每条都要写 why，且 why 里必须有「跑过喂绿检查的日期」。soleInEdge＝「住在成员所在目录或其子目录、全树上每条入边都来自本族成员」的模块，**只报不并**（并进来会放大正向闸的判定面），这本账只减不增：新出现一条就红，要么并进族要么写明理由登记。两本账的新条目 why 都由 --write 留空——空 why 判红，理由必须人来写。判据见 scripts/source-families-gate.mjs。",
+  "autoMerged": {
+    "agent": [
+      {
+        "file": "engine/owlagent_engine/prompt.py",
+        "why": "agent.py:76 `from .prompt import build_system_prompt, build_system_prompt_parts, join_system_parts  # noqa: F401`——族长的对外访问面（agent.build_system_prompt）实体在 prompt.py 里，钉 agent.py 的门禁必然看不见它。喂绿检查 2026-09-08 跑过两趟（一趟带这些新成员、一趟设 OWLAGENT_FAMILY_BASE_ONLY=1 不带），两趟都绿。"
+      }
+    ],
+    "engineCli": [
+      {
+        "file": "engine/owlagent_engine/cli_videoformat.py",
+        "why": "视频格式 stdin 请求与 FFmpeg 执行体从 cli.py 的命令分派拆出，cli.py 保留原命令入口并调用新模块，合并读必须覆盖真实输出路径。喂绿检查 2026-11-07 跑过视频格式、大文件、裁剪及示例模板相关回归 51 项和前后端类型检查。"
+      }
+    ],
+    "cli": [
+      {
+        "file": "engine/owlagent_engine/cli_videoformat.py",
+        "why": "与 engineCli 同一份视频格式执行模块：cli.py 注册并转交 video-format 子命令，原调用形态不变；画幅、帧率、封装和 LOGO 的真实 FFmpeg 处理在新模块中。喂绿检查 2026-11-07 跑过相关引擎回归 51 项和前后端类型检查。"
+      }
+    ],
+    "engineTools": [
+      {
+        "file": "engine/owlagent_engine/animation3d.py",
+        "why": "示例三维动画插件的工具执行体与注册配置：tools.py 用一行 `from .animation3d import tool_showcase_animation, tool_spec as showcase_animation_tool_spec` 原样再导出并在注册表里登记，工具注册路径与示例宣传片插件同构；合并读须覆盖它，注册块的源码门禁才看得见这份真实的工具说明与参数表。喂绿检查 2026-11-20 跑过两趟后端全量套件：默认带这份新成员的一趟 3549/3550 全绿；设 OWLAGENT_FAMILY_BASE_ONLY=1 不带它的一趟，只有「引擎族模块必进合并读名单」那一条按构造必红（它正是要求这类模块进合并读，showcase.py 在这种模式下同样被点名），其余 3548 条全绿——没有哪条源码门禁是靠多读这份文件才变绿的。"
+      },
+      {
+        "file": "engine/owlagent_engine/imageroles.py",
+        "why": "tools.py:244 `from .imageroles import set_uploaded_image_roles, uploaded_image_roles, role_image_bytes  # noqa: F401`——T123-c 多图角色标签 2026-09-05 从 tools.py 拆出，原样再导出保住 tools 上的访问面不变。喂绿检查 2026-09-08 跑过两趟（一趟带这些新成员、一趟设 OWLAGENT_FAMILY_BASE_ONLY=1 不带），两趟都绿。"
+      },
+      {
+        "file": "engine/owlagent_engine/showcase.py",
+        "why": "示例宣传插件的模板清单、素材登记、参考成片复用与输出事件由 tools.py 原样再导出，工具注册路径不变，合并读须覆盖真实模板执行和工作区文件交付。喂绿检查 2026-11-07 跑过相关引擎回归 51 项及六模板 22 个真实输出文件检查。"
+      },
+      {
+        "file": "engine/owlagent_engine/office_quality.py",
+        "why": "Office 渲染质检实体由 officeinspect.py 统一导出，生成回执与只读检查工具共用同一份页码、空白页、孤行页和 PPT 可读性检查；现有 tools/doctools 工具入口不变，合并读必须覆盖这份实际判定代码。喂绿检查 2026-10-26 分别按默认合并读与 OWLAGENT_FAMILY_BASE_ONLY=1 运行后端全量套件。"
+      },
+      {
+        "file": "engine/owlagent_engine/officeinspect.py",
+        "why": "文档质检执行体与注册配置从工具族拆到这一模块，保留 tools.tool_inspect_document 与 doctools.tool_inspect_document 原访问面，并向生成链导出同一套检查函数；注册块仍在 tools.py，合并读需覆盖新执行体。喂绿检查 2026-10-26 分别按默认合并读与 OWLAGENT_FAMILY_BASE_ONLY=1 运行后端全量套件。"
+      },
+      {
+        "file": "engine/owlagent_engine/wordcount.py",
+        "why": "tools.py:1868 `from .wordcount import (  # noqa: F401  原样再导出`——T125 字数/页数目标族 2026-09-05 等价拆出，状态全在 wordcount 自己的全局里，tools 上的访问面不变。喂绿检查 2026-09-08 跑过两趟（一趟带这些新成员、一趟设 OWLAGENT_FAMILY_BASE_ONLY=1 不带），两趟都绿。"
+      }
+    ],
+    "screencut": [],
+    "studioCore": [],
+    "chatFamily": [
+      {
+        "file": "apps/backend/src/chat/brand-style.ts",
+        "why": "chat/routes.ts:62 `import { resolveBrandStyle } from './brand-style.js';` 加 :98 `export { resolveBrandStyle };`——标准两句式再导出，消费方仍按 ../src/chat/routes.js 原路径引用（零回归）。喂绿检查 2026-09-08 跑过两趟（一趟带这些新成员、一趟设 OWLAGENT_FAMILY_BASE_ONLY=1 不带），两趟都绿。"
+      },
+      {
+        "file": "apps/backend/src/chat/retrieval-provenance.ts",
+        "why": "chat/routes.ts:170 `import { buildRetrievalProvenance } from './retrieval-provenance.js';` 加 :171 `export { buildRetrievalProvenance };`——依据来源纯函数与两个类型独立后，消费方仍按 chat/routes 原路径调用，另两个类型按原路径再导出，行为与访问面不变。喂绿检查 2026-10-24 跑过两趟（一趟带这些新成员、一趟设 OWLAGENT_FAMILY_BASE_ONLY=1 不带），两趟都绿。"
+      },
+      {
+        "file": "apps/backend/src/knowledge/assemble.ts",
+        "why": "chat/routes.ts:35-41 `import { pickKnowledgeForChat, buildKnowledgeBlock, … } from '../knowledge/assemble.js';` 加 :40 `export { pickKnowledgeForChat, buildKnowledgeBlock };`——知识装配纯函数抽到中立模块（网页端与外部通道共用同一份）后按原路径再导出。喂绿检查 2026-09-08 跑过两趟（一趟带这些新成员、一趟设 OWLAGENT_FAMILY_BASE_ONLY=1 不带），两趟都绿。"
+      }
+    ],
+    "chatJobs": [
+      {
+        "file": "apps/backend/src/chat/delivery.ts",
+        "why": "chat/jobs.ts:39-50 把交付落盘与文本装配族整族 `import … from './delivery.js'` 之后再 `export`——2026-08-23 纯装配拆出，消费方 import 路径不变。喂绿检查 2026-09-08 跑过两趟（一趟带这些新成员、一趟设 OWLAGENT_FAMILY_BASE_ONLY=1 不带），两趟都绿。"
+      },
+      {
+        "file": "apps/backend/src/chat/file-delivery.ts",
+        "why": "2026-11-07 视频大文件交付拆出：统一校验当前工作区真实路径，保留小文件 base64 与文件名/扩展名，供对话和接口服务共用流式入库。"
+      }
+    ],
+    "engineRun": [],
+    "rpaRoutes": [],
+    "studioRoutes": [
+      {
+        "file": "apps/backend/src/studio/export-run.ts",
+        "why": "2026-11-07 Studio 导出执行与视频格式应用拆出：保留 NDJSON 状态、失败回执和原有媒体入库行为，路由继续再导出同一函数。"
+      }
+    ],
+    "skillsStore": [
+      {
+        "file": "apps/backend/src/core/strbits.ts",
+        "why": "skills/store.ts:339 `import { newId } from '../core/strbits.js';` 加 :340 `export { newId };`——新 id 原语 2026-08-25 全后端归一，原样再导出保住消费方 import 路径。喂绿检查 2026-09-08 跑过两趟（一趟带这些新成员、一趟设 OWLAGENT_FAMILY_BASE_ONLY=1 不带），两趟都绿。"
+      },
+      {
+        "file": "apps/backend/src/skills/match-cache.ts",
+        "why": "skills/store.ts:32 import 判定侧进程级小状态族、:33 与 :35-38 再导出——T117（2026-09-05）拆出的首响预算加判定结果缓存加熔断滑窗，store.ts 只负责接线。喂绿检查 2026-09-08 跑过两趟（一趟带这些新成员、一趟设 OWLAGENT_FAMILY_BASE_ONLY=1 不带），两趟都绿。"
+      }
+    ],
+    "wechatGateway": [
+      {
+        "file": "apps/backend/src/channels/wechat-delivery.ts",
+        "why": "2026-10-25 从 wechat-gateway.ts 拆出交付失败分类、补发提示与可中断退避；网关原样再导出，现有调用方及行为测试不变，用于保持热点文件只减不增。喂绿检查 2026-10-25 跑过普通合并读与 OWLAGENT_FAMILY_BASE_ONLY=1 两趟 regression-channels，均 77/77；同趟补齐 chat/job-tool-events.ts 在基础清单中的归属。"
+      },
+      {
+        "file": "apps/backend/src/channels/wechat-text.ts",
+        "why": "channels/wechat-gateway.ts:16 `export { wechatEngineFailureReply, ilinkHeaders, baseInfo, ILINK_BASE, markdownToPlain, chunkText, CHANNEL_VERSION, BOT_AGENT } from './wechat-text.js';`——2026-08-23 纯函数拆出，消费方 import 路径不变。喂绿检查 2026-09-08 跑过两趟（一趟带这些新成员、一趟设 OWLAGENT_FAMILY_BASE_ONLY=1 不带），两趟都绿。"
+      },
+      {
+        "file": "apps/backend/src/core/engine-run.ts",
+        "why": "channels/wechat-gateway.ts:19 `import { buildProviders } from '../core/engine-run.js';` 加 :20 `export { buildProviders };`——回退链 2026-08-25 归一，gateway-reply 等消费方引用面不变。喂绿检查 2026-09-08 跑过两趟（一趟带这些新成员、一趟设 OWLAGENT_FAMILY_BASE_ONLY=1 不带），两趟都绿。"
+      },
+      {
+        "file": "apps/backend/src/core/engine-voice.ts",
+        "why": "二级再导出：wechat-gateway 经 engine-run.ts 才够到它——engine-run.ts:3-7 `export { … } from './engine-voice.js';`（语音与翻译运行封装族 2026-08-23 拆出）。只看一层再导出就会把这一份丢掉。喂绿检查 2026-09-08 跑过两趟（一趟带这些新成员、一趟设 OWLAGENT_FAMILY_BASE_ONLY=1 不带），两趟都绿。"
+      }
+    ],
+    "chatHome": [],
+    "skillsPanel": [],
+    "studioEditor": [],
+    "rpaPanel": [],
+    "modelManager": []
+  },
+  "soleInEdge": {
+    "agent": [
+      {
+        "file": "engine/owlagent_engine/agent_openai.py",
+        "why": "2026-11-07 OpenAI 单次流式请求实现从 agent.py 拆出，保留 agent._one_openai_call 入口及原返回结构，解决热点文件增长，三通道回执测试已验证。"
+      },
+      {
+        "file": "engine/owlagent_engine/deliveryguard.py",
+        "why": "2026-11-07 真实 send_file 回执闸独立：三通道未产生文件事件时不流式展示成功话术，补调一次后仍失败则如实报未交付，并保留生成器返回值。"
+      }
+    ],
+    "engineCli": [
+      {
+        "file": "engine/owlagent_engine/autoextract.py",
+        "why": "会话后台自动提取的纯提取原语（模型调用经回调注入·离线可测）——cli.py 只是它的调用方，不是从 cli.py 身上拆下来的。并进合并读会让钉「cli.py 本体」的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿。"
+      },
+      {
+        "file": "engine/owlagent_engine/desktop_guard.py",
+        "why": "操作电脑动手期间的两道保险（全局急停热键 + 退出时松开按键）。对话（cli_chat.py）和 RPA 回放（cli_parser.py）各调一次，所以入边都来自本族。**不并**的理由：它是被调用的功能模块，不是从 cli 身上拆下来的正文——并进合并读会让钉 CLI 的正向闸判定面变大，本该红的可能变绿。"
+      },
+      {
+        "file": "engine/owlagent_engine/docedit.py",
+        "why": "对已有 Office 文档做最小侵入原地编辑的实现族——cli.py 只是它的调用方，不是从 cli.py 身上拆下来的。并进合并读会让钉「cli.py 本体」的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿。"
+      },
+      {
+        "file": "engine/owlagent_engine/pdfquiet.py",
+        "why": "18 行的 pdfminer 日志降噪补丁（FontBBox 警告刷屏收口）——cli.py 只是它的调用方，不是从 cli.py 身上拆下来的。并进合并读会让钉「cli.py 本体」的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿。"
+      },
+      {
+        "file": "engine/owlagent_engine/pptbg.py",
+        "why": "「成品 pptx 就地换满幅背景图」的实现族——cli.py 只是它的调用方，不是从 cli.py 身上拆下来的。并进合并读会让钉「cli.py 本体」的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿。"
+      },
+      {
+        "file": "engine/owlagent_engine/pptlayout.py",
+        "why": "1108 行的「pptx 字节反读成版面清单」实现族（在线编辑的所见即所得预览靠它）——cli.py 只是它的调用方，不是从 cli.py 身上拆下来的。并进合并读会让钉「cli.py 本体」的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿。"
+      },
+      {
+        "file": "engine/owlagent_engine/rpa/capture.py",
+        "why": "RPA 录制的桌面捕获层（Windows 轮询捕获鼠标/键盘事件）。今天全树**只有 cli_parser.py 一处** import 它（`from .rpa import capture`，写在 rpa 子命令分支里的懒加载），所以「每条入边都来自本族成员」成立、住的又是成员目录的子目录 rpa/，判据 (b) 因此报到它。**不并**的理由：它是 CLI **分派过去的实现子系统**，不是从 cli.py 身上拆下来的正文——并进合并读会让钉 CLI 的正向闸 assert.ok(src.includes(X)) 判定面凭空变大，本该红的可能变绿（放松门禁·铁律 0）。2026-09-08 第五轮返工把 Python 的「`from .包 import 子模块`」入边补上之后才第一次量到它（此前 rpa.py 不存在、整条入边被丢掉，它入边为空、被 soleInEdgeCandidates 的 `ins.size === 0` 那条静默跳过）。"
+      },
+      {
+        "file": "engine/owlagent_engine/rpa/dryrun.py",
+        "why": "RPA 干跑（按执行顺序推演一遍流程、绝不真执行动作）。今天全树**只有 cli_parser.py 一处** import 它（`from .rpa import dryrun`，写在 rpa 子命令分支里的懒加载），所以「每条入边都来自本族成员」成立、住的又是成员目录的子目录 rpa/，判据 (b) 因此报到它。**不并**的理由：它是 CLI **分派过去的实现子系统**，不是从 cli.py 身上拆下来的正文——并进合并读会让钉 CLI 的正向闸 assert.ok(src.includes(X)) 判定面凭空变大，本该红的可能变绿（放松门禁·铁律 0）。2026-09-08 第五轮返工把 Python 的「`from .包 import 子模块`」入边补上之后才第一次量到它（此前 rpa.py 不存在、整条入边被丢掉，它入边为空、被 soleInEdgeCandidates 的 `ins.size === 0` 那条静默跳过）。"
+      },
+      {
+        "file": "engine/owlagent_engine/rpa/recommend.py",
+        "why": "RPA 视觉定位推荐（截图交给视觉模型认元素、推荐定位器）。今天全树**只有 cli_parser.py 一处** import 它（`from .rpa import recommend`，写在 rpa 子命令分支里的懒加载），所以「每条入边都来自本族成员」成立、住的又是成员目录的子目录 rpa/，判据 (b) 因此报到它。**不并**的理由：它是 CLI **分派过去的实现子系统**，不是从 cli.py 身上拆下来的正文——并进合并读会让钉 CLI 的正向闸 assert.ok(src.includes(X)) 判定面凭空变大，本该红的可能变绿（放松门禁·铁律 0）。2026-09-08 第五轮返工把 Python 的「`from .包 import 子模块`」入边补上之后才第一次量到它（此前 rpa.py 不存在、整条入边被丢掉，它入边为空、被 soleInEdgeCandidates 的 `ins.size === 0` 那条静默跳过）。"
+      },
+      {
+        "file": "engine/owlagent_engine/rpa/recorder.py",
+        "why": "RPA 录制器（事件采集·去噪·语义化·定位器生成）。今天全树**只有 cli_parser.py 一处** import 它（`from .rpa import recorder`，写在 rpa 子命令分支里的懒加载），所以「每条入边都来自本族成员」成立、住的又是成员目录的子目录 rpa/，判据 (b) 因此报到它。**不并**的理由：它是 CLI **分派过去的实现子系统**，不是从 cli.py 身上拆下来的正文——并进合并读会让钉 CLI 的正向闸 assert.ok(src.includes(X)) 判定面凭空变大，本该红的可能变绿（放松门禁·铁律 0）。2026-09-08 第五轮返工把 Python 的「`from .包 import 子模块`」入边补上之后才第一次量到它（此前 rpa.py 不存在、整条入边被丢掉，它入边为空、被 soleInEdgeCandidates 的 `ins.size === 0` 那条静默跳过）。"
+      },
+      {
+        "file": "engine/owlagent_engine/rpa/repair.py",
+        "why": "RPA 失败步骤修复闭环（失败步骤交给对话模型改、再过安全闸）。今天全树**只有 cli_parser.py 一处** import 它（`from .rpa import repair`，写在 rpa 子命令分支里的懒加载），所以「每条入边都来自本族成员」成立、住的又是成员目录的子目录 rpa/，判据 (b) 因此报到它。**不并**的理由：它是 CLI **分派过去的实现子系统**，不是从 cli.py 身上拆下来的正文——并进合并读会让钉 CLI 的正向闸 assert.ok(src.includes(X)) 判定面凭空变大，本该红的可能变绿（放松门禁·铁律 0）。2026-09-08 第五轮返工把 Python 的「`from .包 import 子模块`」入边补上之后才第一次量到它（此前 rpa.py 不存在、整条入边被丢掉，它入边为空、被 soleInEdgeCandidates 的 `ins.size === 0` 那条静默跳过）。"
+      },
+      {
+        "file": "engine/owlagent_engine/rpa/templates.py",
+        "why": "RPA 试点流程模板（3 个高频低风险场景的 DSL + 变量映射）。今天全树**只有 cli_parser.py 一处** import 它（`from .rpa import templates`，写在 rpa 子命令分支里的懒加载），所以「每条入边都来自本族成员」成立、住的又是成员目录的子目录 rpa/，判据 (b) 因此报到它。**不并**的理由：它是 CLI **分派过去的实现子系统**，不是从 cli.py 身上拆下来的正文——并进合并读会让钉 CLI 的正向闸 assert.ok(src.includes(X)) 判定面凭空变大，本该红的可能变绿（放松门禁·铁律 0）。2026-09-08 第五轮返工把 Python 的「`from .包 import 子模块`」入边补上之后才第一次量到它（此前 rpa.py 不存在、整条入边被丢掉，它入边为空、被 soleInEdgeCandidates 的 `ins.size === 0` 那条静默跳过）。"
+      },
+      {
+        "file": "engine/owlagent_engine/rpa/weekly.py",
+        "why": "RPA 使用周报统计（只从运行账真算、不估算）。今天全树**只有 cli_parser.py 一处** import 它（`from .rpa import weekly`，写在 rpa 子命令分支里的懒加载），所以「每条入边都来自本族成员」成立、住的又是成员目录的子目录 rpa/，判据 (b) 因此报到它。**不并**的理由：它是 CLI **分派过去的实现子系统**，不是从 cli.py 身上拆下来的正文——并进合并读会让钉 CLI 的正向闸 assert.ok(src.includes(X)) 判定面凭空变大，本该红的可能变绿（放松门禁·铁律 0）。2026-09-08 第五轮返工把 Python 的「`from .包 import 子模块`」入边补上之后才第一次量到它（此前 rpa.py 不存在、整条入边被丢掉，它入边为空、被 soleInEdgeCandidates 的 `ins.size === 0` 那条静默跳过）。"
+      }
+    ],
+    "cli": [
+      {
+        "file": "engine/owlagent_engine/autoextract.py",
+        "why": "会话后台自动提取的纯提取原语（模型调用经回调注入·离线可测）——cli.py 只是它的调用方，不是从 cli.py 身上拆下来的。并进合并读会让钉「cli.py 本体」的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿。（cli 族＝engineCli 九份再拼一次 cli_studio.py，候选集合按构造与 engineCli 相同。）"
+      },
+      {
+        "file": "engine/owlagent_engine/desktop_guard.py",
+        "why": "操作电脑动手期间的两道保险（全局急停热键 + 退出时松开按键）。对话（cli_chat.py）和 RPA 回放（cli_parser.py）各调一次，所以入边都来自本族。**不并**的理由：它是被调用的功能模块，不是从 cli 身上拆下来的正文——并进合并读会让钉 CLI 的正向闸判定面变大，本该红的可能变绿。"
+      },
+      {
+        "file": "engine/owlagent_engine/docedit.py",
+        "why": "对已有 Office 文档做最小侵入原地编辑的实现族——cli.py 只是它的调用方，不是从 cli.py 身上拆下来的。并进合并读会让钉「cli.py 本体」的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿。（cli 族＝engineCli 九份再拼一次 cli_studio.py，候选集合按构造与 engineCli 相同。）"
+      },
+      {
+        "file": "engine/owlagent_engine/pdfquiet.py",
+        "why": "18 行的 pdfminer 日志降噪补丁（FontBBox 警告刷屏收口）——cli.py 只是它的调用方，不是从 cli.py 身上拆下来的。并进合并读会让钉「cli.py 本体」的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿。（cli 族＝engineCli 九份再拼一次 cli_studio.py，候选集合按构造与 engineCli 相同。）"
+      },
+      {
+        "file": "engine/owlagent_engine/pptbg.py",
+        "why": "「成品 pptx 就地换满幅背景图」的实现族——cli.py 只是它的调用方，不是从 cli.py 身上拆下来的。并进合并读会让钉「cli.py 本体」的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿。（cli 族＝engineCli 九份再拼一次 cli_studio.py，候选集合按构造与 engineCli 相同。）"
+      },
+      {
+        "file": "engine/owlagent_engine/pptlayout.py",
+        "why": "1108 行的「pptx 字节反读成版面清单」实现族（在线编辑的所见即所得预览靠它）——cli.py 只是它的调用方，不是从 cli.py 身上拆下来的。并进合并读会让钉「cli.py 本体」的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿。（cli 族＝engineCli 九份再拼一次 cli_studio.py，候选集合按构造与 engineCli 相同。）"
+      },
+      {
+        "file": "engine/owlagent_engine/rpa/capture.py",
+        "why": "RPA 录制的桌面捕获层（Windows 轮询捕获鼠标/键盘事件）。今天全树**只有 cli_parser.py 一处** import 它（`from .rpa import capture`，写在 rpa 子命令分支里的懒加载），所以「每条入边都来自本族成员」成立、住的又是成员目录的子目录 rpa/，判据 (b) 因此报到它。**不并**的理由：它是 CLI **分派过去的实现子系统**，不是从 cli.py 身上拆下来的正文——并进合并读会让钉 CLI 的正向闸 assert.ok(src.includes(X)) 判定面凭空变大，本该红的可能变绿（放松门禁·铁律 0）。2026-09-08 第五轮返工把 Python 的「`from .包 import 子模块`」入边补上之后才第一次量到它（此前 rpa.py 不存在、整条入边被丢掉，它入边为空、被 soleInEdgeCandidates 的 `ins.size === 0` 那条静默跳过）。"
+      },
+      {
+        "file": "engine/owlagent_engine/rpa/dryrun.py",
+        "why": "RPA 干跑（按执行顺序推演一遍流程、绝不真执行动作）。今天全树**只有 cli_parser.py 一处** import 它（`from .rpa import dryrun`，写在 rpa 子命令分支里的懒加载），所以「每条入边都来自本族成员」成立、住的又是成员目录的子目录 rpa/，判据 (b) 因此报到它。**不并**的理由：它是 CLI **分派过去的实现子系统**，不是从 cli.py 身上拆下来的正文——并进合并读会让钉 CLI 的正向闸 assert.ok(src.includes(X)) 判定面凭空变大，本该红的可能变绿（放松门禁·铁律 0）。2026-09-08 第五轮返工把 Python 的「`from .包 import 子模块`」入边补上之后才第一次量到它（此前 rpa.py 不存在、整条入边被丢掉，它入边为空、被 soleInEdgeCandidates 的 `ins.size === 0` 那条静默跳过）。"
+      },
+      {
+        "file": "engine/owlagent_engine/rpa/recommend.py",
+        "why": "RPA 视觉定位推荐（截图交给视觉模型认元素、推荐定位器）。今天全树**只有 cli_parser.py 一处** import 它（`from .rpa import recommend`，写在 rpa 子命令分支里的懒加载），所以「每条入边都来自本族成员」成立、住的又是成员目录的子目录 rpa/，判据 (b) 因此报到它。**不并**的理由：它是 CLI **分派过去的实现子系统**，不是从 cli.py 身上拆下来的正文——并进合并读会让钉 CLI 的正向闸 assert.ok(src.includes(X)) 判定面凭空变大，本该红的可能变绿（放松门禁·铁律 0）。2026-09-08 第五轮返工把 Python 的「`from .包 import 子模块`」入边补上之后才第一次量到它（此前 rpa.py 不存在、整条入边被丢掉，它入边为空、被 soleInEdgeCandidates 的 `ins.size === 0` 那条静默跳过）。"
+      },
+      {
+        "file": "engine/owlagent_engine/rpa/recorder.py",
+        "why": "RPA 录制器（事件采集·去噪·语义化·定位器生成）。今天全树**只有 cli_parser.py 一处** import 它（`from .rpa import recorder`，写在 rpa 子命令分支里的懒加载），所以「每条入边都来自本族成员」成立、住的又是成员目录的子目录 rpa/，判据 (b) 因此报到它。**不并**的理由：它是 CLI **分派过去的实现子系统**，不是从 cli.py 身上拆下来的正文——并进合并读会让钉 CLI 的正向闸 assert.ok(src.includes(X)) 判定面凭空变大，本该红的可能变绿（放松门禁·铁律 0）。2026-09-08 第五轮返工把 Python 的「`from .包 import 子模块`」入边补上之后才第一次量到它（此前 rpa.py 不存在、整条入边被丢掉，它入边为空、被 soleInEdgeCandidates 的 `ins.size === 0` 那条静默跳过）。"
+      },
+      {
+        "file": "engine/owlagent_engine/rpa/repair.py",
+        "why": "RPA 失败步骤修复闭环（失败步骤交给对话模型改、再过安全闸）。今天全树**只有 cli_parser.py 一处** import 它（`from .rpa import repair`，写在 rpa 子命令分支里的懒加载），所以「每条入边都来自本族成员」成立、住的又是成员目录的子目录 rpa/，判据 (b) 因此报到它。**不并**的理由：它是 CLI **分派过去的实现子系统**，不是从 cli.py 身上拆下来的正文——并进合并读会让钉 CLI 的正向闸 assert.ok(src.includes(X)) 判定面凭空变大，本该红的可能变绿（放松门禁·铁律 0）。2026-09-08 第五轮返工把 Python 的「`from .包 import 子模块`」入边补上之后才第一次量到它（此前 rpa.py 不存在、整条入边被丢掉，它入边为空、被 soleInEdgeCandidates 的 `ins.size === 0` 那条静默跳过）。"
+      },
+      {
+        "file": "engine/owlagent_engine/rpa/templates.py",
+        "why": "RPA 试点流程模板（3 个高频低风险场景的 DSL + 变量映射）。今天全树**只有 cli_parser.py 一处** import 它（`from .rpa import templates`，写在 rpa 子命令分支里的懒加载），所以「每条入边都来自本族成员」成立、住的又是成员目录的子目录 rpa/，判据 (b) 因此报到它。**不并**的理由：它是 CLI **分派过去的实现子系统**，不是从 cli.py 身上拆下来的正文——并进合并读会让钉 CLI 的正向闸 assert.ok(src.includes(X)) 判定面凭空变大，本该红的可能变绿（放松门禁·铁律 0）。2026-09-08 第五轮返工把 Python 的「`from .包 import 子模块`」入边补上之后才第一次量到它（此前 rpa.py 不存在、整条入边被丢掉，它入边为空、被 soleInEdgeCandidates 的 `ins.size === 0` 那条静默跳过）。"
+      },
+      {
+        "file": "engine/owlagent_engine/rpa/weekly.py",
+        "why": "RPA 使用周报统计（只从运行账真算、不估算）。今天全树**只有 cli_parser.py 一处** import 它（`from .rpa import weekly`，写在 rpa 子命令分支里的懒加载），所以「每条入边都来自本族成员」成立、住的又是成员目录的子目录 rpa/，判据 (b) 因此报到它。**不并**的理由：它是 CLI **分派过去的实现子系统**，不是从 cli.py 身上拆下来的正文——并进合并读会让钉 CLI 的正向闸 assert.ok(src.includes(X)) 判定面凭空变大，本该红的可能变绿（放松门禁·铁律 0）。2026-09-08 第五轮返工把 Python 的「`from .包 import 子模块`」入边补上之后才第一次量到它（此前 rpa.py 不存在、整条入边被丢掉，它入边为空、被 soleInEdgeCandidates 的 `ins.size === 0` 那条静默跳过）。"
+      }
+    ],
+    "engineTools": [
+      {
+        "file": "engine/owlagent_engine/animation3dfs.py",
+        "why": "三维动画插件的文件面（片子 / 资料包文件夹的定位、读写与带签名的脚本认可清单），2026-11-20 新写、只被 animation3d 调用——不是从 tools.py 身上拆出来的一片，也没有任何源码门禁读它的字面写法；行为由引擎门禁 test_animation3d 真跑钉死（路径不许跳出文件夹、被动过的脚本不执行、认可记录伪造不了）。并进合并读只会让 tools 族源码门禁的 includes 判定多读一份无关文本、本该红的可能变绿。"
+      },
+      {
+        "file": "engine/owlagent_engine/argcoerce.py",
+        "why": "工具参数按说明书类型规整的纯函数实现体（2026-09-23·工具冒烟抓到「字符串 false 被当成开」与数字当文字传就英文报错）——tools.py 只在统一入口调一行 _coerce_tool_args、不是从 tools.py 等价拆出来的；没有任何源码门禁读它的字面写法，行为由引擎门禁 test_arg_coerce 真跑钉死。合并读只会让 tools.py 源码门禁的 includes 判定多读一份无关文本。"
+      },
+      {
+        "file": "engine/owlagent_engine/cgov.py",
+        "why": "操作电脑·聊天软件行为治理的纯逻辑层——tools.py 只是它的调用方，不是从 tools.py 身上拆下来的。并进合并读会让钉「tools.py 本体」的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿。"
+      },
+      {
+        "file": "engine/owlagent_engine/crun.py",
+        "why": "操作电脑·回合执行器（裁断层与真发到系统之间的桥）——tools.py 只是它的调用方，不是从 tools.py 身上拆下来的。并进合并读会让钉「tools.py 本体」的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿。"
+      },
+      {
+        "file": "engine/owlagent_engine/docassets.py",
+        "why": "原件资产采集（图片字节/超链接/公式原文）的实现族——tools.py 只是它的调用方，不是从 tools.py 身上拆下来的。并进合并读会让钉「tools.py 本体」的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿。"
+      },
+      {
+        "file": "engine/owlagent_engine/docsplit.py",
+        "why": "文档拆分的实现族（合并的逆操作）——tools.py 只是它的调用方，不是从 tools.py 身上拆下来的。并进合并读会让钉「tools.py 本体」的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿。"
+      },
+      {
+        "file": "engine/owlagent_engine/doctextcache.py",
+        "why": "文档抽字结果的磁盘缓存（2026-09-30 真机用量账：搜文件单次 266~592 秒，大头是每个 Word/PDF 首遇现场抽字、引擎进程一换就全部重来）——纯落盘缓存、无模块级可变状态，fileread.py 只在内存层未命中时调 disk_get/disk_put 各一行，不是从 fileread.py 等价拆出来的实现片。并进合并读只会让钉 fileread.py 本体的正向闸 includes 判定多读一份无关文本；行为由引擎门禁 tests.test_doctextcache 真跑钉死（含「内存清空＝进程重启后不再重抽」）。"
+      },
+      {
+        "file": "engine/owlagent_engine/fulldoc.py",
+        "why": "「真·逐段全文输出」实现族（383 行·翻译/校对/润色/逐字规整按原序拼回整本，输出 ≥ 原文）。入边 doctools.py 与 filewrite.py 都是本族成员，但两者都是它的调用方，不是从 tools.py 身上拆下来的；它自己有 engine/tests/test_fulldoc.py 独立钉着。并进合并读会让钉族长本体的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿——所以只报不并。"
+      },
+      {
+        "file": "engine/owlagent_engine/jingxiansuo.py",
+        "why": "线索查询的第三方 API 客户端（引擎侧移植）——tools.py 只是它的调用方，不是从 tools.py 身上拆下来的。并进合并读会让钉「tools.py 本体」的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿。"
+      },
+      {
+        "file": "engine/owlagent_engine/leadledger.py",
+        "why": "线索批量·名单台账（查了哪些/命中哪些/还缺哪些）——tools.py 只是它的调用方，不是从 tools.py 身上拆下来的。并进合并读会让钉「tools.py 本体」的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿。"
+      },
+      {
+        "file": "engine/owlagent_engine/mcp_dynamic.py",
+        "why": "MCP 动态工具的可见性、资源/一次性授权与外部资料边界，由 tools.py 统一入口调用，含本轮从 tools.py 收口出的逻辑。本卡不并：并入会放大 tools.py 正向 includes 闸的判定面，须另跑带/不带合并读的喂绿检查；细粒度分支由 engine/tests/test_mcp_dynamic_boundary.py 钉着，真实本地 stdio、六类路径参数与真实文件副作用由 test_mcp_dynamic_stdio.py 钉着。"
+      },
+      {
+        "file": "engine/owlagent_engine/pdfocr.py",
+        "why": "扫描件 OCR + 在原图上叠加译文的实现族——tools.py 只是它的调用方，不是从 tools.py 身上拆下来的。并进合并读会让钉「tools.py 本体」的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿。"
+      },
+      {
+        "file": "engine/owlagent_engine/roundreset.py",
+        "why": "常驻工作进程·逐轮状态集中重置族（tools.reset_round_state 的实体在这里）。**形态上确是 tools.py 收口出来的一片**，本卡仍不并，多一条理由：regression-chat 有一条**单读** roundreset.py 的负向闸（`assert.doesNotMatch(roundreset, /_p\\.(?:_FAIL_STREAK|…)\\s*=/)`）正盯着它，合并读会让那条闸的判定面变大。并入要单独走一趟喂绿检查，留给后续卡。"
+      },
+      {
+        "file": "engine/owlagent_engine/toolheartbeat.py",
+        "why": "长工具心跳（文件头写明「从 tools.py 拆出的独立小族，tools.py 已封顶不再堆新代码」）。**这一条形态上确是族长的拆出件**，本卡不并：并入＝正向闸判定面变大，必须单独跑一趟喂绿检查（全量套件两趟：带/不带这份文件）才敢并。本卡的改动面已经用在判据 (a) 自动并入的那几份上，这条留给后续卡按本台账逐条清。"
+      },
+      {
+        "file": "engine/owlagent_engine/tooling/action_gateway.py",
+        "why": "RWR-T10「标准动作网关」，文件第 2 行自己写着「设计参照·未接生产主链，生产等价物已在别处上线」。今天全树只有 tools.py:3998 一处 `from .tooling import action_gateway as _ag` 懒加载，入边全是本族成员、住的是成员目录的子目录 tooling/，判据 (b) 因此报到它。**不并**的理由：它是 tools.py **调用的对象**、不是从 tools.py 身上搬走的正文，并进合并读会让 95 处 readEngineToolsSrc() 的正向闸判定面凭空变大（放松门禁·铁律 0）。2026-09-08 第五轮返工补上 Python 子模块入边之后才第一次量到它。"
+      },
+      {
+        "file": "engine/owlagent_engine/userpy.py",
+        "why": "跑命令用哪个 Python 的独立小模块（2026-09-27 用户拍板「跑命令默认用本系统自带的 Python」：给命令子进程拼环境、铺用户库目录与小壳、缺库 / --user / 卸本系统的库那几句回执）——tools.py 只在跑命令的出口调一行 command_env、cmdtools / checkuptool 各调一处，不是从 tools.py 身上拆下来的（原 tools.py 里那句缺库提示已并进它、不再有第二份）；没有任何源码门禁读它的字面写法，行为由引擎门禁 test_userpy_command_env 真跑子进程钉死（含现造的精简版 Python、pip 真装真卸）。并进合并读只会让钉 tools.py 本体的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿——所以只报不并。"
+      },
+      {
+        "file": "engine/owlagent_engine/videotranscribe.py",
+        "why": "短视频链接 → 下载 → 抽音频 → 本地 ASR 逐字转写的独立能力族（344 行·让外部通道也能拿到视频真内容）。入边 attachops.py 与 coding_workbench.py 都是本族成员，但两者都是它的调用方，不是从 tools.py 身上拆下来的；它自己有 engine/tests/test_av_transcribe.py 与 test_asr_autostart.py 独立钉着。并进合并读会让钉族长本体的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿——所以只报不并。"
+      },
+      {
+        "file": "engine/owlagent_engine/xlsbin.py",
+        "why": "老版 Excel（.xls·Excel 97-2003 二进制）工作簿记录的读取实现（2026-09-26 新写：外壳复用 docbin._Ole，只解里面的字符串表 / 数值 / 公式缓存值 / 日期格式）——attachops 只在读 .xls 那一处调它、不是从 tools.py 或 attachops 身上拆出来的一片；没有任何源码门禁读它的字面写法，行为由引擎门禁 test_xls_read 真跑钉死（另与业界常用读取器逐格对照过）。并进合并读只会让 tools 族源码门禁的 includes 判定多读一份无关文本、本该红的可能变绿。"
+      }
+    ],
+    "screencut": [],
+    "studioCore": [],
+    "chatFamily": [
+      {
+        "file": "apps/backend/src/chat/asr-hallucination.ts",
+        "why": "语音输入「英文口水词」幻觉过滤纯函数（regression-helpers 顶部已直接 import 它做真跑测试）——chat/routes.ts 只是它的调用方，不是从 chat/routes.ts 身上拆下来的。并进合并读会让钉「chat/routes.ts 本体」的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿。"
+      },
+      {
+        "file": "apps/backend/src/chat/image-zip-routes.ts",
+        "why": "批量图片打包路由（形态就是 routes 族的一片端点）。**这一条形态上确是族长的拆出件**，本卡不并：并入＝正向闸判定面变大，必须单独跑一趟喂绿检查（全量套件两趟：带/不带这份文件）才敢并。本卡的改动面已经用在判据 (a) 自动并入的那几份上，这条留给后续卡按本台账逐条清。"
+      },
+      {
+        "file": "apps/backend/src/chat/projects-routes.ts",
+        "why": "用户分析路由（形态就是 routes 族的一片端点）。**这一条形态上确是族长的拆出件**，本卡不并：并入＝正向闸判定面变大，必须单独跑一趟喂绿检查（全量套件两趟：带/不带这份文件）才敢并。本卡的改动面已经用在判据 (a) 自动并入的那几份上，这条留给后续卡按本台账逐条清。"
+      }
+    ],
+    "chatJobs": [
+      {
+        "file": "apps/backend/src/chat/job-usage.ts",
+        "why": "作业用量记账族。**这一条形态上确是族长的拆出件**，本卡不并：并入＝正向闸判定面变大，必须单独跑一趟喂绿检查（全量套件两趟：带/不带这份文件）才敢并。本卡的改动面已经用在判据 (a) 自动并入的那几份上，这条留给后续卡按本台账逐条清。"
+      }
+    ],
+    "engineRun": [
+      {
+        "file": "apps/backend/src/core/coding-intent.ts",
+        "why": "「这条消息是不是编程任务」的识别纯函数（regression-helpers 顶部已直接 import classifyCodingTask/isCodingTask 做真跑测试，不靠文本闸）——core/engine-run.ts 只是它的调用方，不是从 core/engine-run.ts 身上拆下来的。并进合并读会让钉「core/engine-run.ts 本体」的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿。"
+      }
+    ],
+    "rpaRoutes": [
+      {
+        "file": "apps/backend/src/rpa/list-worker.ts",
+        "why": "流程列表短时进程负责按身份隔离、逐次读取与退出回收。它是独立的进程管理模块，路由只在列表查询时调用。test/unit/rpa-list-worker.test.ts 用实际进程和请求验证接口，合并读会把路由本体的文本判断扩大到进程管理代码。"
+      },
+      {
+        "file": "apps/backend/src/rpa/data-root.ts",
+        "why": "RPA 数据根目录的唯一判定（便携模式和安装版两种布局），录制路由调用它，好和引擎看同一个目录。它有自己的用例 test/unit/rpa-data-root.test.ts，不是从路由文件里拆出来的，所以不并进合并读。"
+      },
+      {
+        "file": "apps/backend/src/rpa/attendance.ts",
+        "why": "22 行的「这一趟有没有人在场」唯一判定——rpa/routes.ts 只是它的调用方，不是从 rpa/routes.ts 身上拆下来的。并进合并读会让钉「rpa/routes.ts 本体」的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿。"
+      },
+      {
+        "file": "apps/backend/src/rpa/audit.ts",
+        "why": "RPA 审计流水的落盘件（122 行·appendFile + 轮转）。入边 rpa/routes.ts 与 rpa/routes-notify.ts 都是本族成员，但两者都是它的调用方，不是从 rpa/routes.ts 身上拆下来的；它自己有 apps/backend/test/unit/rpa-audit.test.ts 独立钉着。并进合并读会让钉族长本体的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿——所以只报不并。"
+      },
+      {
+        "file": "apps/backend/src/rpa/notify.ts",
+        "why": "RPA 运行结果通知（166 行·复用 bootstrap 注入的 channelDeliver 投递器 + notify-settings.json 持久化）。入边 rpa/routes.ts 与 rpa/routes-notify.ts 都是本族成员，但两者都是它的调用方，不是从 rpa/routes.ts 身上拆下来的；它自己有 apps/backend/test/unit/rpa-notify.test.ts 独立钉着。并进合并读会让钉族长本体的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿——所以只报不并。"
+      },
+      {
+        "file": "apps/backend/src/rpa/run-finalize.ts",
+        "why": "RPA 运行「非正常收尾」族（文件头写明「从 rpa/routes.ts 等价拆出」）。**这一条形态上确是族长的拆出件**，本卡不并：并入＝正向闸判定面变大，必须单独跑一趟喂绿检查（全量套件两趟：带/不带这份文件）才敢并。本卡的改动面已经用在判据 (a) 自动并入的那几份上，这条留给后续卡按本台账逐条清。"
+      },
+      {
+        "file": "apps/backend/src/rpa/run-claim.ts",
+        "why": "管「同一条流程同时只能跑一次」，2026-12-23 从 rpa/routes.ts 拆出，执行口和链式触发两处在用。它有自己的用例 test/unit/rpa-run-claim.test.ts，直接测抢名额、放开和双击，没有闸靠读源码钉它；并进合并读会让钉族长本体的正向闸判定面变大，所以只登记不并。"
+      },
+      {
+        "file": "apps/backend/src/rpa/outbox.ts",
+        "why": "流程做好的文件怎么从引擎交到媒体库：按文件名到交接目录里取，收好就删，过期的清掉。2026-12-24 新写，不是从 rpa/routes.ts 拆出来的正文，路由只在收尾时调它一次。它有自己的用例 test/unit/rpa-run-output.test.ts，走路由真起进程来测，没有闸靠读源码钉它；并进合并读会让钉族长本体的正向闸判定面变大，所以只登记不并。"
+      },
+      {
+        "file": "apps/backend/src/rpa/weekly.ts",
+        "why": "RPA 使用周报的中文文本装配——rpa/routes.ts 只是它的调用方，不是从 rpa/routes.ts 身上拆下来的。并进合并读会让钉「rpa/routes.ts 本体」的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿。"
+      }
+    ],
+    "studioRoutes": [
+      {
+        "file": "apps/backend/src/studio/preview-proxy.ts",
+        "why": "剪辑器预览代理（另有 test/e2e-preview-proxy.mjs 真跑它）——studio/routes.ts 只是它的调用方，不是从 studio/routes.ts 身上拆下来的。并进合并读会让钉「studio/routes.ts 本体」的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿。"
+      }
+    ],
+    "skillsStore": [
+      {
+        "file": "apps/backend/src/skills/assets.ts",
+        "why": "技能「带东西」纯函数族（关联流程 / 附带文件的归一 + 注入两行渲染·2026-09-21 优化清单第 7 条）。入边三条都是本族成员（skills/store.ts、package.ts、routes.ts）——它是它们**调用的对象**，不是从 store.ts 身上搬走的正文；自己有 test/unit/skill-assets.test.ts 行为测试（归一 / 预算 / 真库 / 真路由落盘 / 技能包）钉着。并进合并读会让钉 store.ts 本体的正向闸判定面变大（放松门禁·铁律 0），所以只报不并。"
+      }
+    ],
+    "wechatGateway": [
+      {
+        "file": "apps/backend/src/channels/wechat-media.ts",
+        "why": "微信媒体上传/下载与加解密实现族——channels/wechat-gateway.ts 只是它的调用方，不是从 channels/wechat-gateway.ts 身上拆下来的。并进合并读会让钉「channels/wechat-gateway.ts 本体」的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿。"
+      },
+      {
+        "file": "apps/backend/src/core/coding-intent.ts",
+        "why": "「这条消息是不是编程任务」的识别纯函数（76 行·regression-helpers 顶部直接 import classifyCodingTask/isCodingTask 做真跑测试，不靠文本闸）。它出现在本族的候选里是因为 core/engine-run.ts 被判据 (a) 自动并入了 wechatGateway（wechat-gateway.ts:19-20 两句式再导出 buildProviders），于是 engine-run.ts 成了本族成员、它的唯一入边也就全落在本族里。engine-run.ts 只是它的调用方，不是从谁身上拆下来的。（engineRun 族的台账里也有同一条，理由相同。）并进合并读会让钉族长本体的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿——所以只报不并。"
+      }
+    ],
+    "chatHome": [
+      {
+        "file": "apps/frontend/src/components/chat/ModelPreview.vue",
+        "why": "2026-12-23 对话附件新增本地 GLB 预览。弹窗负责载入模型、选择轮位和释放画布，用户打开附件时才加载，避免将三维渲染库带入对话首页。"
+      },
+      {
+        "file": "apps/frontend/src/components/chat/TableReader.vue",
+        "why": "2026-12-30 新增窄屏表格阅读弹窗，单独负责逐行阅读、键盘导航和复制。verify-welcome.mjs 直接验证阅读与关闭，保持 ChatHome 原有源码断言范围。"
+      },
+      {
+        "file": "apps/frontend/src/components/chat/wideTable.ts",
+        "why": "2026-12-30 新增滚动表格尺寸检测指令，只在表格超宽时提供阅读入口。由 verify-welcome.mjs 在多种屏宽下验证，保持 ChatHome 原有源码断言范围。"
+      },
+      {
+        "file": "apps/frontend/src/components/chat/WarnSign.vue",
+        "why": "2026-12-24 换新界面时新增的一枚三角警示图标，几条横幅和确认卡共用。只有图形，没有从 ChatHome 拆走任何逻辑，不并进合并读。"
+      },
+      {
+        "file": "apps/frontend/src/components/chat/glyphs.ts",
+        "why": "2026-12-24 换新界面时新增的对照表：来源、文件类型各用 utils/icons.ts 里的哪一枚图标。原来这几处写的是表情字符，不是从 ChatHome 拆出来的正文，不并进合并读。"
+      },
+      {
+        "file": "apps/frontend/src/utils/backendStatus.ts",
+        "why": "后端失联横幅的文案：按系统和身份给出不同的启动办法，纯函数，由后端回归用例直接调用。首页只负责显示，所以不并进合并读。"
+      },
+      {
+        "file": "apps/frontend/src/utils/coopWatch.ts",
+        "why": "协同旁观的一小段纯逻辑（文件头写明「从对话主视图(ChatHome.vue)抽出」）。**这一条形态上确是族长的拆出件**，本卡不并：并入＝正向闸判定面变大，必须单独跑一趟喂绿检查（全量套件两趟：带/不带这份文件）才敢并。本卡的改动面已经用在判据 (a) 自动并入的那几份上，这条留给后续卡按本台账逐条清。"
+      },
+      {
+        "file": "apps/frontend/src/utils/diffhl.ts",
+        "why": "编程工作台 diff 视图的纯函数助手（134 行·行内四类轻着色 + 并排模式行配对）。入边 ChatHome.vue 与 components/chat/ctx.ts 都是本族成员，但它是被调用的纯函数、不是从 ChatHome.vue 身上搬走的正文；文件头自己写「后端门禁可跨包 await import 真跑」，apps/frontend/test/utils-core.test.ts 与 regression-chat.test.ts 都单独钉着它。并进合并读会让钉族长本体的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿——所以只报不并。"
+      },
+      {
+        "file": "apps/frontend/src/utils/drafts.ts",
+        "why": "「按对话分表的未发草稿」纯逻辑（110 行·只管这张表怎么读写修剪，localStorage 存取与输入区联动仍留在 ChatHome.vue）。入边 ChatHome.vue / utils/chatConvs.ts / utils/draftManage.ts 都是本族成员，但它是被调用的纯函数；apps/frontend/test/utils-core.test.ts 与 regression-chat.test.ts 单独钉着它。并进合并读会让钉族长本体的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿——所以只报不并。"
+      },
+      {
+        "file": "apps/frontend/src/utils/idb.ts",
+        "why": "轻量 IndexedDB 键值存储（92 行·对话历史因配额从 localStorage 迁到 IndexedDB）。入边 ChatHome.vue 与 utils/chatConvs.ts 都是本族成员，但它是被调用的存储原语、不是从 ChatHome.vue 身上搬走的正文；headless-conv-lazyload.mjs 与 regression-media.test.ts 单独钉着它。并进合并读会让钉族长本体的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿——所以只报不并。"
+      },
+      {
+        "file": "apps/frontend/src/utils/impersonation.ts",
+        "why": "28 行的代登退出小工具——views/ChatHome.vue 只是它的调用方，不是从 views/ChatHome.vue 身上拆下来的。并进合并读会让钉「views/ChatHome.vue 本体」的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿。"
+      },
+      {
+        "file": "apps/frontend/src/utils/lazyChunk.ts",
+        "why": "T118 的独立列表工具。ChatThread 用 visibleMessageRows 只渲染已展开的消息，并保留整段会话的下标。完整消息仍由 ChatHome 管理，发送和保存不使用临时片段。apps/frontend/test/lazy-chunk.test.ts 直接验证窗口和两段交付的行为。维持只报告的范围，避免工具函数的文本被计作 ChatHome 本身的实现。"
+      },
+      {
+        "file": "apps/frontend/src/utils/lazyView.ts",
+        "why": "召唤式面板「按需异步加载」的统一封装（45 行·defineAsyncComponent + chunk 加载失败恢复）。入边 ChatHome.vue 与 panels/registry.ts 都是本族成员，但它是被调用的封装、不是从 ChatHome.vue 身上搬走的正文；regression-misc.test.ts 单独钉着它。并进合并读会让钉族长本体的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿——所以只报不并。"
+      },
+      {
+        "file": "apps/frontend/src/utils/speakfeed.ts",
+        "why": "流式朗读断句器（纯函数·零依赖，前端另有自己的单测）——views/ChatHome.vue 只是它的调用方，不是从 views/ChatHome.vue 身上拆下来的。并进合并读会让钉「views/ChatHome.vue 本体」的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿。"
+      },
+      {
+        "file": "apps/frontend/src/utils/streamingText.ts",
+        "why": "流式正文「攒一帧再刷」合并器（69 行·治十万字长报告流式重渲染的 O(n²)）。入边 utils/chatSend.ts 与 utils/chatSched.ts 都是本族成员，但它是被调用的节流器、不是从 ChatHome.vue 身上搬走的正文；regression-misc.test.ts 单独钉着它。并进合并读会让钉族长本体的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿——所以只报不并。"
+      },
+      {
+        "file": "apps/frontend/src/utils/toolChips.ts",
+        "why": "相邻同名工具合并成一行的呈现逻辑（文件头写明「从对话主视图（ChatHome.vue）抽出」）。**这一条形态上确是族长的拆出件**，本卡不并：并入＝正向闸判定面变大，必须单独跑一趟喂绿检查（全量套件两趟：带/不带这份文件）才敢并。本卡的改动面已经用在判据 (a) 自动并入的那几份上，这条留给后续卡按本台账逐条清。"
+      },
+      {
+        "file": "apps/frontend/src/utils/wechatTargets.ts",
+        "why": "「发我微信」挑哪几份产物的选择逻辑（从对话视图抽出）。**这一条形态上确是族长的拆出件**，本卡不并：并入＝正向闸判定面变大，必须单独跑一趟喂绿检查（全量套件两趟：带/不带这份文件）才敢并。本卡的改动面已经用在判据 (a) 自动并入的那几份上，这条留给后续卡按本台账逐条清。"
+      },
+      {
+        "file": "apps/frontend/src/utils/zipstore.ts",
+        "why": "零依赖「仅存储」ZIP 打包器（通用纯函数）——views/ChatHome.vue 只是它的调用方，不是从 views/ChatHome.vue 身上拆下来的。并进合并读会让钉「views/ChatHome.vue 本体」的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿。"
+      }
+    ],
+    "skillsPanel": [],
+    "studioEditor": [
+      {
+        "file": "apps/frontend/src/utils/timelineWheel.ts",
+        "why": "时间线滚轮的方向和缩放换算（区分鼠标与触控板），纯函数，有自己的用例。剪辑器只是调用方，所以不并进合并读。"
+      },
+      {
+        "file": "apps/frontend/src/utils/recname.ts",
+        "why": "下载文件名纯函数（文件头写明「供 StudioPanel 与后端回归门禁共用」＝共用件）——components/StudioEditor.vue 只是它的调用方，不是从 components/StudioEditor.vue 身上拆下来的。并进合并读会让钉「components/StudioEditor.vue 本体」的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿。"
+      },
+      {
+        "file": "apps/frontend/src/utils/studio-frames.ts",
+        "why": "客户端抽帧实现族——components/StudioEditor.vue 只是它的调用方，不是从 components/StudioEditor.vue 身上拆下来的。并进合并读会让钉「components/StudioEditor.vue 本体」的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿。"
+      }
+    ],
+    "rpaPanel": [
+      {
+        "file": "apps/frontend/src/utils/rpaRunBoard.ts",
+        "why": "管结果栏归哪一次执行写、双击只跑一次、停止后界面怎么变、等人填的内容何时问何时清空、别处在跑的流程何时刷新，2026-12-24 从 RpaPanel.vue 的执行和停止两段拆出。它有自己的用例 apps/frontend/test/rpaRunBoard.test.ts，直接测两次执行互不串、没停成时按钮还在，没有闸靠读源码钉它；并进合并读会让钉面板的正向闸判定面变大，所以只登记不并。"
+      }
+    ],
+    "modelManager": [
+      {
+        "file": "apps/frontend/src/utils/modelPairing.ts",
+        "why": "模型「成套联动」纯逻辑——components/ModelManager.vue 只是它的调用方，不是从 components/ModelManager.vue 身上拆下来的。并进合并读会让钉「components/ModelManager.vue 本体」的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿。"
+      },
+      {
+        "file": "apps/frontend/src/utils/modelroles.ts",
+        "why": "模型页「这一路的指定还有效吗」纯判定（2026-09-25 自检 F-01·悬空指定标「正在自动回落」）——为守 components/ModelManager.vue 的热点封顶从它身上下沉，带独立单测 apps/frontend/test/modelroles.test.ts。不并进合并读：并进会让钉「components/ModelManager.vue 本体」的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿。"
+      }
+    ]
+  }
+}

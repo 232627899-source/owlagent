@@ -1,0 +1,212 @@
+{
+  "seedVersion": 9,
+  "role": "comms",
+  "items": [
+    {
+      "seedId": "public-skill:comms:0",
+      "name": "介绍练习",
+      "category": "品牌传播官",
+      "description": "用一分钟口头介绍解释一个新概念，避免预设听众已有背景。",
+      "prompt": "解释内容、受众与表达方式的关系。用一分钟口头介绍解释一个新概念，避免预设听众已有背景。写清目标读者应当知道什么和可以采取的行动。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "介绍练习、Introduce a topic",
+      "examples": "请帮我完成介绍练习练习。 / Help me with this exercise: Introduce a topic.",
+      "knowledge": "解释内容、受众与表达方式的关系。",
+      "steps": [
+        "用一分钟口头介绍解释一个新概念，避免预设听众已有背景。",
+        "写清目标读者应当知道什么和可以采取的行动。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "受众、核心信息、示例、反馈"
+    },
+    {
+      "seedId": "public-skill:comms:1",
+      "name": "读书分享",
+      "category": "品牌传播官",
+      "description": "从所给章节提出三道有不同观点空间的讨论题。",
+      "prompt": "解释内容、受众与表达方式的关系。从所给章节提出三道有不同观点空间的讨论题。写清目标读者应当知道什么和可以采取的行动。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "读书分享、Book discussion",
+      "examples": "请帮我完成读书分享练习。 / Help me with this exercise: Book discussion.",
+      "knowledge": "解释内容、受众与表达方式的关系。",
+      "steps": [
+        "从所给章节提出三道有不同观点空间的讨论题。",
+        "写清目标读者应当知道什么和可以采取的行动。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "受众、核心信息、示例、反馈"
+    },
+    {
+      "seedId": "public-skill:comms:2",
+      "name": "提问设计",
+      "category": "品牌传播官",
+      "description": "把带倾向的提问改成能收集具体经历的开放问题。",
+      "prompt": "解释内容、受众与表达方式的关系。把带倾向的提问改成能收集具体经历的开放问题。写清目标读者应当知道什么和可以采取的行动。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "提问设计、Design questions",
+      "examples": "请帮我完成提问设计练习。 / Help me with this exercise: Design questions.",
+      "knowledge": "解释内容、受众与表达方式的关系。",
+      "steps": [
+        "把带倾向的提问改成能收集具体经历的开放问题。",
+        "写清目标读者应当知道什么和可以采取的行动。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "受众、核心信息、示例、反馈"
+    },
+    {
+      "seedId": "public-skill:comms:3",
+      "name": "回应练习",
+      "category": "品牌传播官",
+      "description": "先复述对方关切，再给出当前能确认的回应。",
+      "prompt": "解释内容、受众与表达方式的关系。先复述对方关切，再给出当前能确认的回应。写清目标读者应当知道什么和可以采取的行动。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "回应练习、Write a response",
+      "examples": "请帮我完成回应练习练习。 / Help me with this exercise: Write a response.",
+      "knowledge": "解释内容、受众与表达方式的关系。",
+      "steps": [
+        "先复述对方关切，再给出当前能确认的回应。",
+        "写清目标读者应当知道什么和可以采取的行动。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "受众、核心信息、示例、反馈"
+    },
+    {
+      "seedId": "public-skill:comms:4",
+      "name": "信息顺序",
+      "category": "品牌传播官",
+      "description": "将需要立即知道的内容与背景说明分开。",
+      "prompt": "解释内容、受众与表达方式的关系。将需要立即知道的内容与背景说明分开。写清目标读者应当知道什么和可以采取的行动。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "信息顺序、Order a message",
+      "examples": "请帮我完成信息顺序练习。 / Help me with this exercise: Order a message.",
+      "knowledge": "解释内容、受众与表达方式的关系。",
+      "steps": [
+        "将需要立即知道的内容与背景说明分开。",
+        "写清目标读者应当知道什么和可以采取的行动。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "受众、核心信息、示例、反馈"
+    },
+    {
+      "seedId": "public-skill:comms:5",
+      "name": "讲解提纲",
+      "category": "品牌传播官",
+      "description": "按开场、示例和总结整理一段口头说明。",
+      "prompt": "解释内容、受众与表达方式的关系。按开场、示例和总结整理一段口头说明。写清目标读者应当知道什么和可以采取的行动。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "讲解提纲、Talk outline",
+      "examples": "请帮我完成讲解提纲练习。 / Help me with this exercise: Talk outline.",
+      "knowledge": "解释内容、受众与表达方式的关系。",
+      "steps": [
+        "按开场、示例和总结整理一段口头说明。",
+        "写清目标读者应当知道什么和可以采取的行动。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "受众、核心信息、示例、反馈"
+    },
+    {
+      "seedId": "public-skill:comms:6",
+      "name": "问答准备",
+      "category": "品牌传播官",
+      "description": "列出听众可能追问的前提、证据和限制。",
+      "prompt": "解释内容、受众与表达方式的关系。列出听众可能追问的前提、证据和限制。写清目标读者应当知道什么和可以采取的行动。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "问答准备、Prepare for Q&A",
+      "examples": "请帮我完成问答准备练习。 / Help me with this exercise: Prepare for Q&A.",
+      "knowledge": "解释内容、受众与表达方式的关系。",
+      "steps": [
+        "列出听众可能追问的前提、证据和限制。",
+        "写清目标读者应当知道什么和可以采取的行动。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "受众、核心信息、示例、反馈"
+    },
+    {
+      "seedId": "public-skill:comms:7",
+      "name": "术语解释",
+      "category": "品牌传播官",
+      "description": "给初学者解释术语，再用一条反例说明边界。",
+      "prompt": "解释内容、受众与表达方式的关系。给初学者解释术语，再用一条反例说明边界。写清目标读者应当知道什么和可以采取的行动。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "术语解释、Explain terms",
+      "examples": "请帮我完成术语解释练习。 / Help me with this exercise: Explain terms.",
+      "knowledge": "解释内容、受众与表达方式的关系。",
+      "steps": [
+        "给初学者解释术语，再用一条反例说明边界。",
+        "写清目标读者应当知道什么和可以采取的行动。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "受众、核心信息、示例、反馈"
+    },
+    {
+      "seedId": "public-skill:comms:8",
+      "name": "误解排查",
+      "category": "品牌传播官",
+      "description": "指出可能产生两种解释的语句并给出明确改写。",
+      "prompt": "解释内容、受众与表达方式的关系。指出可能产生两种解释的语句并给出明确改写。写清目标读者应当知道什么和可以采取的行动。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "误解排查、Find ambiguity",
+      "examples": "请帮我完成误解排查练习。 / Help me with this exercise: Find ambiguity.",
+      "knowledge": "解释内容、受众与表达方式的关系。",
+      "steps": [
+        "指出可能产生两种解释的语句并给出明确改写。",
+        "写清目标读者应当知道什么和可以采取的行动。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "受众、核心信息、示例、反馈"
+    },
+    {
+      "seedId": "public-skill:comms:9",
+      "name": "交流复盘",
+      "category": "品牌传播官",
+      "description": "从记录中分离共识、分歧和尚未回答的问题。",
+      "prompt": "解释内容、受众与表达方式的关系。从记录中分离共识、分歧和尚未回答的问题。写清目标读者应当知道什么和可以采取的行动。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "交流复盘、Debrief a discussion",
+      "examples": "请帮我完成交流复盘练习。 / Help me with this exercise: Debrief a discussion.",
+      "knowledge": "解释内容、受众与表达方式的关系。",
+      "steps": [
+        "从记录中分离共识、分歧和尚未回答的问题。",
+        "写清目标读者应当知道什么和可以采取的行动。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "受众、核心信息、示例、反馈"
+    },
+    {
+      "seedId": "public-skill:comms:10",
+      "name": "跨语言表达",
+      "category": "品牌传播官",
+      "description": "检查双语说法的语气和文化语境是否对等。",
+      "prompt": "解释内容、受众与表达方式的关系。检查双语说法的语气和文化语境是否对等。写清目标读者应当知道什么和可以采取的行动。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "跨语言表达、Cross-language phrasing",
+      "examples": "请帮我完成跨语言表达练习。 / Help me with this exercise: Cross-language phrasing.",
+      "knowledge": "解释内容、受众与表达方式的关系。",
+      "steps": [
+        "检查双语说法的语气和文化语境是否对等。",
+        "写清目标读者应当知道什么和可以采取的行动。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "受众、核心信息、示例、反馈"
+    },
+    {
+      "seedId": "public-skill:comms:11",
+      "name": "活动通知",
+      "category": "品牌传播官",
+      "description": "为虚构学习活动写一份不含真实联系方式的通知。",
+      "prompt": "解释内容、受众与表达方式的关系。为虚构学习活动写一份不含真实联系方式的通知。写清目标读者应当知道什么和可以采取的行动。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "活动通知、Event notice",
+      "examples": "请帮我完成活动通知练习。 / Help me with this exercise: Event notice.",
+      "knowledge": "解释内容、受众与表达方式的关系。",
+      "steps": [
+        "为虚构学习活动写一份不含真实联系方式的通知。",
+        "写清目标读者应当知道什么和可以采取的行动。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "受众、核心信息、示例、反馈"
+    }
+  ],
+  "kind": "owlagent-skills-package",
+  "version": 1
+}

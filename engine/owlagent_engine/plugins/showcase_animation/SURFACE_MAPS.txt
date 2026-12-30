@@ -1,0 +1,15 @@
+Poly Haven texture maps
+CC0 1.0  https://polyhaven.com/en/license
+https://creativecommons.org/publicdomain/zero/1.0/
+
+rubber_tiles_rough_1k.jpg
+https://polyhaven.com/a/rubber_tiles
+SHA256 a5b1f7f48bcb1d7d4d6ac87e19a0566a58b097e29292704649c46da60dc207a4
+
+smooth_concrete_floor_rough_1k.jpg
+https://polyhaven.com/a/smooth_concrete_floor
+SHA256 89082ede1efd3a60fd600a49e381a5822c89ee3bf75456ad883b3057190042a5
+
+metal_plate_02_rough_1k.jpg
+https://polyhaven.com/a/metal_plate_02
+SHA256 73a6bd6393f6de7be42058584c2d382f2a3e9148ceabc2d02e748e2c860e74d1

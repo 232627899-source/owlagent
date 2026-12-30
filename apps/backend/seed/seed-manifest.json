@@ -1,0 +1,10 @@
+{
+  "seedVersion": 9,
+  "builtAt": "2026-12-30T00:00:00Z",
+  "roleCount": 8,
+  "counts": {
+    "memory": 56,
+    "knowledge": 15,
+    "skills": 74
+  }
+}

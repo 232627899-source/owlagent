@@ -1,0 +1,1002 @@
+/*
+ * chat-messages.css —— 主对话窗口与外部通道记录「同一副面孔」的共享消息样式（2026-08-27 从 ChatHome.vue 抽出）
+ * 规则统一挂 .chatapp 前缀（特异性与原 scoped 持平）；两视图根节点都带 chatapp 类 → 像素级同源、永不脱节。
+ */
+
+/* 「加载更早」按钮（长对话折叠）：细胶囊、居中，一眼是"往上翻历史"的入口而非普通按钮。 */
+.chatapp .fold-more {
+  align-self: center;
+  margin: 4px auto 0;
+  min-height: 32px;
+  padding: 5px 16px;
+  border-radius: var(--button-radius);
+  border: 0;
+  background: var(--chip-bg);
+  color: var(--fg);
+  font-size: var(--font-caption);
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.chatapp .fold-more:hover { background: var(--chip-hover); }
+@media (hover: none) { .chatapp .fold-more { min-height: 40px; } }
+
+html[data-compact='1'] .chatapp .bubble {
+  padding: 8px 13px;
+  line-height: 1.5;
+}
+
+.chatapp .msg {
+  display: flex;
+  /* 任务/浏览过的消息滚出视野后，浏览器跳过它的渲染并可释放其解码图片位图与 GPU 合成层——
+     长对话（几十张海报/长转写稿）不再把内存显存一直攒着（用户 2026-07-30「任务结束就该把
+     干活的临时内存和显存还回去」）。contain-intrinsic-size 的 auto 记住上次真实高度，滚动条不跳；
+     该内容仍可被 Ctrl+F 搜到（与 display:none 不同），滚回来即正常渲染。 */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
+}
+
+.chatapp .msg.user {
+  justify-content: flex-end;
+}
+
+.chatapp .msg.assistant {
+  justify-content: flex-start;
+}
+
+.chatapp .bubble {
+  max-width: 86%;
+  padding: 10px 16px;
+  border-radius: 18px;
+  font-size: var(--font-reading);
+  line-height: 1.65;
+  word-break: break-word;
+}
+
+/* 用户消息用中性浅灰底：长文、编辑框、文件名都要在上面读，蓝底白字读久了累。
+   底色是不透明的，「收起全文」停在顶上时借它挡住下面滚过的字（MessageText 用 --bubble-solid）。 */
+.chatapp .bubble.user {
+  --bubble-solid: color-mix(in srgb, var(--fg) 7%, var(--page-bg));
+  background: var(--bubble-solid);
+  color: var(--fg);
+  border-bottom-right-radius: 6px;
+  white-space: pre-wrap;
+}
+.chatapp .bubble.user.editing { width: 100%; max-width: 100%; padding: 10px; }
+
+.chatapp .bubble.ai {
+  /* AI 回复铺满整个内容列（= 下方输入框的宽度）：左右边都与输入框对齐，右侧不再空一大块
+     （用户要求；用户气泡仍保持右对齐的窄聊天气泡，不受影响）。box-sizing:border-box 全局生效，故 100%=列宽。 */
+  width: 100%;
+  max-width: 100%;
+  /* 性能优化（用户 2026-07-17「打开就卡 / 开设置页风扇狂转」根治）：AI 气泡曾用「半透明玻璃 + 实时背景虚化(backdrop-filter)」，
+     但每条 AI 回复都是整块全宽毛玻璃，越聊越多、生成中还逐帧重算模糊，把显卡烧满 → 卡 / 风扇狂转而 CPU/内存都不高。
+     换成不虚化背景的「实一点半透明纯色」（--bubble-ai-bg，深浅各一份，近似原磨砂观感），显卡零负担、观感几乎不变。 */
+  padding: 16px 20px 12px;
+  background: var(--bubble-ai-bg);
+  color: var(--fg);
+}
+
+/* 生成中：回复外面套一圈蓝色细环，慢慢明暗。写完后类名拿掉，环消失，就是「写完了」的信号。 */
+.chatapp .bubble.ai.gen-pulse {
+  position: relative; /* 给 ::after 的细环定位 */
+}
+
+/* 带细环的那条不裁边，否则环露不出来。 */
+.chatapp .msg:has(> .gen-pulse) { content-visibility: visible; }
+
+/* 只动透明度：显卡把细环画一次就够了。以前用阴影做动画，长时间生成时整块气泡每帧重画，显卡一直满负荷（用户 2026-07-30）。
+   不加外发光：模糊在圆角处会叠出亮斑。圆角写明数值，不用 inherit，有的机器上会丢成直角。 */
+.chatapp .bubble.ai.gen-pulse::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+  pointer-events: none;
+  /* 正文没有内边距，环往外让几像素，不压着字。用 outline 画：它不算进内容尺寸，不会多出横向滚动。 */
+  outline: 1.5px solid color-mix(in srgb, var(--primary-fill) 75%, var(--accent));
+  outline-offset: 7px;
+  opacity: 0.5; /* 减少动效时停在这一档，环仍看得见 */
+  animation: ai-glow-fade 1.8s ease-in-out infinite;
+}
+
+.chatapp .msg-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 10px;
+}
+
+/* 回复方式角标（编程模式 / 极简 / 已停止）：主对话与通道记录两视图共用这一份，不许各组件再私藏副本。 */
+.chatapp .reply-mode {
+  font-size: var(--font-caption);
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--fg-dim);
+  border-left: 1px solid var(--line-soft);
+  padding-left: 9px;
+  margin-left: 3px;
+}
+
+.chatapp .msg-copy, .chatapp .msg-regen {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 5px 8px;
+  border-radius: var(--button-radius);
+  border: none;
+  background: transparent;
+  color: var(--fg-dim);
+  font-size: var(--font-control);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.15s, background 0.15s;
+}
+
+.chatapp :is(.msg-copy, .msg-regen):hover { color: var(--fg); background: var(--chip-bg); }
+.chatapp .msg-copy.speaking { color: var(--action-ink); background: color-mix(in srgb, var(--primary-fill) 12%, transparent); }
+
+.chatapp .msg-time {
+  margin-left: auto; /* 操作按钮靠左成组，时间推到最右（替代原 space-between） */
+  font-size: var(--font-caption);
+  color: var(--fg-faint);
+  white-space: nowrap;
+}
+
+/* 篇幅参考字数：紧跟时间、同样安静；等宽数字让位数变化时不抖 */
+.chatapp .msg-len {
+  font-size: var(--font-caption);
+  color: var(--fg-faint);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.chatapp .msg-fb {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--fg-dim);
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s;
+}
+
+.chatapp .msg-fb:hover {
+  color: var(--fg);
+  background: var(--chip-bg);
+}
+
+.chatapp .msg-foot .ic {
+  width: 15px;
+  height: 15px;
+  display: inline-flex;
+}
+
+.chatapp .msg-foot .ic svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* 选中态：赞＝主题色，踩＝中性灰，垫一层底色表示"已记录" */
+.chatapp .msg-fb.active {
+  background: color-mix(in srgb, var(--primary-fill) 12%, transparent);
+  color: var(--action-ink);
+}
+
+.chatapp .msg-fb.down.active {
+  background: var(--chip-bg);
+  color: var(--fg);
+}
+
+/* "说说原因（可选）"输入行：踩之后柔和展开（窄屏可换行，按钮不挤压） */
+.chatapp .msg-fb-reason {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  animation: fb-reason-in 0.18s ease;
+}
+
+.chatapp .msg-fb-input {
+  flex: 1 1 200px;
+  min-width: 0;
+  max-width: 420px;
+  min-height: 32px;
+  padding: 5px 11px;
+  border-radius: var(--control-radius);
+  border: 1px solid var(--glass-border);
+  background: var(--input-bg);
+  color: var(--fg);
+  font-size: var(--font-caption);
+  font-family: inherit;
+  outline: none;
+}
+
+.chatapp .msg-fb-input:focus {
+  border-color: color-mix(in srgb, var(--primary-fill) 70%, transparent);
+  box-shadow: var(--focus-ring);
+}
+
+.chatapp .msg-fb-input::placeholder {
+  color: var(--fg-faint);
+}
+
+/* 「记住并改进」是主按钮：把「踩 + 原因」存成长期偏好，下次自动照做。 */
+.chatapp :is(.msg-fb-done, .msg-fb-learn) {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 5px 15px;
+  border: 0;
+  border-radius: var(--button-radius);
+  background: var(--chip-bg);
+  color: var(--fg);
+  font-size: var(--font-caption);
+  font-weight: 500;
+  cursor: pointer;
+  font-family: inherit;
+  white-space: nowrap;
+}
+
+.chatapp .msg-fb-done:hover { background: var(--chip-hover); }
+.chatapp .msg-fb-learn { background: var(--primary-fill); color: #fff; }
+.chatapp .msg-fb-learn:enabled:hover { background: var(--primary-hover); }
+
+.chatapp .msg-fb-learn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* Markdown 排版 */
+.chatapp .md p {
+  margin: 0 0 8px;
+}
+
+.chatapp .md p:last-child {
+  margin-bottom: 0;
+}
+
+.chatapp .md ul, .chatapp .md ol {
+  margin: 4px 0 8px;
+  padding-left: 22px;
+}
+
+/* 任务清单（- [ ] / - [x]）：渲染成真实复选框——去掉该项默认圆点、复选框对齐并用主题色 */
+.chatapp .md li.task-item {
+  list-style: none;
+  margin-left: -1.25em;
+}
+
+.chatapp .md .task-cb {
+  margin-right: 7px;
+  vertical-align: -1px;
+  accent-color: var(--accent);
+  cursor: default;
+}
+
+/* 标题：AI 回复常用 ## / ### 分节——按聊天气泡缩放（绝不套浏览器默认的超大字号/大留白，否则气泡里很突兀） */
+.chatapp .md h1, .chatapp .md h2, .chatapp .md h3, .chatapp .md h4, .chatapp .md h5, .chatapp .md h6 {
+  margin: 14px 0 6px;
+  line-height: 1.35;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.chatapp .md h1 {
+  font-size: 1.34em;
+}
+
+.chatapp .md h2 {
+  font-size: 1.2em;
+}
+
+.chatapp .md h3 {
+  font-size: 1.08em;
+}
+
+.chatapp .md h4 {
+  font-size: 1em;
+}
+
+.chatapp .md h5, .chatapp .md h6 {
+  font-size: 0.92em;
+  color: var(--fg-dim);
+}
+
+/* 气泡里首个块若是标题，去掉顶部外边距、不顶出大空隙 */
+.chatapp .md h1:first-child, .chatapp .md h2:first-child, .chatapp .md h3:first-child, .chatapp .md h4:first-child {
+  margin-top: 0;
+}
+
+/* 引用块：左边一条细灰竖线，字淡一档 */
+.chatapp .md blockquote {
+  margin: 8px 0;
+  padding: 2px 0 2px 14px;
+  border-left: 3px solid color-mix(in srgb, var(--fg) 20%, transparent);
+  color: var(--fg-dim);
+}
+
+.chatapp .md blockquote p:last-child {
+  margin-bottom: 0;
+}
+
+/* 分割线：细而柔，不用浏览器默认的粗灰线 */
+.chatapp .md hr {
+  border: none;
+  border-top: 1px solid var(--line-soft);
+  margin: 12px 0;
+}
+
+.chatapp .md code {
+  background: var(--chip-bg);
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-family: var(--ui-mono);
+  font-size: 0.88em;
+}
+
+/* 代码块：底色和字色都取主题变量，浅色下是浅灰底深字，深色下是深灰底亮字，两种主题对比度都在 11:1 以上。 */
+.chatapp .md pre {
+  background: var(--tile-bg);
+  color: var(--fg);
+  padding: 12px 16px;
+  border-radius: var(--ui-radius);
+  overflow-x: auto;
+  margin: 10px 0;
+  line-height: 1.6;
+}
+
+.chatapp .md pre code {
+  background: none;
+  padding: 0;
+}
+
+/* 围栏代码（```）：顶部一条“语言标签 + 复制”，方便一键复制整段代码、命令。 */
+.chatapp .md .code-block {
+  margin: 10px 0;
+  border-radius: var(--ui-radius);
+  overflow: hidden;
+  overflow: clip;
+}
+
+.chatapp .md .code-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 8px 6px 16px;
+  background: var(--tile-bg); /* 长代码滚动时这条停在顶上，底色不能透 */
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.chatapp .md .code-lang {
+  font-size: var(--font-caption);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--fg-dim);
+}
+
+.chatapp .md .code-copy {
+  position: relative;
+  flex: 0 0 auto;
+  min-width: 56px;
+  min-height: 26px;
+  padding: 2px 12px;
+  border-radius: var(--button-radius);
+  border: 0;
+  background: var(--chip-bg);
+  color: var(--fg);
+  font-family: inherit;
+  font-size: var(--font-caption);
+  font-weight: 500;
+  cursor: pointer;
+}
+/* 看着照旧小巧，点按范围放大到够手指点。 */
+@media (hover: none) { .chatapp .md .code-copy::after { content: ''; position: absolute; inset: -7px; } }
+
+.chatapp .md .code-copy:hover { background: var(--chip-hover); }
+
+.chatapp .md .code-copy.done { color: var(--ok); }
+
+/* 头部已带圆角与外边距 → 内部 <pre> 去掉自己的圆角/边距，贴合成一体 */
+.chatapp .md .code-block pre {
+  margin: 0;
+  border-radius: 0;
+}
+
+.chatapp .md a {
+  color: var(--accent);
+}
+
+/* 宽表格：在自己的框内横向滚动，绝不撑宽整页或被 .home 的 overflow-x:hidden 裁掉右侧列（铁律5b：不出现横向滚动条/不丢内容）。
+   display:block + max-width:100% + overflow-x:auto 是渲染宽表格的标准做法（内部仍按表格排版）。 */
+.chatapp .md .table-scroll {
+  overflow-x: auto;
+  margin: 14px 0;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--ui-radius);
+}
+.chatapp .md .table-reader-open:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  width: 100%;
+  margin: 14px 0 0;
+  min-height: 40px;
+  padding: 6px 12px;
+  background: var(--tile-bg);
+  border: 1px solid var(--line-soft);
+  border-bottom: 0;
+  border-radius: var(--ui-radius) var(--ui-radius) 0 0;
+  font: inherit;
+  font-size: var(--font-caption);
+  color: var(--fg-dim);
+  cursor: pointer;
+}
+.chatapp .md .table-reader-open span:last-child { color: var(--action-ink); font-weight: 500; }
+.chatapp .md .table-reader-open span:last-child::after {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-top: 1.5px solid;
+  border-right: 1.5px solid;
+  margin: 0 2px 2px 6px;
+  transform: rotate(45deg);
+}
+.chatapp .md .table-reader-open:not([hidden]) + .table-scroll {
+  margin-top: 0;
+  border-radius: 0 0 var(--ui-radius) var(--ui-radius);
+}
+.chatapp .md :is(.table-reader-open, .table-scroll):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.chatapp .md table {
+  width: 100%;
+  border-spacing: 0;
+}
+.chatapp .md th {
+  text-align: left;
+  background: var(--tile-bg);
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+.chatapp .md th, .chatapp .md td {
+  vertical-align: top;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line-soft);
+  min-width: 5.6em;
+  overflow-wrap: anywhere;
+}
+.chatapp .md tbody tr:last-child td { border-bottom: 0; }
+@media (max-width: 420px) {
+  .chatapp .md .table-reader-open:not([hidden]) { margin-top: 8px; }
+  .chatapp .md .table-scroll { margin-block: 8px; }
+  .chatapp .md :is(th, td) { padding: 5px 10px; }
+}
+.chatapp .md tbody tr:hover {
+  background: color-mix(in srgb, var(--fg) 3%, transparent);
+}
+
+/* markdown 里的图片也兜底：绝不超出气泡宽度（防撑页/裁切；自适应各屏） */
+.chatapp .md img {
+  max-width: 100%;
+  height: auto;
+}
+
+/* 生成的图片卡片 */
+.chatapp .img-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 2px;
+}
+.chatapp .md + .img-grid { margin-top: 10px; }
+
+.chatapp .img-card {
+  display: block;
+  max-width: min(420px, 72vw);
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  cursor: zoom-in;
+}
+
+.chatapp .img-card img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.chatapp .img-card {
+  position: relative;
+}
+
+.chatapp .img-card:hover .img-quick, .chatapp .img-quick:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* 图片加载失败的兜底占位：不显示裂图，给"无法加载·点此重试"，点一下重新拉取 */
+.chatapp .img-card.is-failed {
+  cursor: pointer;
+}
+
+.chatapp .img-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 200px;
+  max-width: 60vw;
+  height: 132px;
+  padding: 16px;
+  background: var(--chip-bg);
+  color: var(--fg-dim); /* 用户气泡本身是灰底，再浅一档就看不清 */
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.chatapp .img-failed-ic {
+  font-size: 22px;
+}
+
+.chatapp .img-failed-retry {
+  color: var(--accent);
+  font-size: var(--font-caption);
+}
+
+.chatapp .bubble.user .img-grid {
+  margin-bottom: 6px;
+}
+
+.chatapp .bubble.user .img-card {
+  max-width: 220px;
+}
+
+@keyframes ai-glow-fade {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes fb-reason-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* —— 第二轮（2026-08-27）：深度思考面板与技能徽章族（通道记录同样渲染） —— */
+
+/* 深度思考过程：与「运行过程」同款（用户 2026-07-22）——一行标题点开，内容在下面铺开。标题样式见下面的折叠摘要。 */
+.chatapp .think-panel {
+  margin: 0 0 10px;
+}
+
+.chatapp .think-ic {
+  font-size: 13px;
+  line-height: 1;
+}
+
+.chatapp .think-title {
+  font-weight: 600;
+}
+
+.chatapp .think-spin {
+  margin-left: 2px;
+}
+
+.chatapp .think-body {
+  margin-top: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 6px 14px 12px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--fg-dim);
+  border-radius: var(--ui-radius);
+  background: var(--tile-bg);
+}
+
+.chatapp .think-body p {
+  margin: 6px 0;
+}
+
+.chatapp .think-body p:first-child {
+  margin-top: 8px;
+}
+
+.chatapp .think-body p:last-child {
+  margin-bottom: 0;
+}
+
+/* ★ 召回式注入可见化（需求文档 FR2 line157/192）：本轮自动应用了哪些技能（带"为什么触发了它"hover 理由）。
+   与编程模式同款品牌色基调，但用"前缀文字 + 一颗颗技能小药丸"承载多技能（FR2 多个技能配合也要看得见）。 */
+/* 折叠交互与「依据来源」一致：头部一行(图标+标题+计数+展开/收起) + 展开后下方独立面板逐颗药丸（用户要求"和依据来源一样"）。 */
+.chatapp .skills-body {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: var(--ui-radius);
+  background: var(--tile-bg);
+  /* 用户 2026-07-22：展开内容右边框与输出框右边框靠齐（与依据来源同款·原 560px 上限致右边留空档） */
+  max-width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* 相关度越高底色越实：高度相关浅蓝底，一般的灰底蓝字，手动固定和低相关的灰底灰字。 */
+.chatapp .skills-chip {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: var(--font-caption);
+  font-weight: 500;
+  color: var(--action-ink);
+  background: var(--chip-bg);
+  cursor: default;
+  user-select: none;
+}
+
+.chatapp .skills-chip.conf-high { background: color-mix(in srgb, var(--primary-fill) 13%, transparent); }
+.chatapp .skills-chip:is(.conf-pinned, .conf-low) { color: var(--fg-dim); }
+
+@media (hover: none) {
+  .chatapp .msg-foot button { min-height: 38px; min-width: 36px; }
+  .chatapp :is(.msg-fb-input, .msg-fb-done, .msg-fb-learn) { min-height: 40px; }
+}
+@media (max-width: 640px) {
+  .chatapp .md th, .chatapp .md td { padding: 7px 8px; min-width: 5.2em; }
+  .chatapp .msg-foot { gap: 2px; }
+  .chatapp .msg-fb-reason { justify-content: flex-end; }
+  .chatapp .msg-fb-input { flex-basis: 100%; max-width: none; }
+  .chatapp .msg-copy, .chatapp .msg-regen { padding: 6px; font-size: var(--font-caption); }
+}
+
+/* —— ★图片灯箱+缩略图墙（两视图共用·2026-08-28 单源收口：从 ChatHome 迁来·全局覆盖层样式）—— */
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5vh 5vw;
+  background: rgb(0 0 0 / .88);
+  cursor: zoom-out;
+  animation: lb-in 0.18s ease;
+}
+.lightbox img {
+  max-width: 92vw;
+  max-height: 90vh;
+  object-fit: contain;
+  border-radius: 12px;
+}
+/* 这几颗按钮压在图片上，图可能很白也可能很黑，用固定的深底白字，不跟主题走。 */
+:is(.lightbox-close, .lightbox-dl, .lightbox-copy, .lightbox-all, .lightbox-nav) {
+  position: fixed;
+  height: 40px;
+  border: 0;
+  border-radius: var(--button-radius);
+  background: rgb(0 0 0 / .62);
+  box-shadow: inset 0 0 0 .5px rgb(255 255 255 / .28);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+}
+:is(.lightbox-close, .lightbox-dl, .lightbox-copy, .lightbox-all, .lightbox-nav):hover { background: rgb(0 0 0 / .8); }
+/* 关闭在左上角，下载、复制挨着它往右排；「查看所有图片」在下一行，多图才出现。
+   在 Mac 窗口里左上角是系统的三个圆按钮，整排往右让出 --traffic 那么宽。 */
+.lightbox-close { top: 18px; left: calc(22px + var(--traffic, 0px)); width: 40px; padding: 0; font-size: 16px; }
+.lightbox-dl { top: 18px; left: calc(72px + var(--traffic, 0px)); padding: 0 16px; }
+.lightbox-copy { top: 18px; left: calc(164px + var(--traffic, 0px)); padding: 0 16px; }
+.lightbox-all { top: 68px; left: 22px; padding: 0 16px; }
+/* 上一张/下一张：左右居中，多图才出现 */
+.lightbox-nav {
+  top: 50%;
+  transform: translateY(-50%);
+  width: 46px;
+  height: 46px;
+  padding: 0 0 5px;
+  border-radius: 50%;
+  font-size: 30px;
+  line-height: 1;
+}
+.lightbox-nav.prev {
+  left: 16px;
+}
+.lightbox-nav.next {
+  right: 16px;
+}
+/* 放大查看·分辨率标（底部居中，让高清一眼可见） */
+.lightbox-dim {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 13px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / .62);
+  color: #fff;
+  font-size: var(--font-caption);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+  pointer-events: none;
+}
+/* 查看所有图片·缩略图墙：叠在灯箱之上，勾选后批量下载 */
+.gallery {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4vh 4vw;
+  background: rgb(0 0 0 / .6);
+  animation: lb-in 0.18s ease;
+}
+.gallery-panel {
+  width: min(1320px, 95vw);
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--dialog-surface);
+  color: var(--fg);
+  border-radius: var(--ui-panel-radius);
+  box-shadow: var(--ui-shadow);
+  overflow: hidden;
+}
+.gallery-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 13px 18px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.gallery-title {
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.gallery-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.gal-btn {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: var(--button-radius);
+  border: 0;
+  background: var(--chip-bg);
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+}
+.gal-btn:enabled:hover { background: var(--chip-hover); }
+.gal-btn.primary { order: 1; color: #fff; background: var(--primary-fill); }
+.gal-btn.primary:enabled:hover { background: var(--primary-hover); }
+@media (hover: none) { .gal-btn { height: 40px; } }
+.gal-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.gallery-grid {
+  flex: 1;
+  min-height: 0;
+  padding: 18px;
+  overflow-y: auto;
+}
+/* 瀑布流：海报有横有竖、比例不一，按自然比例排列、不裁切；图再多也彼此留白、不挤成一团，横版竖版都完整可辨 */
+.gallery-masonry {
+  columns: 200px;
+  column-gap: 16px;
+  user-select: none; /* Shift 连选时不误选中页面文字 */
+}
+.gallery-cell {
+  position: relative;
+  display: block;
+  width: 100%;
+  margin: 0 0 16px;
+  break-inside: avoid;
+  padding: 0;
+  border: 3px solid transparent;
+  border-radius: 12px;
+  background: var(--tile-bg);
+  cursor: pointer;
+  overflow: hidden;
+}
+/* 还没加载出来的缩略图先占一个竖版位（撑开版面、让懒加载生效）；加载出来即取消占位、恢复图片自然比例不裁切 */
+.gallery-cell:not(.loaded) {
+  aspect-ratio: 3 / 4;
+}
+.gallery-cell img {
+  width: 100%;
+  height: auto;
+  display: block;
+  opacity: 0.7;
+}
+.gallery-cell.sel { border-color: var(--primary-fill); }
+.gallery-cell:is(.sel, :hover) img { opacity: 1; }
+.gallery-check {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1.5px solid #fff; /* 压在图片上，不跟主题走 */
+  background: rgb(0 0 0 / .4);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 19px;
+  text-align: center;
+}
+.gallery-cell.sel .gallery-check { background: var(--primary-fill); }
+@keyframes lb-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* —— ★生成中「已写 N 字」（两视图共用·2026-08-28 单源收口：从 ChatHome 迁来）——
+   低调灰度、等宽数字稳住跳动；带一个轻脉冲点表示"正在写"；减少动态偏好下脉冲退化为常亮。 */
+.chatapp .gen-count {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 6px;
+  font-size: var(--font-caption);
+  color: var(--fg-faint);
+  font-variant-numeric: tabular-nums;
+}
+.chatapp .gen-count-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: gen-count-pulse 1.1s ease-in-out infinite;
+}
+@keyframes gen-count-pulse {
+  0%,
+  100% {
+    opacity: 0.3;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chatapp .gen-count-dot {
+    animation: none;
+    opacity: 0.7;
+  }
+}
+
+/* —— ★极简角标（两视图共用·2026-08-29 单源收口：从 ChatHome 迁来·.chatapp 作用域）—— */
+
+
+/* —— ★错误差异化指引+坏图重试（两视图共用·2026-08-29 第二十二轮拆入·.chatapp 作用域）—— */
+
+
+/* ═══ T52 2026-09-03 自 ChatHome.vue 迁入的「首屏与消息流共用」样式（两处模板都出现主体类 → 全局一份，两处同渲染）。 ═══ */
+/* ★ 编程工作台·一键还原按钮（用户 2026-07-30）：filesChanged 卡里每条改动旁边的「还原」——
+   点一下把覆盖前备份恢复回原文件。小按钮、贴在路径右侧；点击中转圈（reverting）、完成后变 ✓（reverted）。 */
+.plan-revert, .plan-diff{
+  flex-shrink: 0;
+  min-height: 24px;
+  padding: 2px 10px;
+  margin-left: 6px;
+  border-radius: var(--button-radius);
+  border: 0;
+  background: var(--chip-bg);
+  color: var(--fg);
+  font-size: var(--font-caption);
+  font-weight: 500;
+  cursor: pointer;
+}
+.plan-revert:hover:not(:disabled), .plan-diff:hover{
+  background: var(--chip-hover);
+}
+.plan-revert:disabled{
+  opacity: 0.6;
+  cursor: wait;
+}
+/* ▶ 预览按钮（网页文件一键在内置浏览器真打开） */
+.plan-preview{
+  flex-shrink: 0;
+  min-height: 28px;
+  border: 0;
+  background: var(--chip-bg);
+  color: var(--fg);
+  font-weight: 500;
+  border-radius: var(--button-radius);
+  padding: 3px 13px;
+  font-size: var(--font-caption);
+  cursor: pointer;
+}
+.plan-preview:hover{ background: var(--chip-hover); }
+@media (hover: none) { .plan-preview, .plan-revert, .plan-diff { min-height: 40px; } }
+/* 对话与外部通道的折叠摘要。 */
+.run-notes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 18px;
+  margin-bottom: 5px;
+}
+.run-notes:empty { display: none; }
+.run-notes > * { min-width: 0; max-width: 100%; }
+.run-notes > :has([aria-expanded=true]) { flex-basis: 100%; }
+.chatapp :is(.skills-head,.src-head,.think-head,.src-mem > summary,.tool-collapsed) {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 31px;
+  font: inherit;
+  font-size: var(--font-caption);
+  gap: 7px;
+  padding: 3px 0;
+  border: none;
+  color: var(--fg-dim);
+  background: none;
+  cursor: pointer;
+}
+.chatapp .run-notes :is(.think-title,.skills-title) { font-weight: inherit; } /* 同一行的几段摘要粗细一致 */
+.chatapp :is(.skills-head,.src-head,.think-head,.src-mem > summary,.tool-collapsed,.workbench-head):hover { color: var(--action-ink); }
+.chatapp :is(.skills-head,.src-head,.think-head,.src-mem > summary,.tool-collapsed)::after, .plan-caret {
+  content: ''; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+  width: 6px; height: 6px; transform: rotate(-45deg); flex: none;
+}
+.chatapp :is(.skills-head,.src-head,.think-head,.tool-collapsed)[aria-expanded=true]::after,
+.src-mem[open] > summary::after, .workbench-head[aria-expanded=true] .plan-caret { transform: rotate(45deg) translateY(-2px); }
+
+.chatapp .run-notes > :is(.think-panel,.skills-badge,.tool-list) { margin: 0; }
+.chatapp .run-notes :is(.skills-body, .think-body) { margin: 4px 0 8px; }
+.chatapp .run-notes .skills-head { text-align: left; }
+@media (max-width: 760px), (pointer: coarse) {
+  .run-notes { column-gap: 15px; }
+  .chatapp :is(.skills-head,.src-head,.think-head,.src-mem > summary,.tool-collapsed,.workbench-head) { min-height: 38px; }
+}
+
+/* 主对话和外部通道记录里，AI 回复不带底框，直接铺在页面上。
+   规则必须住在本共享文件里：记录视图不许私藏气泡样式副本（样式单源），两视图的气泡长相要一起改。 */
+.chatapp :is(.thread, .cr-thread) .bubble.ai { min-width: 0; padding: 0; border-radius: 0; background: none; }
+.chatapp .cr-thread .bubble.ai .msg-foot { margin: 5px 0 0; gap: 4px; }

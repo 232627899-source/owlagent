@@ -1,0 +1,83 @@
+OwlAgent 云服务器部署说明（Linux）
+==================================
+
+一、需要什么
+  · 使用 systemd 的 64 位 Linux，glibc 2.28 以上。
+    例如 Debian 10、Ubuntu 20.04、RHEL / Rocky / AlmaLinux 8，或更新的版本。
+  · 内存 4 GB 以上，磁盘可用空间 5 GB 以上。
+  · 有 sudo 权限的账号。安装包自带运行环境，不需要另装 Node.js 或 Python。
+  · x86_64 服务器用文件名带 linux-x64 的包，ARM 服务器用带 linux-arm64 的包。
+
+二、安装
+  先解压：
+    tar -xzf OwlAgent-public-linux-x64.tar.gz
+    cd OwlAgent
+
+  再选一种访问方式：
+
+  1. 用域名访问，自带 HTTPS（推荐）
+       sudo ./install.sh --server --https
+     按提示把证书 fullchain.pem 和私钥 privkey.pem 放进 /opt/owlagent/cert，然后：
+       sudo owlagentctl start
+     在云厂商安全组和系统防火墙放行 443 和 80，不要放行 8787。
+
+  2. 前面已有 nginx 或 Caddy
+       sudo ./install.sh --server --behind-proxy
+     范例在 /opt/owlagent/app/deploy/linux，文件名是 nginx.conf.example 和 Caddyfile.example。
+     转发时必须用真实来源覆写 X-Forwarded-For，照范例写即可。
+
+  3. 只在可信内网用
+       sudo ./install.sh --server --http
+     访问 http://<内网地址>:8787 。这是明文连接，不要开放到公网。
+
+  缺省装在 /opt/owlagent，下面都按这个位置写。要装到别处，加上 --dir /data/owlagent 这样的完整路径。
+  RHEL、Rocky、AlmaLinux、Fedora 多半开着 SELinux，装到 /opt 以外时，请先运行 sudo dnf install policycoreutils-python-utils。
+  没有它的话，安装脚本会先停下来说明，不会把服务装上去。
+
+  端口被占用时可以换：--https-port 8443  --http-port 0  --port 8788
+
+  安装脚本会创建专用账号 owlagent，注册系统服务并设成开机启动。它不会改防火墙。
+
+三、首次登录
+  账号是 admin。查看初始密码：
+    sudo cat /opt/owlagent/data/app/initial-admin-password.txt
+  登录后请立即改密码。开放公网前先完成这一步。
+
+四、日常操作
+    sudo owlagentctl status      查看状态
+    sudo owlagentctl logs        查看日志
+    sudo owlagentctl restart     重新启动
+    sudo owlagentctl stop        停止，重启机器后也保持停止
+    sudo owlagentctl start       启动
+  改端口：编辑 /etc/owlagent/server.env，再运行 sudo owlagentctl restart。
+  不要直接运行 /opt/owlagent/owlagent.sh：它读不到服务器设置，会拒绝启动并提示用上面的命令。
+  不想用这套安装脚本、想自己写系统服务或在容器里运行时，不要运行 install.sh --server，
+  直接用解压出来的 owlagent.sh run，见 使用说明.txt。那种装法在数据目录属于别的账号时不许用管理员身份启动，
+  容器除外；确实需要时设环境变量 OWLAGENT_ALLOW_ROOT=1。用 install.sh --server 装的不受这个变量影响。
+
+五、更新版本
+    sudo owlagentctl upgrade /path/to/OwlAgent-public-linux-x64.tar.gz
+  更新前会核对安装包，停止服务，换上新程序，再启动并检查能不能访问。
+  新版起不来时自动换回旧版。数据和证书不会改动。
+  旧程序留在 /opt/owlagent/_upgrade-prev，确认新版没问题后可以删掉腾空间。
+  更新到一半断了电也不用管：重新开机后，服务启动之前会先把程序恢复完整。
+
+六、续期证书
+  直接覆盖 cert 里的两个文件即可，约 30 秒内自动生效，不用重启。
+  用 certbot 时，可以把下面内容存成 /etc/letsencrypt/renewal-hooks/deploy/owlagent.sh 并加上执行权限：
+    #!/bin/sh
+    install -o root -g owlagent -m 640 "$RENEWED_LINEAGE/privkey.pem" /opt/owlagent/cert/privkey.pem
+    install -o root -g owlagent -m 640 "$RENEWED_LINEAGE/fullchain.pem" /opt/owlagent/cert/fullchain.pem
+
+七、备份和卸载
+  备份 /opt/owlagent/data 和 /opt/owlagent/cert 就够了。里面有账号和密钥，请妥善保管。
+  卸载：sudo /opt/owlagent/app/deploy/linux/uninstall-server.sh
+  数据、证书和专用账号会保留，重新安装后可以接着用。
+
+八、打不开时
+  · 提示找不到 owlagentctl：改写全路径 sudo /usr/local/bin/owlagentctl。
+  · sudo owlagentctl status 看服务是否在运行，再看 sudo owlagentctl logs。
+  · 服务在运行但外面打不开：检查安全组、系统防火墙和域名解析。
+  · 提示证书不能用：确认两个文件是一对，并且 owlagent 账号能读（权限 640，所属组 owlagent）。
+  · 停止后重启机器没有自动起来：这是有意的，运行 sudo owlagentctl start 恢复。
+  · 服务账号只能写 /opt/owlagent/data，保存到别处会失败，请从网页下载文件。

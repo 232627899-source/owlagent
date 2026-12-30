@@ -1,0 +1,9 @@
+# Reference versions for local validation. No hosted workflow is enabled by this file.
+matrix:
+  include:
+    - node: '22.19.0'
+      python: '3.10'
+    - node: '24'
+      python: '3.11'
+    - node: '24'
+      python: '3.14'

@@ -1,0 +1,2678 @@
+{
+  "version": 1,
+  "note": "三面清单真源：一件事（记账 / 交付 / 上下文 / 并发 / 引擎事件消费）在哪几面在场、在哪几面刻意缺席、缺席是「已定」还是「待定」。改这份文件＝改一条产品口径，每一条缺席都必须写清理由。判据在 scripts/three-face.mjs，棘轮基线在 docs/three-face-baseline.json（另一份文件，改清单与改基线是两次编辑）。每条能力必须对**每一面**表态：presentIn ∪ absentIn 必须正好等于 faces 的全集——少写一面＝对那一面什么都不说，比「写缺席」更隐蔽。 六张准许清单（notEngineEvent / eventsIgnored / unclaimedFaces / helperFiles / sourceOfTruth / nameCollisions）都是**默认拒绝之下的例外表**：条数逐张进棘轮、只许降；sourceOfTruth 是规则 j 唯一的放行口（「这份文件就是这条能力的真源」，还要求那份文件里真有 function / class 声明），nameCollisions 是规则 l 唯一的放行口（「协议内容块的 type 与引擎事件同名」）。",
+  "faces": {
+    "chat": {
+      "prefix": "apps/backend/src/chat/",
+      "label": "网页对话面"
+    },
+    "channel": {
+      "prefix": "apps/backend/src/channels/",
+      "label": "外部通道面"
+    },
+    "job": {
+      "prefix": "apps/backend/src/jobs/",
+      "label": "定时任务面"
+    },
+    "api": {
+      "prefix": "apps/backend/src/apiservice/",
+      "label": "对外接口面"
+    },
+    "groupchat": {
+      "prefix": "apps/backend/src/groupchat/",
+      "label": "群聊面"
+    },
+    "shared": {
+      "prefix": "apps/backend/src/core/",
+      "label": "共用底座（各面调它跑一次性引擎调用）"
+    }
+  },
+  "scanRoot": "apps/backend/src/",
+  "eventShape": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'([a-z_0-9]+)'",
+  "eventShapeWhy": "这条行级正则是 2026-09-07 首建时的判据，2026-09-08 返工后**降为副判据**：主判据是 scripts/three-face.mjs 里的 TS AST（findEventUses），两者取并集，另有规则 k 单向自检「这条正则在真代码上看得见的，AST 必须也看得见」。留着它有两个用处：一是它自带的 canary/antiCanary 自检原样保留（判据只加不删）；二是它与 AST 是两套独立实现，能互相当对方的回退探针。它自己的射程只有「标识符.type ===/!== 单引号字面量」这一种写法——33 条等价写法的反例语料实测（本轮真跑），它认得出其中 2 条（c2 的 msg.event.type 与 c7 的 this.ev.type），另外 31 条条条绕得过去。",
+  "eventShapeCanaries": [
+    {
+      "line": "        if (ev.type === 'memory' && ev.text) {",
+      "name": "memory"
+    },
+    {
+      "line": "      if (o.type === 'file' && o.b64) fileEv = o;",
+      "name": "file"
+    },
+    {
+      "line": "      if (e.type === 'image' && Array.isArray(e.images)) {",
+      "name": "image"
+    },
+    {
+      "line": "      if (ev.type !== 'coding_plan') continue;",
+      "name": "coding_plan"
+    }
+  ],
+  "eventShapeAntiCanaries": [
+    "if (ev.typeName === 'memory') {",
+    "const eventType = 'memory';",
+    "  kind: 'memory',"
+  ],
+  "capabilities": [
+    {
+      "id": "usage-record",
+      "leg": "记账",
+      "why": "每一轮模型调用都要落进账本，且要记清是哪一面花的；少一面就是账本少记一块（T131/T146 已做到六面，只许加不许减）。",
+      "faceAnchor": {
+        "chat": "source: 'chat'",
+        "channel": "source: 'channel'",
+        "job": "source: 'job'",
+        "api": "source: 'api'",
+        "groupchat": "source: 'groupchat'"
+      },
+      "antiAnchor": "const source = 'chat';",
+      "presentIn": [
+        "chat",
+        "channel",
+        "job",
+        "api",
+        "groupchat"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "共用底座只把 usage 事件累进账（core/engine-run.ts 的 usageAcc），最终按面记 source 的是调用方自己——群聊就是这么记的（groupchat/routes.ts:48）。真源在这里记会丢掉「哪一面花的钱」这一列。",
+          "evidence": "读过 core/engine-run.ts:484 与 :602：共用底座只 `usageAcc.add(parseUsageEvent(ev))` 把用量累进账本，一处都不写 source；真按面记 source 的是调用方自己——groupchat/routes.ts:48 `source: 'groupchat'` 就是这么记的。"
+        }
+      ]
+    },
+    {
+      "id": "delivery-calibers",
+      "leg": "交付",
+      "why": "当轮用户说「以后都要成品 / 一步一步做 / 别说那套话」→ 落成工作区偏好，下一轮起生效（T121，唯一真源 chat/delivery.ts）。",
+      "anchor": "persistDeliveryCalibers\\(",
+      "antiAnchor": "import { persistDeliveryCalibers } from '../chat/delivery.js';",
+      "presentIn": [
+        "chat",
+        "channel"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "job"
+          ],
+          "status": "decided",
+          "reason": "定时任务是无人值守跑的，根本没有「当轮用户话」可提取（T121 卡面口径，regression-chat.test.ts 里那条既有断言盯着同一件事）。",
+          "evidence": "读过 jobs/executor.ts 全文 790 行：0 处 persistDeliveryCalibers（真源在 chat/delivery.ts:467，规则 b 每趟在整个 apps/backend/src 复核一遍）；apps/backend/test/regression-chat.test.ts:4050 里那条既有断言盯着同一件事，已并进 legacyAssertions。"
+        },
+        {
+          "faces": [
+            "api"
+          ],
+          "status": "decided",
+          "reason": "接口服务是程序对程序调用，不该把调用方发来的字落成别人工作区的交付偏好。",
+          "evidence": "读过 apiservice/routes.ts 全文 616 行：0 处 persistDeliveryCalibers（真源在 chat/delivery.ts:467）；apps/backend/test/regression-chat.test.ts:4051 里那条既有断言也盯着这一处，已并进 legacyAssertions。"
+        },
+        {
+          "faces": [
+            "groupchat",
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "这两面都不经过「一轮真人对话 + 工作区记忆」那条装配：群聊按群维度取上下文，共用底座是被调用的一次性引擎调用。",
+          "evidence": "读过这两面：groupchat/routes.ts:12 调共用底座拿成稿、core/engine-run.ts 是被各面调用的一次性入口，两处都不经过「一轮真人对话 + 工作区记忆」那条装配，锚 /persistDeliveryCalibers\\(/ 在这两面前缀下 0 处命中。"
+        }
+      ]
+    },
+    {
+      "id": "ctx-shared-skills",
+      "leg": "上下文",
+      "why": "按人取共享技能库的键口径；四个真人入口不一致，同一个人在不同入口就会看到不一样的技能。",
+      "anchor": "sharedSkillsKeyFor\\(",
+      "antiAnchor": "import { sharedSkillsKeyFor, type SkillsStore } from '../skills/store.js';",
+      "presentIn": [
+        "chat",
+        "channel",
+        "job",
+        "api",
+        "groupchat"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "共用底座是被各面调用的，上下文由调用方装好再传进来。",
+          "evidence": "锚 /sharedSkillsKeyFor\\(/ 的真源在 skills/store.ts:189；读过 core/engine-run.ts:546（runEngineChatText 收的是调用方装好的 payload，如 groupchat/routes.ts 先 gatewayAssemble 再调它）；锚在这一面前缀下 0 处命中。"
+        }
+      ],
+      "fixNote": "2026-09-16：用户拍板群聊补齐三件——groupchat/assemble.ts 召回已启用技能（订阅了就并入共享键）、下发品牌风格、按模型窗口做全局预算仲裁，群聊面移入 presentIn。"
+    },
+    {
+      "id": "ctx-gateway-assemble",
+      "leg": "上下文",
+      "why": "知识 / 共享库判定 / 装配的统一入口（gatewayAssemble）；各面各装一半就会出现「网页查得到、通道查不到」。",
+      "anchor": "gatewayAssemble\\(",
+      "antiAnchor": "import { gatewayAssemble } from '../knowledge/gateway.js';",
+      "presentIn": [
+        "chat",
+        "channel",
+        "job",
+        "api",
+        "groupchat"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "共用底座是被各面调用的，知识装配在调用方那一侧做完再传进来（群聊就是先 gatewayAssemble 再调 runEngineChatText）。",
+          "evidence": "读过 core/engine-run.ts：它是被各面调用的一次性入口，知识装配在调用方那一侧做完再传进来（groupchat/routes.ts:10 import gatewayAssemble、:12 import runEngineChatText，先装配再调底座）。"
+        }
+      ]
+    },
+    {
+      "id": "ctx-budget",
+      "leg": "上下文",
+      "why": "装配出来的料超了模型窗口要按档裁（arbitrateContextBudget）；四个真人入口共用一处，杜绝两套实现漂移。",
+      "anchor": "arbitrateContextBudget\\(",
+      "antiAnchor": "import { arbitrateContextBudget } from '../context/budget.js';",
+      "presentIn": [
+        "chat",
+        "channel",
+        "job",
+        "api",
+        "groupchat"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "共用底座被各面调用，预算在调用方那一侧算完。",
+          "evidence": "锚 /arbitrateContextBudget\\(/ 的真源在 context/budget.ts:225；读过 core/engine-run.ts:546（payload 由调用方装好再传进来，预算在调用方那一侧算完）；锚在这一面前缀下 0 处命中。"
+        }
+      ],
+      "fixNote": "2026-09-16：用户拍板群聊补齐三件——groupchat/assemble.ts 召回已启用技能（订阅了就并入共享键）、下发品牌风格、按模型窗口做全局预算仲裁，群聊面移入 presentIn。"
+    },
+    {
+      "id": "ctx-brand-style",
+      "leg": "上下文",
+      "why": "品牌风格（口吻 / 署名 / 排版偏好）注入；少一面就是同一个人在不同入口收到的稿子不是一个味。",
+      "anchor": "resolveBrandStyle\\(",
+      "antiAnchor": "import { resolveBrandStyle } from './brand-style.js';",
+      "presentIn": [
+        "chat",
+        "channel",
+        "job",
+        "api",
+        "groupchat"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "共用底座被各面调用，风格由调用方拼进提示词。",
+          "evidence": "锚 /resolveBrandStyle\\(/ 的真源在 chat/brand-style.ts:61；读过 core/engine-run.ts:546（风格由调用方拼进 payload 再传进来）；锚在这一面前缀下 0 处命中。"
+        }
+      ],
+      "fixNote": "2026-09-16：用户拍板群聊补齐三件——groupchat/assemble.ts 召回已启用技能（订阅了就并入共享键）、下发品牌风格、按模型窗口做全局预算仲裁，群聊面移入 presentIn。"
+    },
+    {
+      "id": "fair-gate",
+      "leg": "并发",
+      "why": "进引擎前先过全后端共享的公平名额池（按人排队）：高峰期一堆定时任务齐发也占不满机器、挤不死真人对话。",
+      "anchor": "(?:acquireEngineSlot|sharedEngineGate)\\(",
+      "antiAnchor": "import { acquireEngineSlot } from '../core/fair-gate.js';",
+      "presentIn": [
+        "chat",
+        "channel",
+        "job",
+        "api",
+        "shared"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "groupchat"
+          ],
+          "status": "decided",
+          "reason": "群聊自己不取名额，它经共用底座的 runEngineChatText 调引擎——那条路用户 2026-09-16 拍板「交互操作永远立刻跑」，刻意留在非闸快车道；共用底座这一面的口径记在 shared 那一条已定上（创作台重活纳入、交互类不纳入），不在这里重复记一遍。",
+          "evidence": "读过 groupchat/routes.ts:12：群聊经 runEngineChatText 走共用底座调引擎，自己不取名额；core/fair-gate.ts 头注的「不纳入清单」写明 runEngineChatText 是非闸快车道（编程预检要秒回、批量整理已自限、群聊编排），core/engine-run.ts 的 runEngineStudio 则已取名额。"
+        }
+      ]
+    },
+    {
+      "id": "event-delta",
+      "leg": "事件消费",
+      "event": "delta",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'delta'",
+      "antiAnchor": "if (ev.typeName === 'delta') {",
+      "presentIn": [
+        "chat",
+        "channel",
+        "job",
+        "api",
+        "shared"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "groupchat"
+          ],
+          "status": "decided",
+          "reason": "群聊面不自己解析引擎事件：它调共用底座的 runEngineChatText 拿成稿（groupchat/routes.ts:20 import），事件解析发生在共用底座那一面。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「delta」（规则 b 每趟复核）。逐面读过的分发口：群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）。"
+        }
+      ],
+      "why": "正文增量：四个启动面加共用底座都得接，少一面那一面就把这一类丢了。"
+    },
+    {
+      "id": "event-error",
+      "leg": "事件消费",
+      "event": "error",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'error'",
+      "antiAnchor": "if (ev.typeName === 'error') {",
+      "presentIn": [
+        "chat",
+        "channel",
+        "job",
+        "api",
+        "shared"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "groupchat"
+          ],
+          "status": "decided",
+          "reason": "群聊面不自己解析引擎事件：它调共用底座的 runEngineChatText 拿成稿（groupchat/routes.ts:20 import），事件解析发生在共用底座那一面。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「error」（规则 b 每趟复核）。逐面读过的分发口：群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）。"
+        }
+      ],
+      "why": "出错信号：四个启动面加共用底座都得接，少一面那一面就把这一类丢了。"
+    },
+    {
+      "id": "event-file",
+      "leg": "事件消费",
+      "event": "file",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'file'",
+      "antiAnchor": "if (ev.typeName === 'file') {",
+      "presentIn": [
+        "chat",
+        "channel",
+        "job",
+        "api",
+        "shared"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "groupchat"
+          ],
+          "status": "decided",
+          "reason": "群聊面不自己解析引擎事件：它调共用底座的 runEngineChatText 拿成稿（groupchat/routes.ts:20 import），事件解析发生在共用底座那一面。 群聊（2026-09-18 假回执清理）：群聊消息只有文字、产物交不到人手里——出文件的工具（tools/face-tools.ts:24 FILE_OUTPUT_TOOLS，归入 :51 GROUPCHAT_UNCARRIED_TOOLS）在群聊成员的调用里关掉了；生图 / 生视频工具在群聊本就不暴露（群聊不下发 imageGen / videoGen）。事件不可能出现。 群聊（2026-09-18 起真交付产物）：群聊面自己不解析这条事件——成员回复经共用底座 runEngineChatText 收下文件（core/engine-run.ts:545 takeProductEvent），交 groupchat/deliver.ts 落进房主媒体库、挂到那条回复上（groupchat/routes.ts:337）；成员在房间私有工作区里跑（core/engine-run.ts:183 groupchatWorkspaceRoot·:679 不走全机共用的常驻工位）。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「file」（规则 b 每趟复核）。逐面读过的分发口：群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）。"
+        }
+      ],
+      "why": "产出的文件：四个启动面加共用底座都得接，少一面那一面就把这一类丢了。"
+    },
+    {
+      "id": "event-usage",
+      "leg": "事件消费",
+      "event": "usage",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'usage'",
+      "antiAnchor": "if (ev.typeName === 'usage') {",
+      "presentIn": [
+        "chat",
+        "channel",
+        "job",
+        "api",
+        "shared"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "groupchat"
+          ],
+          "status": "decided",
+          "reason": "群聊面不自己解析引擎事件：它调共用底座的 runEngineChatText 拿成稿（groupchat/routes.ts:20 import），事件解析发生在共用底座那一面。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「usage」（规则 b 每趟复核）。逐面读过的分发口：群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）。"
+        }
+      ],
+      "why": "这一轮的用量（token / 首字 / 回退跳数）：四个启动面加共用底座都得接，少一面那一面就把这一类丢了。"
+    },
+    {
+      "id": "event-image",
+      "leg": "事件消费",
+      "event": "image",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'image'",
+      "antiAnchor": "if (ev.typeName === 'image') {",
+      "presentIn": [
+        "chat",
+        "channel",
+        "job",
+        "api",
+        "shared"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "groupchat"
+          ],
+          "status": "decided",
+          "reason": "群聊面不自己解析引擎事件：它调共用底座的 runEngineChatText 拿成稿（groupchat/routes.ts:20 import），事件解析发生在共用底座那一面。 群聊（2026-09-18 假回执清理）：群聊消息只有文字、产物交不到人手里——出文件的工具（tools/face-tools.ts:24 FILE_OUTPUT_TOOLS，归入 :51 GROUPCHAT_UNCARRIED_TOOLS）在群聊成员的调用里关掉了；生图 / 生视频工具在群聊本就不暴露（群聊不下发 imageGen / videoGen）。事件不可能出现。 群聊（2026-09-18 起真交付产物）：群聊面自己不解析这条事件——成员回复经共用底座 runEngineChatText 收下图片（core/engine-run.ts:545 takeProductEvent），交 groupchat/deliver.ts 落进房主媒体库、挂到那条回复上（groupchat/routes.ts:337）；成员在房间私有工作区里跑（core/engine-run.ts:183 groupchatWorkspaceRoot·:679 不走全机共用的常驻工位）。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「image」（规则 b 每趟复核）。逐面读过的分发口：群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）。"
+        }
+      ],
+      "why": "产出的图：四个启动面加共用底座都得接，少一面那一面就把这一类丢了。"
+    },
+    {
+      "id": "event-video",
+      "leg": "事件消费",
+      "event": "video",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'video'",
+      "antiAnchor": "if (ev.typeName === 'video') {",
+      "presentIn": [
+        "chat",
+        "channel",
+        "job",
+        "api"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "共用底座那几条一次性调用不产视频（出文件 / 出数据 / 出图 / 语音），视频走对话与通道那条流。",
+          "evidence": "AST 判据在 core/ 前缀下 0 处命中「video」（规则 b 每趟复核）。读过 core/engine-run.ts:483-487 / :601-604 / :651-652 / :719-720 / :781-784 / :857-869 这六条一次性调用的收尾分支：出文件 / 出数据 / 出图 / 语音 / 群聊正文，一条都不产视频。"
+        },
+        {
+          "faces": [
+            "groupchat"
+          ],
+          "status": "decided",
+          "reason": "群聊面不自己解析引擎事件：它调共用底座的 runEngineChatText 拿成稿（groupchat/routes.ts:20 import），事件解析发生在共用底座那一面。 群聊（2026-09-18 假回执清理）：群聊消息只有文字、产物交不到人手里——出文件的工具（tools/face-tools.ts:24 FILE_OUTPUT_TOOLS，归入 :51 GROUPCHAT_UNCARRIED_TOOLS）在群聊成员的调用里关掉了；生图 / 生视频工具在群聊本就不暴露（群聊不下发 imageGen / videoGen）。事件不可能出现。 群聊（2026-09-18）：群聊不下发 videoGen，生视频工具在群聊本就不暴露，事件不可能出现。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「video」（规则 b 每趟复核）。逐面读过的分发口：群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）。"
+        }
+      ],
+      "why": "产出的视频：四个启动面都要能把它交付出去。"
+    },
+    {
+      "id": "event-text",
+      "leg": "事件消费",
+      "event": "text",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'text'",
+      "antiAnchor": "if (ev.typeName === 'text') {",
+      "presentIn": [
+        "chat",
+        "job"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "channel",
+            "api",
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "这三面的正文增量只认 delta：channels/engine-chat.ts:280、apiservice/routes.ts:230、core/engine-run.ts:483 与 :601 都只写了 delta 这一支。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「text」（规则 b 每趟复核）。逐面读过的分发口：外部通道面（channels/engine-chat.ts:280-406 那条 else-if 链，本面唯一的引擎事件消费口）；对外接口面（apiservice/routes.ts:226-236 流式只认 delta / error / usage；:89-100 非流式只收 file / image / video）；共用底座（core/engine-run.ts 六条一次性调用各自的收尾分支 :483-487 / :601-604 / :651-652 / :719-720 / :781-784 / :857-869，以及 core/engine-voice.ts 的 result/error 收尾）。"
+        },
+        {
+          "faces": [
+            "groupchat"
+          ],
+          "status": "decided",
+          "reason": "群聊面不自己解析引擎事件，它调共用底座的 runEngineChatText 拿成稿。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「text」（规则 b 每趟复核）。逐面读过的分发口：群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）。"
+        }
+      ],
+      "why": "正文增量的另一种写法：对话面的首响计时与镜像直播、定时任务面的正文拼接都把 delta 与 text 一并当正文收。",
+      "fixNote": "2026-09-08 返工修正：首建时写「这几面只认 delta 作正文增量」，被 chat/first-response.ts:35（type === 'delta' || type === 'text' || type === 'thinking'）与 chat/jobs.ts:495 当场证伪——对话面一直在收 text。"
+    },
+    {
+      "id": "event-status",
+      "leg": "事件消费",
+      "event": "status",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'status'",
+      "antiAnchor": "if (ev.typeName === 'status') {",
+      "presentIn": [
+        "chat",
+        "channel",
+        "shared",
+        "job"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "api"
+          ],
+          "status": "decided",
+          "reason": "程序调用面（对外接口）没有「让人看见 AI 在干活」的进度位，收到也没地方显示。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「status」（规则 b 每趟复核）。逐面读过的分发口：对外接口面（apiservice/routes.ts:226-236 流式只认 delta / error / usage；:89-100 非流式只收 file / image / video）。"
+        },
+        {
+          "faces": [
+            "groupchat"
+          ],
+          "status": "decided",
+          "reason": "群聊面不自己解析引擎事件，它调共用底座的 runEngineChatText 拿成稿。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「status」（规则 b 每趟复核）。逐面读过的分发口：群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）。"
+        }
+      ],
+      "why": "干活进度行：对话面把它转发给镜像订阅端并写进会话日志，外部通道推给用户看，共用底座用它做长任务的进度回调。定时任务面把它写进这一跳的过程日志供回看。",
+      "fixNote": "2026-09-08 返工修正：首建时写「对话面不在后端解析它……转发不是消费」，被 chat/jobs.ts:1619（journalAppend 把 status 写成一条「过程」日志）与 :495 当场证伪。 2026-09-15：定时任务面补上「过程回看」——jobs/run-steps.ts:46-49 把 status / tool / tool_result / error 写进这一跳有界、已脱敏的过程日志，面板按运行记录只读回看，job 移入 presentIn。"
+    },
+    {
+      "id": "event-tool",
+      "leg": "事件消费",
+      "event": "tool",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'tool'",
+      "antiAnchor": "if (ev.typeName === 'tool') {",
+      "presentIn": [
+        "chat",
+        "channel",
+        "shared",
+        "job"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "api"
+          ],
+          "status": "decided",
+          "reason": "对外接口面只收正文与产物，不做「AI 调了哪些工具」的回执。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「tool」（规则 b 每趟复核）。逐面读过的分发口：对外接口面（apiservice/routes.ts:226-236 流式只认 delta / error / usage；:89-100 非流式只收 file / image / video）。"
+        },
+        {
+          "faces": [
+            "groupchat"
+          ],
+          "status": "decided",
+          "reason": "群聊面不自己解析引擎事件，它调共用底座的 runEngineChatText 拿成稿。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「tool」（规则 b 每趟复核）。逐面读过的分发口：群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）。"
+        }
+      ],
+      "why": "模型发起了一次工具调用：对话面写进会话日志并转发镜像端，通道面拼回执，共用底座判「这轮到底动没动手」。定时任务面把它写进这一跳的过程日志供回看。",
+      "fixNote": "2026-09-08 返工修正：首建时写「对话面不在后端解析它」，被 chat/jobs.ts:1616（journalAppend 写 tool_call 日志）与 :495 当场证伪。 2026-09-15：定时任务面补上「过程回看」——jobs/run-steps.ts:46-49 把 status / tool / tool_result / error 写进这一跳有界、已脱敏的过程日志，面板按运行记录只读回看，job 移入 presentIn。"
+    },
+    {
+      "id": "event-tool_result",
+      "leg": "事件消费",
+      "event": "tool_result",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'tool_result'",
+      "antiAnchor": "if (ev.typeName === 'tool_result') {",
+      "presentIn": [
+        "chat",
+        "channel",
+        "job"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "api",
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "这两面不拼「AI 干了什么」的回执摘要，工具结果对它们只是中间过程。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「tool_result」（规则 b 每趟复核）。逐面读过的分发口：对外接口面（apiservice/routes.ts:226-236 流式只认 delta / error / usage；:89-100 非流式只收 file / image / video）；共用底座（core/engine-run.ts 六条一次性调用各自的收尾分支 :483-487 / :601-604 / :651-652 / :719-720 / :781-784 / :857-869，以及 core/engine-voice.ts 的 result/error 收尾）。"
+        },
+        {
+          "faces": [
+            "groupchat"
+          ],
+          "status": "decided",
+          "reason": "群聊面不自己解析引擎事件，它调共用底座的 runEngineChatText 拿成稿。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「tool_result」（规则 b 每趟复核）。逐面读过的分发口：群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）。"
+        }
+      ],
+      "why": "工具结果：对话面写进会话日志并转发镜像端，外部通道回填进工具调用摘要做成「AI 干了什么」的回执。定时任务面把工具结果摘要写进这一跳的过程日志供回看。",
+      "fixNote": "2026-09-08 返工修正：首建时写「对话面不在后端解析它」，被 chat/jobs.ts:1617（journalAppend 写 tool_result 日志）与 :495 当场证伪。 2026-09-15：定时任务面补上「过程回看」——jobs/run-steps.ts:46-49 把 status / tool / tool_result / error 写进这一跳有界、已脱敏的过程日志，面板按运行记录只读回看，job 移入 presentIn。"
+    },
+    {
+      "id": "event-plans",
+      "leg": "事件消费",
+      "event": "plans",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'plans'",
+      "antiAnchor": "if (ev.typeName === 'plans') {",
+      "presentIn": [
+        "chat",
+        "channel"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "job",
+            "api",
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "无人值守面与程序调用面没有人可以点选方案；共用底座是一次性调用，不做多步向导。 对外接口（2026-09-18 假回执清理）：出方案卡的 propose_plans 在这一面关掉了（tools/face-tools.ts:29 API_UNCARRIED_TOOLS·apiservice/routes.ts:526）——此前它会让模型回「方案选择卡已发给用户」，调用方程序却什么卡也收不到；定时任务在无人值守档里它退成编号文字、不出卡片事件。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「plans」（规则 b 每趟复核）。逐面读过的分发口：定时任务面（jobs/executor.ts:222-297 那条 if 链，只认 usage / recoverable_restart / delta / text / file / video / image / error 八类）；对外接口面（apiservice/routes.ts:226-236 流式只认 delta / error / usage；:89-100 非流式只收 file / image / video）；共用底座（core/engine-run.ts 六条一次性调用各自的收尾分支 :483-487 / :601-604 / :651-652 / :719-720 / :781-784 / :857-869，以及 core/engine-voice.ts 的 result/error 收尾）。"
+        },
+        {
+          "faces": [
+            "groupchat"
+          ],
+          "status": "decided",
+          "reason": "群聊面不自己解析引擎事件，它调共用底座的 runEngineChatText 拿成稿。 群聊（2026-09-18 假回执清理）：成员回复只收正文，出方案卡的 propose_plans这件工具在群聊成员的调用里关掉了（tools/face-tools.ts:36 GROUPCHAT_UNCARRIED_TOOLS，经 groupchat/run.ts:194/210 随 disabled_tools 下发），事件不可能出现。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「plans」（规则 b 每趟复核）。逐面读过的分发口：群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）。"
+        }
+      ],
+      "why": "方案选择向导卡：对话面把整行透传给前端渲染、同时把这条落进会话日志；外部通道没有前端，只能在后端把它落成可点选的卡片。",
+      "fixNote": "2026-09-08 返工修正：首建时写「对话面……后端不解析」，被 chat/jobs.ts:1618（journalAppend 把 plans 整条写进会话日志）当场证伪。"
+    },
+    {
+      "id": "event-sources",
+      "leg": "事件消费",
+      "event": "sources",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'sources'",
+      "antiAnchor": "if (ev.typeName === 'sources') {",
+      "presentIn": [
+        "channel",
+        "chat"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "job",
+            "api",
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "这三面的产出是文件或回包，不附「引用了哪些来源」的展示块。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「sources」（规则 b 每趟复核）。逐面读过的分发口：定时任务面（jobs/executor.ts:222-297 那条 if 链，只认 usage / recoverable_restart / delta / text / file / video / image / error 八类）；对外接口面（apiservice/routes.ts:226-236 流式只认 delta / error / usage；:89-100 非流式只收 file / image / video）；共用底座（core/engine-run.ts 六条一次性调用各自的收尾分支 :483-487 / :601-604 / :651-652 / :719-720 / :781-784 / :857-869，以及 core/engine-voice.ts 的 result/error 收尾）。"
+        },
+        {
+          "faces": [
+            "groupchat"
+          ],
+          "status": "decided",
+          "reason": "群聊面不自己解析引擎事件：它调共用底座的 runEngineChatText 拿成稿（groupchat/routes.ts:20 import），事件解析发生在共用底座那一面。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「sources」（规则 b 每趟复核）。逐面读过的分发口：群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）。"
+        }
+      ],
+      "why": "对话后台在回复完成和作业恢复时读取来源事件，把去重后的引用及检索统计随回复存入会话。页面提前关闭时也能保留来源。外部通道把来源拼入消息正文。"
+    },
+    {
+      "id": "event-recoverable_restart",
+      "leg": "事件消费",
+      "event": "recoverable_restart",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'recoverable_restart'",
+      "antiAnchor": "if (ev.typeName === 'recoverable_restart') {",
+      "presentIn": [
+        "channel",
+        "job"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "chat"
+          ],
+          "status": "decided",
+          "reason": "对话面的可恢复重启走另一套：看门狗 + kb_resumable / batch_resumable 那本「同一 job.id 续做」台账，不认这条事件。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「recoverable_restart」（规则 b 每趟复核）。逐面读过的分发口：对话面（chat/jobs.ts:1013 handleLine 那条事件分支链、:495 的镜像直播白名单、:736/740 的完工与就绪握手、:1616-1619 的 journalAppend，外加 chat/delivery.ts:312-362 与几条工具路由各自的收尾分支）。"
+        },
+        {
+          "faces": [
+            "api"
+          ],
+          "status": "decided",
+          "reason": "接口面是一次请求一次回包，重启由调用方自己重试。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「recoverable_restart」（规则 b 每趟复核）。逐面读过的分发口：对外接口面（apiservice/routes.ts:226-236 流式只认 delta / error / usage；:89-100 非流式只收 file / image / video）。"
+        },
+        {
+          "faces": [
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "共用底座上的那几条一次性引擎调用（出文件 / 出数据 / 出图 / 语音 / 群聊正文）只认收尾要用的那几类事件，这一类不在其中。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「recoverable_restart」（规则 b 每趟复核）。逐面读过的分发口：共用底座 core/engine-run.ts:483-487 / :601-604 / :651-652 / :719-720 / :781-784 / :857-869 六条一次性调用各自的收尾分支，以及 core/engine-voice.ts 的 result/error 收尾。"
+        },
+        {
+          "faces": [
+            "groupchat"
+          ],
+          "status": "decided",
+          "reason": "群聊面不自己解析引擎事件：它调共用底座的 runEngineChatText 拿成稿（groupchat/routes.ts:20 import），事件解析发生在共用底座那一面。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「recoverable_restart」（规则 b 每趟复核）。逐面读过的分发口：群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）。"
+        }
+      ],
+      "why": "引擎自报「这次中断可以原地重开」：通道面与定时任务面据此自动续跑，不惊动人。"
+    },
+    {
+      "id": "event-job_done",
+      "leg": "事件消费",
+      "event": "job_done",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'job_done'",
+      "antiAnchor": "if (ev.typeName === 'job_done') {",
+      "presentIn": [
+        "chat",
+        "shared"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "channel",
+            "job",
+            "api"
+          ],
+          "status": "decided",
+          "reason": "这三面各有自己的收尾（回执发出 / 产物落库 / 回包结束），不读这条事件。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「job_done」（规则 b 每趟复核）。逐面读过的分发口：外部通道面（channels/engine-chat.ts:280-406 那条 else-if 链，本面唯一的引擎事件消费口）；定时任务面（jobs/executor.ts:222-297 那条 if 链，只认 usage / recoverable_restart / delta / text / file / video / image / error 八类）；对外接口面（apiservice/routes.ts:226-236 流式只认 delta / error / usage；:89-100 非流式只收 file / image / video）。"
+        },
+        {
+          "faces": [
+            "groupchat"
+          ],
+          "status": "decided",
+          "reason": "群聊面不自己解析引擎事件，它调共用底座的 runEngineChatText 拿成稿。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「job_done」（规则 b 每趟复核）。逐面读过的分发口：群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）。"
+        }
+      ],
+      "why": "一轮完工信号：对话面的常驻工位靠它判「这一轮跑完了、工位可以收」，共用底座的一次性调用靠它判「这趟活干完了」。",
+      "fixNote": "2026-09-08 返工修正：首建时写「四个启动面……不靠这条事件判完工」，被 chat/jobs.ts:736（t === 'job_done' → finishRound()）当场证伪。"
+    },
+    {
+      "id": "event-result",
+      "leg": "事件消费",
+      "event": "result",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'result'",
+      "antiAnchor": "if (ev.typeName === 'result') {",
+      "presentIn": [
+        "chat",
+        "shared"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "channel",
+            "job",
+            "api"
+          ],
+          "status": "decided",
+          "reason": "这三面走的是「一轮对话流」，result 是一次性调用（出预览 / 出数据 / 出稿 / 语音）那条链路的收尾事件。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「result」（规则 b 每趟复核）。逐面读过的分发口：外部通道面（channels/engine-chat.ts:280-406 那条 else-if 链，本面唯一的引擎事件消费口）；定时任务面（jobs/executor.ts:222-297 那条 if 链，只认 usage / recoverable_restart / delta / text / file / video / image / error 八类）；对外接口面（apiservice/routes.ts:226-236 流式只认 delta / error / usage；:89-100 非流式只收 file / image / video）。"
+        },
+        {
+          "faces": [
+            "groupchat"
+          ],
+          "status": "decided",
+          "reason": "群聊面不自己解析引擎事件：它调共用底座的 runEngineChatText 拿成稿（groupchat/routes.ts:20 import），事件解析发生在共用底座那一面。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「result」（规则 b 每趟复核）。逐面读过的分发口：群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）。"
+        }
+      ],
+      "why": "一次性调用的结果块：对话面的几条工具路由（预览 / PPT / 交付候选）与共用底座都用它收结果。"
+    },
+    {
+      "id": "event-memory",
+      "leg": "事件消费",
+      "event": "memory",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'memory'",
+      "antiAnchor": "if (ev.typeName === 'memory') {",
+      "presentIn": [
+        "chat",
+        "channel"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "job"
+          ],
+          "status": "decided",
+          "reason": "用户 2026-09-16 拍板：定时任务这一面的长期记忆与待办保持只读——无人值守还会联网，网页里的恶意内容可能借机篡改记忆；需要记住的事在对话里说。四件写回工具（remember / update_profile / forget / manage_todo）在定时任务 payload 里继续关着，这条事件在这一面不会出现，模型也不会再谎报「我记住了 / 已记进待办」。",
+          "evidence": "jobs/executor.ts:58（JOB_WRITE_BACK_TOOLS 四件）；jobs/executor.ts:697（定时任务 payload 叠加关掉这四件）；jobs/executor.ts:233-308（事件消费链只收产出类事件）；jobs/executor.ts:665（到点只读记忆、不提取）。"
+        },
+        {
+          "faces": [
+            "api"
+          ],
+          "status": "decided",
+          "reason": "接口服务是程序对程序调用，不该往调用者的工作区写记忆。 （2026-09-18 假回执清理）「remember（写记忆）」这件工具在对外接口这一面关掉了：tools/face-tools.ts:29 API_UNCARRIED_TOOLS，经 apiservice/routes.ts:526 随 disabled_tools 下发——模型拿不到它，事件不可能出现，也不会再回一句做了其实没做的话。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「memory」（规则 b 每趟复核）。逐面读过的分发口：对外接口面（apiservice/routes.ts:226-236 流式只认 delta / error / usage；:89-100 非流式只收 file / image / video）。"
+        },
+        {
+          "faces": [
+            "groupchat",
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "群聊面不自己解析引擎事件：它调共用底座的 runEngineChatText 拿成稿（groupchat/routes.ts:20 import），事件解析发生在共用底座那一面。 共用底座上的那几条一次性引擎调用（出文件 / 出数据 / 出图 / 语音 / 群聊正文）只认收尾要用的那几类事件，这一类不在其中。 群聊（2026-09-18 假回执清理）：成员回复只收正文，「remember（写记忆）」这件工具在群聊成员的调用里关掉了（tools/face-tools.ts:36 GROUPCHAT_UNCARRIED_TOOLS，经 groupchat/run.ts:194/210 随 disabled_tools 下发），事件不可能出现。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「memory」（规则 b 每趟复核）。逐面读过的分发口：群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）；共用底座（core/engine-run.ts 六条一次性调用各自的收尾分支 :483-487 / :601-604 / :651-652 / :719-720 / :781-784 / :857-869，以及 core/engine-voice.ts 的 result/error 收尾）。"
+        }
+      ],
+      "why": "模型说「记住这个」→ 落工作区记忆。"
+    },
+    {
+      "id": "event-memory_profile",
+      "leg": "事件消费",
+      "event": "memory_profile",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'memory_profile'",
+      "antiAnchor": "if (ev.typeName === 'memory_profile') {",
+      "presentIn": [
+        "chat",
+        "channel"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "job"
+          ],
+          "status": "decided",
+          "reason": "用户 2026-09-16 拍板：定时任务这一面的长期记忆与待办保持只读——无人值守还会联网，网页里的恶意内容可能借机篡改记忆；需要记住的事在对话里说。四件写回工具（remember / update_profile / forget / manage_todo）在定时任务 payload 里继续关着，这条事件在这一面不会出现，模型也不会再谎报「我记住了 / 已记进待办」。",
+          "evidence": "jobs/executor.ts:58（JOB_WRITE_BACK_TOOLS 四件）；jobs/executor.ts:697（定时任务 payload 叠加关掉这四件）；jobs/executor.ts:233-308（事件消费链只收产出类事件）；jobs/executor.ts:665（到点只读记忆、不提取）。"
+        },
+        {
+          "faces": [
+            "api"
+          ],
+          "status": "decided",
+          "reason": "接口服务是程序对程序调用，不该改调用者的用户画像。 （2026-09-18 假回执清理）「update_profile（更新用户画像）」这件工具在对外接口这一面关掉了：tools/face-tools.ts:29 API_UNCARRIED_TOOLS，经 apiservice/routes.ts:526 随 disabled_tools 下发——模型拿不到它，事件不可能出现，也不会再回一句做了其实没做的话。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「memory_profile」（规则 b 每趟复核）。逐面读过的分发口：对外接口面（apiservice/routes.ts:226-236 流式只认 delta / error / usage；:89-100 非流式只收 file / image / video）。"
+        },
+        {
+          "faces": [
+            "groupchat",
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "群聊面不自己解析引擎事件：它调共用底座的 runEngineChatText 拿成稿（groupchat/routes.ts:20 import），事件解析发生在共用底座那一面。 共用底座上的那几条一次性引擎调用（出文件 / 出数据 / 出图 / 语音 / 群聊正文）只认收尾要用的那几类事件，这一类不在其中。 群聊（2026-09-18 假回执清理）：成员回复只收正文，「update_profile（更新用户画像）」这件工具在群聊成员的调用里关掉了（tools/face-tools.ts:36 GROUPCHAT_UNCARRIED_TOOLS，经 groupchat/run.ts:194/210 随 disabled_tools 下发），事件不可能出现。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「memory_profile」（规则 b 每趟复核）。逐面读过的分发口：群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）；共用底座（core/engine-run.ts 六条一次性调用各自的收尾分支 :483-487 / :601-604 / :651-652 / :719-720 / :781-784 / :857-869，以及 core/engine-voice.ts 的 result/error 收尾）。"
+        }
+      ],
+      "why": "模型更新用户画像（长期偏好）。"
+    },
+    {
+      "id": "event-memory_forget",
+      "leg": "事件消费",
+      "event": "memory_forget",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'memory_forget'",
+      "antiAnchor": "if (ev.typeName === 'memory_forget') {",
+      "presentIn": [
+        "chat",
+        "channel"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "job"
+          ],
+          "status": "decided",
+          "reason": "用户 2026-09-16 拍板：定时任务这一面的长期记忆与待办保持只读——无人值守还会联网，网页里的恶意内容可能借机篡改记忆；需要记住的事在对话里说。四件写回工具（remember / update_profile / forget / manage_todo）在定时任务 payload 里继续关着，这条事件在这一面不会出现，模型也不会再谎报「我记住了 / 已记进待办」。",
+          "evidence": "jobs/executor.ts:58（JOB_WRITE_BACK_TOOLS 四件）；jobs/executor.ts:697（定时任务 payload 叠加关掉这四件）；jobs/executor.ts:233-308（事件消费链只收产出类事件）；jobs/executor.ts:665（到点只读记忆、不提取）。"
+        },
+        {
+          "faces": [
+            "api"
+          ],
+          "status": "decided",
+          "reason": "接口服务是程序对程序调用，不该删调用者工作区里的记忆。 （2026-09-18 假回执清理）「forget（遗忘）」这件工具在对外接口这一面关掉了：tools/face-tools.ts:29 API_UNCARRIED_TOOLS，经 apiservice/routes.ts:526 随 disabled_tools 下发——模型拿不到它，事件不可能出现，也不会再回一句做了其实没做的话。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「memory_forget」（规则 b 每趟复核）。逐面读过的分发口：对外接口面（apiservice/routes.ts:226-236 流式只认 delta / error / usage；:89-100 非流式只收 file / image / video）。"
+        },
+        {
+          "faces": [
+            "groupchat",
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "群聊面不自己解析引擎事件：它调共用底座的 runEngineChatText 拿成稿（groupchat/routes.ts:20 import），事件解析发生在共用底座那一面。 共用底座上的那几条一次性引擎调用（出文件 / 出数据 / 出图 / 语音 / 群聊正文）只认收尾要用的那几类事件，这一类不在其中。 群聊（2026-09-18 假回执清理）：成员回复只收正文，「forget（遗忘）」这件工具在群聊成员的调用里关掉了（tools/face-tools.ts:36 GROUPCHAT_UNCARRIED_TOOLS，经 groupchat/run.ts:194/210 随 disabled_tools 下发），事件不可能出现。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「memory_forget」（规则 b 每趟复核）。逐面读过的分发口：群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）；共用底座（core/engine-run.ts 六条一次性调用各自的收尾分支 :483-487 / :601-604 / :651-652 / :719-720 / :781-784 / :857-869，以及 core/engine-voice.ts 的 result/error 收尾）。"
+        }
+      ],
+      "why": "模型说「把这条忘掉」→ 从工作区记忆里删。"
+    },
+    {
+      "id": "event-schedule",
+      "leg": "事件消费",
+      "event": "schedule",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'schedule'",
+      "antiAnchor": "if (ev.typeName === 'schedule') {",
+      "presentIn": [
+        "chat",
+        "channel"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "job"
+          ],
+          "status": "decided",
+          "reason": "用户 2026-09-16 拍板：定时任务里的 AI 不许自建定时任务（维持现状）——防止被恶意内容带偏后自己排出一串任务反复执行；要加任务在对话里说。自建定时任务的工具只在 payload 带 allow_scheduling 时才暴露，定时任务的 payload 不带这个开关，模型拿不到这件工具，事件不可能出现。",
+          "evidence": "engine/owlagent_engine/tools.py:2016（gated sched）；engine/owlagent_engine/cli_chat.py:378-379（只按 payload.allow_scheduling 打开）；jobs/executor.ts:667-706（定时任务 payload 装配，不带 allow_scheduling）。"
+        },
+        {
+          "faces": [
+            "api"
+          ],
+          "status": "decided",
+          "reason": "接口调用方是程序，不该由一次接口调用给人建定时任务。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「schedule」（规则 b 每趟复核）。逐面读过的分发口：对外接口面（apiservice/routes.ts:226-236 流式只认 delta / error / usage；:89-100 非流式只收 file / image / video）。"
+        },
+        {
+          "faces": [
+            "groupchat",
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "群聊面不自己解析引擎事件：它调共用底座的 runEngineChatText 拿成稿（groupchat/routes.ts:20 import），事件解析发生在共用底座那一面。 共用底座上的那几条一次性引擎调用（出文件 / 出数据 / 出图 / 语音 / 群聊正文）只认收尾要用的那几类事件，这一类不在其中。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「schedule」（规则 b 每趟复核）。逐面读过的分发口：群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）；共用底座（core/engine-run.ts 六条一次性调用各自的收尾分支 :483-487 / :601-604 / :651-652 / :719-720 / :781-784 / :857-869，以及 core/engine-voice.ts 的 result/error 收尾）。"
+        }
+      ],
+      "why": "模型说「以后每天九点提醒我」→ 建一条定时任务。"
+    },
+    {
+      "id": "event-skill",
+      "leg": "事件消费",
+      "event": "skill",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'skill'",
+      "antiAnchor": "if (ev.typeName === 'skill') {",
+      "presentIn": [
+        "chat",
+        "channel"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "job"
+          ],
+          "status": "decided",
+          "reason": "定时任务里的 AI 拿不到「沉淀技能」这件工具，事件不可能出现——清单原写「技能今天丢掉」经 2026-09-16 核实不属实。引擎只在 payload 带 allow_skill_creation 时暴露这件工具（对话窗口与外部通道显式打开），定时任务的 payload 不带。要不要让无人值守的运行往技能库沉淀技能（沉淀后会被自动注入之后的对话），属产品取舍，用户拍板后再开。",
+          "evidence": "jobs/executor.ts:667-707（定时任务 payload 装配，不带 allow_skill_creation）；engine/owlagent_engine/cli_chat.py:404（只按 payload.allow_skill_creation 打开）；engine/owlagent_engine/tools.py:2067（create_skill 带 gated 标记）与 engine/owlagent_engine/tools.py:3824（_gate_ok：开关没开就不暴露）；对照 chat/routes.ts:1221 与 channels/gateway-reply.ts:508 显式打开。"
+        },
+        {
+          "faces": [
+            "api"
+          ],
+          "status": "decided",
+          "reason": "接口服务是程序对程序调用，不该往调用者工作区沉淀技能。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「skill」（规则 b 每趟复核）。逐面读过的分发口：对外接口面（apiservice/routes.ts:226-236 流式只认 delta / error / usage；:89-100 非流式只收 file / image / video）。"
+        },
+        {
+          "faces": [
+            "groupchat",
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "群聊面不自己解析引擎事件：它调共用底座的 runEngineChatText 拿成稿（groupchat/routes.ts:20 import），事件解析发生在共用底座那一面。 共用底座上的那几条一次性引擎调用（出文件 / 出数据 / 出图 / 语音 / 群聊正文）只认收尾要用的那几类事件，这一类不在其中。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「skill」（规则 b 每趟复核）。逐面读过的分发口：群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）；共用底座（core/engine-run.ts 六条一次性调用各自的收尾分支 :483-487 / :601-604 / :651-652 / :719-720 / :781-784 / :857-869，以及 core/engine-voice.ts 的 result/error 收尾）。"
+        }
+      ],
+      "why": "模型把一段做法沉淀成技能 → 存进技能库。"
+    },
+    {
+      "id": "event-knowledge",
+      "leg": "事件消费",
+      "event": "knowledge",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'knowledge'",
+      "antiAnchor": "if (ev.typeName === 'knowledge') {",
+      "presentIn": [
+        "chat",
+        "channel",
+        "job"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "api"
+          ],
+          "status": "decided",
+          "reason": "接口服务是程序对程序调用，不该往调用者的知识库里写条目。 （2026-09-18 假回执清理）「add_to_knowledge（存入知识库）」这件工具在对外接口这一面关掉了：tools/face-tools.ts:29 API_UNCARRIED_TOOLS，经 apiservice/routes.ts:526 随 disabled_tools 下发——模型拿不到它，事件不可能出现，也不会再回一句做了其实没做的话。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「knowledge」（规则 b 每趟复核）。逐面读过的分发口：对外接口面（apiservice/routes.ts:226-236 流式只认 delta / error / usage；:89-100 非流式只收 file / image / video）。"
+        },
+        {
+          "faces": [
+            "groupchat",
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "群聊面不自己解析引擎事件：它调共用底座的 runEngineChatText 拿成稿（groupchat/routes.ts:20 import），事件解析发生在共用底座那一面。 共用底座上的那几条一次性引擎调用（出文件 / 出数据 / 出图 / 语音 / 群聊正文）只认收尾要用的那几类事件，这一类不在其中。 群聊（2026-09-18 假回执清理）：成员回复只收正文，「add_to_knowledge（存入知识库）」这件工具在群聊成员的调用里关掉了（tools/face-tools.ts:36 GROUPCHAT_UNCARRIED_TOOLS，经 groupchat/run.ts:194/210 随 disabled_tools 下发），事件不可能出现。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「knowledge」（规则 b 每趟复核）。逐面读过的分发口：群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）；共用底座（core/engine-run.ts 六条一次性调用各自的收尾分支 :483-487 / :601-604 / :651-652 / :719-720 / :781-784 / :857-869，以及 core/engine-voice.ts 的 result/error 收尾）。"
+        }
+      ],
+      "why": "模型说「这条值得存进知识库」→ 入库。"
+    },
+    {
+      "id": "event-todo",
+      "leg": "事件消费",
+      "event": "todo",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'todo'",
+      "antiAnchor": "if (ev.typeName === 'todo') {",
+      "presentIn": [
+        "chat",
+        "channel"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "job"
+          ],
+          "status": "decided",
+          "reason": "用户 2026-09-16 拍板：定时任务这一面的长期记忆与待办保持只读——无人值守还会联网，网页里的恶意内容可能借机篡改记忆；需要记住的事在对话里说。四件写回工具（remember / update_profile / forget / manage_todo）在定时任务 payload 里继续关着，这条事件在这一面不会出现，模型也不会再谎报「我记住了 / 已记进待办」。",
+          "evidence": "jobs/executor.ts:58（JOB_WRITE_BACK_TOOLS 四件）；jobs/executor.ts:697（定时任务 payload 叠加关掉这四件）；jobs/executor.ts:233-308（事件消费链只收产出类事件）；jobs/executor.ts:665（到点只读记忆、不提取）。"
+        },
+        {
+          "faces": [
+            "api"
+          ],
+          "status": "decided",
+          "reason": "接口服务是程序对程序调用，不该往调用者的待办里加条目。 （2026-09-18 假回执清理）「manage_todo（待办）」这件工具在对外接口这一面关掉了：tools/face-tools.ts:29 API_UNCARRIED_TOOLS，经 apiservice/routes.ts:526 随 disabled_tools 下发——模型拿不到它，事件不可能出现，也不会再回一句做了其实没做的话。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「todo」（规则 b 每趟复核）。逐面读过的分发口：对外接口面（apiservice/routes.ts:226-236 流式只认 delta / error / usage；:89-100 非流式只收 file / image / video）。"
+        },
+        {
+          "faces": [
+            "groupchat",
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "群聊面不自己解析引擎事件：它调共用底座的 runEngineChatText 拿成稿（groupchat/routes.ts:20 import），事件解析发生在共用底座那一面。 共用底座上的那几条一次性引擎调用（出文件 / 出数据 / 出图 / 语音 / 群聊正文）只认收尾要用的那几类事件，这一类不在其中。 群聊（2026-09-18 假回执清理）：成员回复只收正文，「manage_todo（待办）」这件工具在群聊成员的调用里关掉了（tools/face-tools.ts:36 GROUPCHAT_UNCARRIED_TOOLS，经 groupchat/run.ts:194/210 随 disabled_tools 下发），事件不可能出现。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「todo」（规则 b 每趟复核）。逐面读过的分发口：群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）；共用底座（core/engine-run.ts 六条一次性调用各自的收尾分支 :483-487 / :601-604 / :651-652 / :719-720 / :781-784 / :857-869，以及 core/engine-voice.ts 的 result/error 收尾）。"
+        }
+      ],
+      "why": "模型记一条待办 / 勾掉一条待办。"
+    },
+    {
+      "id": "event-mcp_status",
+      "leg": "事件消费",
+      "event": "mcp_status",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'mcp_status'",
+      "antiAnchor": "if (ev.typeName === 'mcp_status') {",
+      "presentIn": [
+        "chat",
+        "channel"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "job"
+          ],
+          "status": "decided",
+          "reason": "定时任务这一面根本不连 MCP：到点下发的 payload 不带 mcp 字段，引擎只在 payload.mcp 非空时才去连接并发 mcp_status、没配置直接返回空——这条事件在这一面不可能出现（原先担心的「面板停在上一次状态」并不成立）。",
+          "evidence": "jobs/executor.ts:667-706（定时任务 payload 装配，无 mcp 字段）；engine/owlagent_engine/cli_chat.py:479-480（只在 set_mcp_servers 返回连接状态时才发 mcp_status）；engine/owlagent_engine/tools.py:3872（没配置直接返回空）。"
+        },
+        {
+          "faces": [
+            "api"
+          ],
+          "status": "decided",
+          "reason": "对外接口这一面同样不连 MCP：接口服务的 payload 不带 mcp 字段，引擎不连接也就不会发 mcp_status——事件不可能出现。",
+          "evidence": "apiservice/routes.ts:494-519（接口服务 payload 装配，无 mcp 字段）；engine/owlagent_engine/cli_chat.py:479-480；engine/owlagent_engine/tools.py:3872。"
+        },
+        {
+          "faces": [
+            "groupchat",
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "群聊面不自己解析引擎事件：它调共用底座的 runEngineChatText 拿成稿（groupchat/routes.ts:20 import），事件解析发生在共用底座那一面。 共用底座上的那几条一次性引擎调用（出文件 / 出数据 / 出图 / 语音 / 群聊正文）只认收尾要用的那几类事件，这一类不在其中。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「mcp_status」（规则 b 每趟复核）。逐面读过的分发口：群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）；共用底座（core/engine-run.ts 六条一次性调用各自的收尾分支 :483-487 / :601-604 / :651-652 / :719-720 / :781-784 / :857-869，以及 core/engine-voice.ts 的 result/error 收尾）。"
+        }
+      ],
+      "why": "引擎连每个 MCP server 的结果（成功 + 工具数 / 失败 + 原因）→ 回写面板，诚实展示连没连上。"
+    },
+    {
+      "id": "event-kbtask_start",
+      "leg": "事件消费",
+      "event": "kbtask_start",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'kbtask_start'",
+      "antiAnchor": "if (ev.typeName === 'kbtask_start') {",
+      "presentIn": [
+        "chat",
+        "channel"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "job"
+          ],
+          "status": "decided",
+          "reason": "「文件夹整理成知识库」工具要只读文件权限才暴露给模型，定时任务按无人值守安全红线刻意不授读文件权限——模型拿不到这个工具，事件不可能出现。真要补，得先改那条红线（安全评审 + 用户点头），不是这一面漏接了消费。",
+          "evidence": "engine/owlagent_engine/tools.py:2669（gated fs_read）；jobs/executor.ts:624-625（定时任务 payload 刻意不带 allow_fs_read）。"
+        },
+        {
+          "faces": [
+            "api"
+          ],
+          "status": "decided",
+          "reason": "接口服务不该由一次程序调用在服务器上起一条读文件夹的后台长任务（对话面这条链本身就对公开模式婉拒）。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「kbtask_start」（规则 b 每趟复核）。逐面读过的分发口：对外接口面（apiservice/routes.ts:226-236 流式只认 delta / error / usage；:89-100 非流式只收 file / image / video）。"
+        },
+        {
+          "faces": [
+            "groupchat",
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "群聊面不自己解析引擎事件：它调共用底座的 runEngineChatText 拿成稿（groupchat/routes.ts:20 import），事件解析发生在共用底座那一面。 共用底座上的那几条一次性引擎调用（出文件 / 出数据 / 出图 / 语音 / 群聊正文）只认收尾要用的那几类事件，这一类不在其中。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「kbtask_start」（规则 b 每趟复核）。逐面读过的分发口：群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）；共用底座（core/engine-run.ts 六条一次性调用各自的收尾分支 :483-487 / :601-604 / :651-652 / :719-720 / :781-784 / :857-869，以及 core/engine-voice.ts 的 result/error 收尾）。"
+        }
+      ],
+      "why": "AI 从对话启动「文件夹批量整理→知识库」后台长任务。"
+    },
+    {
+      "id": "event-bigdata_call",
+      "leg": "事件消费",
+      "event": "bigdata_call",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'bigdata_call'",
+      "antiAnchor": "if (ev.typeName === 'bigdata_call') {",
+      "presentIn": [
+        "chat",
+        "channel"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "job"
+          ],
+          "status": "decided",
+          "reason": "大数据工具只在后端注入精准线索凭据后才暴露；定时任务的 payload 不带 bigdata，模型拿不到这个工具、不会产生计费调用——原先担心的「额度账上看不见」并不成立，事件不可能出现。",
+          "evidence": "engine/owlagent_engine/tools.py:2714（gated bigdata）；engine/owlagent_engine/cli.py:181（凭据只从 payload.bigdata 来）；jobs/executor.ts:667-706（payload 无 bigdata 字段）。"
+        },
+        {
+          "faces": [
+            "api"
+          ],
+          "status": "decided",
+          "reason": "接口服务的 payload 同样不带 bigdata：大数据工具不暴露、不会产生计费调用——事件不可能出现。",
+          "evidence": "engine/owlagent_engine/tools.py:2714；engine/owlagent_engine/cli.py:181；apiservice/routes.ts:494-519（payload 无 bigdata 字段）。"
+        },
+        {
+          "faces": [
+            "groupchat",
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "群聊面不自己解析引擎事件：它调共用底座的 runEngineChatText 拿成稿（groupchat/routes.ts:20 import），事件解析发生在共用底座那一面。 共用底座上的那几条一次性引擎调用（出文件 / 出数据 / 出图 / 语音 / 群聊正文）只认收尾要用的那几类事件，这一类不在其中。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「bigdata_call」（规则 b 每趟复核）。逐面读过的分发口：群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）；共用底座（core/engine-run.ts 六条一次性调用各自的收尾分支 :483-487 / :601-604 / :651-652 / :719-720 / :781-784 / :857-869，以及 core/engine-voice.ts 的 result/error 收尾）。"
+        }
+      ],
+      "why": "大数据能力调用的次数台账 + 结果缓存。"
+    },
+    {
+      "id": "event-coding_plan",
+      "leg": "事件消费",
+      "event": "coding_plan",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'coding_plan'",
+      "antiAnchor": "if (ev.typeName === 'coding_plan') {",
+      "presentIn": [
+        "chat",
+        "channel",
+        "job"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "api"
+          ],
+          "status": "decided",
+          "reason": "接口面是一次请求一次回包，不做多步计划的快照与续做。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「coding_plan」（规则 b 每趟复核）。逐面读过的分发口：对外接口面（apiservice/routes.ts:226-236 流式只认 delta / error / usage；:89-100 非流式只收 file / image / video）。"
+        },
+        {
+          "faces": [
+            "groupchat",
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "群聊面不自己解析引擎事件：它调共用底座的 runEngineChatText 拿成稿（groupchat/routes.ts:20 import），事件解析发生在共用底座那一面。 共用底座上的那几条一次性引擎调用（出文件 / 出数据 / 出图 / 语音 / 群聊正文）只认收尾要用的那几类事件，这一类不在其中。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「coding_plan」（规则 b 每趟复核）。逐面读过的分发口：群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）；共用底座（core/engine-run.ts 六条一次性调用各自的收尾分支 :483-487 / :601-604 / :651-652 / :719-720 / :781-784 / :857-869，以及 core/engine-voice.ts 的 result/error 收尾）。"
+        }
+      ],
+      "why": "编程计划快照：落库后断点续做才接得上（chat/job-restore.ts、chat/plan-closure.ts 也在读它）。 定时任务这一面把每份快照落进过程回看（jobs/run-steps.ts 只留「那句话 + 状态」，记号由前端 stepIcon 统一给）：回看时看得出 AI 当时打算怎么做、做到哪一步。"
+    },
+    {
+      "id": "event-confirm",
+      "leg": "事件消费",
+      "event": "confirm",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'confirm'",
+      "antiAnchor": "if (ev.typeName === 'confirm') {",
+      "presentIn": [
+        "chat"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "channel",
+            "job",
+            "api",
+            "groupchat",
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "其余四面加共用底座都没有「当场等人点头」的位子：外部通道是异步消息，定时任务是无人值守，接口是程序调用，群聊没有单人确认位，共用底座是一次性调用。给它们塞一个确认分支＝把「需要人点头才做的动作」变成自动执行，安全面反而变宽——这条是刻意不补。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「confirm」（规则 b 每趟复核）。逐面读过的分发口：外部通道面（channels/engine-chat.ts:280-406 那条 else-if 链，本面唯一的引擎事件消费口）；定时任务面（jobs/executor.ts:222-297 那条 if 链，只认 usage / recoverable_restart / delta / text / file / video / image / error 八类）；对外接口面（apiservice/routes.ts:226-236 流式只认 delta / error / usage；:89-100 非流式只收 file / image / video）；群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）；共用底座（core/engine-run.ts 六条一次性调用各自的收尾分支 :483-487 / :601-604 / :651-652 / :719-720 / :781-784 / :857-869，以及 core/engine-voice.ts 的 result/error 收尾）。"
+        }
+      ],
+      "why": "危险动作（执行命令 / 操作电脑）必须人点头才做。",
+      "soloReason": "只有网页对话面有「等人确认」的界面与回执通道；这是安全设计，不是别的面漏了。"
+    },
+    {
+      "id": "event-heartbeat",
+      "leg": "事件消费",
+      "event": "heartbeat",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'heartbeat'",
+      "antiAnchor": "if (ev.typeName === 'heartbeat') {",
+      "presentIn": [
+        "chat"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "channel",
+            "job",
+            "api",
+            "groupchat",
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "其余各面各有自己的超时 / 重试判据，不靠这条心跳。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「heartbeat」（规则 b 每趟复核）。逐面读过的分发口：外部通道面（channels/engine-chat.ts:280-406 那条 else-if 链，本面唯一的引擎事件消费口）；定时任务面（jobs/executor.ts:222-297 那条 if 链，只认 usage / recoverable_restart / delta / text / file / video / image / error 八类）；对外接口面（apiservice/routes.ts:226-236 流式只认 delta / error / usage；:89-100 非流式只收 file / image / video）；群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）；共用底座（core/engine-run.ts 六条一次性调用各自的收尾分支 :483-487 / :601-604 / :651-652 / :719-720 / :781-784 / :857-869，以及 core/engine-voice.ts 的 result/error 收尾）。"
+        }
+      ],
+      "why": "引擎还活着的心跳：对话面收到就当一次进展，喂给卡死看门狗、不转发前端。",
+      "soloReason": "只有对话面挂着那只按「多久没进展」判卡死的看门狗。"
+    },
+    {
+      "id": "event-kb_resumable",
+      "leg": "事件消费",
+      "event": "kb_resumable",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'kb_resumable'",
+      "antiAnchor": "if (ev.typeName === 'kb_resumable') {",
+      "presentIn": [
+        "chat"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "channel",
+            "job",
+            "api",
+            "groupchat",
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "其余各面没有这套「同一 job.id 续做」的台账。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「kb_resumable」（规则 b 每趟复核）。逐面读过的分发口：外部通道面（channels/engine-chat.ts:280-406 那条 else-if 链，本面唯一的引擎事件消费口）；定时任务面（jobs/executor.ts:222-297 那条 if 链，只认 usage / recoverable_restart / delta / text / file / video / image / error 八类）；对外接口面（apiservice/routes.ts:226-236 流式只认 delta / error / usage；:89-100 非流式只收 file / image / video）；群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）；共用底座（core/engine-run.ts 六条一次性调用各自的收尾分支 :483-487 / :601-604 / :651-652 / :719-720 / :781-784 / :857-869，以及 core/engine-voice.ts 的 result/error 收尾）。"
+        }
+      ],
+      "why": "「这轮是知识库长任务、卡死可有界自动续做」的置位。",
+      "soloReason": "这个置位只有对话面的看门狗读得到（纯服务端、不转发前端）。"
+    },
+    {
+      "id": "event-batch_resumable",
+      "leg": "事件消费",
+      "event": "batch_resumable",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'batch_resumable'",
+      "antiAnchor": "if (ev.typeName === 'batch_resumable') {",
+      "presentIn": [
+        "chat"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "channel",
+            "job",
+            "api",
+            "groupchat",
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "其余各面没有这套「同一 job.id 续做」的台账。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「batch_resumable」（规则 b 每趟复核）。逐面读过的分发口：外部通道面（channels/engine-chat.ts:280-406 那条 else-if 链，本面唯一的引擎事件消费口）；定时任务面（jobs/executor.ts:222-297 那条 if 链，只认 usage / recoverable_restart / delta / text / file / video / image / error 八类）；对外接口面（apiservice/routes.ts:226-236 流式只认 delta / error / usage；:89-100 非流式只收 file / image / video）；群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）；共用底座（core/engine-run.ts 六条一次性调用各自的收尾分支 :483-487 / :601-604 / :651-652 / :719-720 / :781-784 / :857-869，以及 core/engine-voice.ts 的 result/error 收尾）。"
+        }
+      ],
+      "why": "「这轮是批量出图、卡死可从第 N+1 张只补缺」的置位。",
+      "soloReason": "与 kb_resumable 同一条续做通道，只有对话面的看门狗读它。"
+    },
+    {
+      "id": "event-kbtask_cancel",
+      "leg": "事件消费",
+      "event": "kbtask_cancel",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'kbtask_cancel'",
+      "antiAnchor": "if (ev.typeName === 'kbtask_cancel') {",
+      "presentIn": [
+        "chat",
+        "channel"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "job",
+            "api",
+            "groupchat",
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "中止「文件夹整理成知识库」任务的工具（cancel_knowledge_task）在定时任务 / 对外接口 / 群聊三面关掉了（2026-09-18 假回执清理·tools/face-tools.ts:20 KB_TASK_CANCEL_TOOLS，经 :27 / :29 / :36 三份减法名单下发）：此前这几面照样把工具开给模型，模型回「正在中止」而任务照跑。定时任务无人值守、不该替人停掉长任务；接口是程序调用；群聊没有这个动作。事件在这三面不可能出现；共用底座不跑用户的工具循环。外部通道 2026-09-18 起真去停（用户「外部通道也都是用户自己链接的外部通道」·channels/gateway-reply.ts:613 经 kbtask/cancel-active.ts 与网页对话同一处）。",
+          "evidence": "三面的减法名单：jobs/executor.ts:739（JOB_UNCARRIED_TOOLS）、apiservice/routes.ts:526（API_UNCARRIED_TOOLS）、groupchat/run.ts:194/210（GROUPCHAT_UNCARRIED_TOOLS）；e2e-face-tools.mjs 起真引擎按面核模型收到的工具清单（外部通道那一面核「照给」）。AST 判据在这几面的目录前缀下 0 处命中「kbtask_cancel」（规则 b 每趟复核）。"
+        }
+      ],
+      "why": "中止「文件夹整理成知识库」的后台长任务。",
+      "soloReason": "这条链本来就只有对话面能起（见 event-kbtask_start），中止自然也只在这一面。"
+    },
+    {
+      "id": "event-pending3d",
+      "leg": "事件消费",
+      "event": "pending3d",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'pending3d'",
+      "antiAnchor": "if (ev.typeName === 'pending3d') {",
+      "presentIn": [
+        "chat"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "channel",
+            "job",
+            "api",
+            "groupchat",
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "其余各面没有「待领异步结果」的会话位。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「pending3d」（规则 b 每趟复核）。逐面读过的分发口：外部通道面（channels/engine-chat.ts:280-406 那条 else-if 链，本面唯一的引擎事件消费口）；定时任务面（jobs/executor.ts:222-297 那条 if 链，只认 usage / recoverable_restart / delta / text / file / video / image / error 八类）；对外接口面（apiservice/routes.ts:226-236 流式只认 delta / error / usage；:89-100 非流式只收 file / image / video）；群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）；共用底座（core/engine-run.ts 六条一次性调用各自的收尾分支 :483-487 / :601-604 / :651-652 / :719-720 / :781-784 / :857-869，以及 core/engine-voice.ts 的 result/error 收尾）。"
+        }
+      ],
+      "why": "三维生成的异步任务号回填（出图要等，先给个任务号）。",
+      "soloReason": "只有对话面有那个等着领结果的会话位。"
+    },
+    {
+      "id": "event-local_model_deploy",
+      "leg": "事件消费",
+      "event": "local_model_deploy",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'local_model_deploy'",
+      "antiAnchor": "if (ev.typeName === 'local_model_deploy') {",
+      "presentIn": [
+        "chat",
+        "channel",
+        "job",
+        "api",
+        "shared"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "groupchat"
+          ],
+          "status": "decided",
+          "reason": "群聊面不自己解析引擎事件：成员回复经共用底座 runEngineChatText 收下拉好的模型名（core/engine-run.ts:545 takeProductEvent），交 groupchat/deliver.ts:62 登记进房主当前工作区（2026-09-18 起群聊真交付产物·此前群聊把这件工具关掉止血）。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「local_model_deploy」（规则 b 每趟复核）。逐面读过的分发口：群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）；群聊的产物交付：groupchat/routes.ts:336-337（engineRun 带房间私有工作区 + deliverProducts）→ groupchat/deliver.ts。"
+        }
+      ],
+      "why": "AI 用本机 Ollama 把模型拉下来之后，把它登记进发起这一轮的那个工作区的模型列表（登记同一处 models/local-deploy.ts；2026-09-18 起网页对话在作业里就地登记——页面关了也登记，外部通道 / 定时任务 / 对外接口同样登记，不再只回一句「正在登记」）。"
+    },
+    {
+      "id": "event-videoinfo",
+      "leg": "事件消费",
+      "event": "videoinfo",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'videoinfo'",
+      "antiAnchor": "if (ev.typeName === 'videoinfo') {",
+      "presentIn": [
+        "chat"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "channel",
+            "job",
+            "api",
+            "groupchat",
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "这条是对话面某条工具路由自己的一次性调用，其余各面没有这条路由。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「videoinfo」（规则 b 每趟复核）。逐面读过的分发口：外部通道面（channels/engine-chat.ts:280-406 那条 else-if 链，本面唯一的引擎事件消费口）；定时任务面（jobs/executor.ts:222-297 那条 if 链，只认 usage / recoverable_restart / delta / text / file / video / image / error 八类）；对外接口面（apiservice/routes.ts:226-236 流式只认 delta / error / usage；:89-100 非流式只收 file / image / video）；群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）；共用底座（core/engine-run.ts 六条一次性调用各自的收尾分支 :483-487 / :601-604 / :651-652 / :719-720 / :781-784 / :857-869，以及 core/engine-voice.ts 的 result/error 收尾）。"
+        }
+      ],
+      "why": "视频信息解析路由的结果事件（chat/misc-routes.ts）。",
+      "soloReason": "一条路由自己的收尾事件，天生单面。"
+    },
+    {
+      "id": "event-thinking",
+      "event": "thinking",
+      "why": "思维链增量：对话面把它算作「引擎第一个可见事件」，本轮首响三段计时的第三段就以它起算。",
+      "soloReason": "首响计时只有对话面在做（chat/first-response.ts 是这条链的真源）；其余各面不计首响，也不把思维链当正文。",
+      "antiAnchor": "if (ev.typeName === 'thinking') {",
+      "presentIn": [
+        "chat"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "channel",
+            "job",
+            "api",
+            "groupchat",
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "这几面都不计首响、也不把思维链当正文或进度：通道面与定时任务面只收 delta/text，接口面一次请求一次回包，群聊不解析引擎事件，共用底座只认收尾要用的那几类。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「thinking」（规则 b 每趟复核）。逐面读过的分发口：外部通道面（channels/engine-chat.ts:280-406 那条 else-if 链，本面唯一的引擎事件消费口）；定时任务面（jobs/executor.ts:222-297 那条 if 链，只认 usage / recoverable_restart / delta / text / file / video / image / error 八类）；对外接口面（apiservice/routes.ts:226-236 流式只认 delta / error / usage；:89-100 非流式只收 file / image / video）；群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）；共用底座（core/engine-run.ts 六条一次性调用各自的收尾分支 :483-487 / :601-604 / :651-652 / :719-720 / :781-784 / :857-869，以及 core/engine-voice.ts 的 result/error 收尾）。"
+        }
+      ],
+      "newNote": "2026-09-08 返工新增：首建时整张 42 条矩阵对这条事件一字未提——旧的行级正则看不见 chat/first-response.ts:35 那种「先取到局部变量再比」的写法。"
+    },
+    {
+      "id": "event-end",
+      "event": "end",
+      "why": "一轮流的收束信号：对话面靠它判「这条 NDJSON 流已经收完」——断点续做读回成稿、SSE 转发收尾都读它。",
+      "soloReason": "end 是对话面自己在流尾补发、也只有它读回来判收束（chat/job-restore.ts:76 读回成稿、chat/routes.ts:518 收尾 SSE）；其余各面各有自己的收尾口，不读这一条。",
+      "antiAnchor": "if (ev.typeName === 'end') {",
+      "presentIn": [
+        "chat"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "channel",
+            "job",
+            "api",
+            "groupchat",
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "这几面的收尾各走各的口子：通道面在回执发出时收尾，定时任务面在产物落库时收尾，接口面回包结束即收尾，共用底座读 job_done，群聊不解析引擎事件。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「end」（规则 b 每趟复核）。逐面读过的分发口：外部通道面（channels/engine-chat.ts:280-406 那条 else-if 链，本面唯一的引擎事件消费口）；定时任务面（jobs/executor.ts:222-297 那条 if 链，只认 usage / recoverable_restart / delta / text / file / video / image / error 八类）；对外接口面（apiservice/routes.ts:226-236 流式只认 delta / error / usage；:89-100 非流式只收 file / image / video）；群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）；共用底座（core/engine-run.ts 六条一次性调用各自的收尾分支 :483-487 / :601-604 / :651-652 / :719-720 / :781-784 / :857-869，以及 core/engine-voice.ts 的 result/error 收尾）。"
+        }
+      ],
+      "newNote": "2026-09-08 返工新增：首建时未入账——两处写法都是 `(JSON.parse(l) as { type?: string }).type === 'end'`，旧行级正则要求 `.type` 紧跟标识符，这种带类型断言的取法一处也数不到。"
+    },
+    {
+      "id": "event-worker_ready",
+      "event": "worker_ready",
+      "why": "常驻工位的就绪握手：对话面收到就知道这条常驻进程可以派活了，纯内部信号不往前端转发。",
+      "soloReason": "只有对话面有常驻工位这条路（chat/jobs.ts:740 收到即 return、不转发）；其余各面每轮起一次性进程，没有握手这一步。",
+      "antiAnchor": "if (ev.typeName === 'worker_ready') {",
+      "presentIn": [
+        "chat"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "channel",
+            "job",
+            "api",
+            "groupchat",
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "这几面都不跑常驻工位：每轮起一次性引擎进程，进程起来就直接派活，没有「等就绪信号」这一步。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「worker_ready」（规则 b 每趟复核）。逐面读过的分发口：外部通道面（channels/engine-chat.ts:280-406 那条 else-if 链，本面唯一的引擎事件消费口）；定时任务面（jobs/executor.ts:222-297 那条 if 链，只认 usage / recoverable_restart / delta / text / file / video / image / error 八类）；对外接口面（apiservice/routes.ts:226-236 流式只认 delta / error / usage；:89-100 非流式只收 file / image / video）；群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）；共用底座（core/engine-run.ts 六条一次性调用各自的收尾分支 :483-487 / :601-604 / :651-652 / :719-720 / :781-784 / :857-869，以及 core/engine-voice.ts 的 result/error 收尾）。"
+        }
+      ],
+      "newNote": "2026-09-08 返工新增：首建时未入账——chat/jobs.ts:736-740 是「先把 .type 取到局部变量 t 再比」的写法，旧行级正则整段数不到。"
+    },
+    {
+      "id": "event-turn_reset",
+      "leg": "事件消费",
+      "event": "turn_reset",
+      "anchor": "[\"']turn_reset[\"']",
+      "antiAnchor": "type\\s*===\\s*['\"]turnReset['\"]",
+      "why": "快通道升级重跑时若不作废已流出的半截话术，落库成稿与前端气泡都会把断头话焊进成品（真机曾拼出「没法执<think>」）。2026-09-18 起外部通道、群聊成员回复、对外接口（只限非流式调用）也走快通道（与网页对话同一套判据），通道收着的半截话、共用底座与接口交回的正文同样要作废——谁接谁不接必须写明，否则重跑稿与落库稿各说各话。",
+      "presentIn": [
+        "chat",
+        "channel",
+        "shared",
+        "api"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "job",
+            "groupchat"
+          ],
+          "status": "decided",
+          "reason": "turn_reset 只在快通道升级重跑时由引擎发出；置 fastLane 的只有网页对话（chat/routes.ts）、外部通道（channels/gateway-reply.ts）、群聊成员回复（groupchat/routes.ts）与对外接口的非流式调用（apiservice/routes.ts·2026-09-18 接上）四处——定时任务从不置 fastLane，升级重跑与 turn_reset 在这一面不可能出现；群聊面不自己分发引擎事件：成员回复走的是共用底座 runEngineChatText，turn_reset 在那里作废（共用底座面在场），群聊这边只按触发消息判快通道。",
+          "evidence": "置 fastLane 的四处：apps/backend/src/chat/routes.ts:1206（网页对话 payload）、apps/backend/src/channels/gateway-reply.ts:516（classifyChannelFastLane → payload.fastLane）、apps/backend/src/groupchat/routes.ts:322（classifyGroupFastLane → 经 groupchat/run.ts:218 下发到每位成员）、apps/backend/src/apiservice/routes.ts:514（只给非流式调用·流式已发出去的半截收不回）；消费点：网页对话 apps/backend/src/chat/delivery.ts:355（assembleAssistantReply 见 turn_reset 即作废已累正文）、外部通道 apps/backend/src/channels/engine-chat.ts:290（清掉已收正文与网页端直播）、共用底座 apps/backend/src/core/engine-run.ts:608 与 :735（常驻工位 / 一次性 spawn 两条路见 turn_reset 即清掉已收正文）、对外接口 apps/backend/src/apiservice/routes.ts:242（清掉已收正文，只交回重跑后的完整答复）。定时任务 jobs/executor.ts 的 payload 不带 fastLane。"
+        }
+      ]
+    },
+    {
+      "id": "event-selfcheck",
+      "leg": "事件消费",
+      "event": "selfcheck",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'selfcheck'",
+      "antiAnchor": "if (ev.typeName === 'selfcheck') {",
+      "presentIn": [
+        "channel"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "chat",
+            "job",
+            "api",
+            "groupchat",
+            "shared"
+          ],
+          "status": "decided",
+          "reason": "只有外部通道在发给引擎的负载里带 selfcheck_note:'aside'，引擎见到它才把「已清掉几种套话」那半句单独发成这条事件；其余各面不带这个开关，引擎照旧把整句自查写在回答末尾，根本收不到这条事件。群聊面经共用底座的 runEngineChatText 拿成稿、自己不解析事件。",
+          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「selfcheck」（规则 b 每趟复核）。唯一的开关：apps/backend/src/channels/gateway-reply.ts:526（外部通道负载 selfcheck_note:'aside'）；引擎只在这个开关下发：engine/owlagent_engine/cli_chat.py:752。逐面读过的分发口：对话面（apps/backend/src/chat/jobs.ts:302 handleLine 那条事件分支链）；定时任务面（apps/backend/src/jobs/executor.ts:282 那条 if 链只认正文等几类）；对外接口面（apps/backend/src/apiservice/routes.ts:226-236 流式只认 delta / error / usage）；群聊面（apps/backend/src/groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）；共用底座（apps/backend/src/core/engine-run.ts:483-487 等收尾分支）。"
+        }
+      ],
+      "why": "套话清理的自查说明（2026-09-26 云端微信真机截图：「（自查：已就地清掉…套话…）」被发给了微信那头）：外部通道那头可能是客户，这半句只挂在网页端那条记录上给主人看。",
+      "soloReason": "只有外部通道既要把它从发给对方的正文里拿掉、又有网页端记录可挂；其余各面照旧写在回答里，不发这条事件。"
+    },
+    {
+      "id": "event-files_changed-authorization",
+      "leg": "事件消费",
+      "event": "files_changed",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'files_changed'",
+      "antiAnchor": "if (ev.typeName === 'files_changed') {",
+      "presentIn": [
+        "shared"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "chat",
+            "channel",
+            "job",
+            "api",
+            "groupchat"
+          ],
+          "status": "decided",
+          "reason": "这是服务端文件属主判据，不是让各面重新解析或转发文件改动事件。其余面不直接读这份留痕：网页与内置浏览器经统一 HTTP 文件授权 helper；外部通道、定时任务、对外接口与群聊不向普通用户开放任意绝对路径预览或还原，因此不应各自增加放行分支。",
+          "evidence": "唯一的事件比较在 apps/backend/src/core/http-file-auth.ts:136 的 eventTouchesPath；它只核对服务端 chat-jobs 留痕中的本人 files_changed 路径。preview/diff/revert 与人工 file:// 导航都经 authorizeHttpFile，不另读事件或自行判属主。"
+        }
+      ],
+      "why": "对话作业的文件改动留痕：HTTP 文件预览、对比与还原只能把它当作本人文件归属证据，统一 helper 判权，其他启动面不各自放开目录。",
+      "soloReason": "只有共用文件授权 helper 读取这份留痕来证明属主；它不是各面新增的产品事件分发口。"
+    }
+  ],
+  "notEngineEvent": [
+    {
+      "file": "apps/backend/src/apiservice/routes.ts",
+      "name": "image_url",
+      "reason": "入站请求体的内容块类型（:168 解析 messages[].content[] 的视觉块），不是引擎 NDJSON 事件。"
+    },
+    {
+      "file": "apps/backend/src/apiservice/routes.ts",
+      "name": "input_image",
+      "reason": "同上，同一行里的另一种入站视觉内容块写法。"
+    },
+    {
+      "file": "apps/backend/src/core/engine-run.ts",
+      "name": "anthropic",
+      "reason": "厂商标签（:216 判服务商类型给编程档评分），不是事件名。"
+    },
+    {
+      "file": "apps/backend/src/channels/dingtalk-stream.ts",
+      "name": "SYSTEM",
+      "reason": "外部通道长连接自己的协议帧类型（心跳 ping / 断连 disconnect），不是引擎事件——:103/:108 判的是 frame.type。"
+    }
+  ],
+  "eventsIgnored": [],
+  "unclaimedFaces": [
+    {
+      "file": "apps/backend/src/chatlog/executor.ts",
+      "reason": "聊天记录整理的独立执行器：自己 spawn 引擎、自己解析一套只有它用的事件（chatlog_stats / done / progress）。它不是四个启动面之一，进不进面是明摆着的决定——今天不进，因此它新增事件不会被本闸盯住。"
+    },
+    {
+      "file": "apps/backend/src/kbcompile/executor.ts",
+      "reason": "知识库编译的独立执行器，同上（kb_stats / materials_stats / progress 都只有它用）。"
+    },
+    {
+      "file": "apps/backend/src/kbtask/executor.ts",
+      "reason": "文件夹整理成知识库的独立执行器，同上（start / batch / progress / done）。"
+    },
+    {
+      "file": "apps/backend/src/materials/executor.ts",
+      "reason": "素材整理的独立执行器，同上。"
+    },
+    {
+      "file": "apps/backend/src/rpa/routes.ts",
+      "reason": "RPA 流程回放的执行路径：它解析的 step / step_start 是流程步骤事件，与四面共用的对话事件不是一套。"
+    },
+    {
+      "file": "apps/backend/src/rpa/run-finalize.ts",
+      "reason": "供 RPA 路由处理流程步骤收尾，并统一校验一次性查询与短时列表进程返回的 result、error 和 recoverable_restart。列表只读取本工作区的流程与运行记录，不发起对话或模型调用。"
+    },
+    {
+      "file": "apps/backend/src/media/task-scanner.ts",
+      "reason": "媒体异步任务扫描器，判的是它自己的任务记录类型（media_task），不是引擎事件。"
+    },
+    {
+      "file": "apps/backend/src/knowledge/fact-store.ts",
+      "reason": "判的是知识事实记录自己的类型（'doc' / 'ev'），不是引擎事件。"
+    },
+    {
+      "file": "apps/backend/src/models/model-kinds.ts",
+      "reason": "模型档位判定：:110 把供应商类型交给 modelFitsRole 判用途，整份文件不是启动面，不进四面账。"
+    },
+    {
+      "file": "apps/backend/src/models/store.ts",
+      "reason": "模型配置存储：多处读供应商类型做配置整理与公开视图，整份文件不是启动面，不进四面账。"
+    },
+    {
+      "file": "apps/backend/src/models/coding-profile.ts",
+      "reason": "判的是服务商厂商标签（'anthropic' / 'ollama'），不是事件名。"
+    },
+    {
+      "file": "apps/backend/src/net/vless-config.ts",
+      "reason": "判的是网络代理的地址类型（'tcp'），不是事件名。"
+    },
+    {
+      "file": "apps/backend/src/knowledge/embedding-source.ts",
+      "reason": "向量源配置：:17 判的是嵌入供应商类型（openai-compatible），整份文件不是启动面，不进四面账。"
+    },
+    {
+      "file": "apps/backend/src/models/reasoning.ts",
+      "reason": "推理档位判定（2026-10-17 输入栏「推理」芯片）：判的是供应商类型（anthropic / openai-compatible），不是引擎事件；整份文件不是启动面，不进四面账。"
+    },
+    {
+      "file": "apps/backend/src/models/routes.ts",
+      "reason": "模型配置接口：多处判供应商类型（ollama / anthropic / openai-compatible），整份文件不是启动面，不进四面账。"
+    },
+    {
+      "file": "apps/backend/src/server/bootstrap.ts",
+      "reason": "进程装配：:190 判的是 express 的请求体超限错误码 entity.too.large、:529 判供应商类型，都不是引擎事件；整份文件不是启动面，不进四面账。"
+    },
+    {
+      "file": "apps/backend/src/studio/parse.ts",
+      "reason": "剪辑效果解析：:14/:47 判的是时间线效果类型（beautify / denoise / speed …），不是引擎事件；整份文件不是启动面，不进四面账。"
+    }
+  ],
+  "helperFiles": [
+    {
+      "id": "ctx-shared-skills",
+      "file": "apps/backend/src/skills/store.ts",
+      "reason": "这条键口径的真源就在这里（:189 定义处），不是某一面在用。"
+    },
+    {
+      "id": "ctx-shared-skills",
+      "file": "apps/backend/src/studio/routes.ts",
+      "reason": "创作台按同一把键取共享技能（:329）。创作台不是四个启动面之一，本清单不给它立面，但也不假装没看见这一处。"
+    },
+    {
+      "id": "ctx-gateway-assemble",
+      "file": "apps/backend/src/knowledge/gateway.ts",
+      "reason": "统一知识装配契约的真源就在这里（:64 定义处）。"
+    },
+    {
+      "id": "ctx-gateway-assemble",
+      "file": "apps/backend/src/studio/routes.ts",
+      "reason": "创作台走同一个装配口（:323），同上。"
+    },
+    {
+      "id": "ctx-budget",
+      "file": "apps/backend/src/context/budget.ts",
+      "reason": "预算仲裁的真源就在这里（:225 定义处）。"
+    },
+    {
+      "id": "ctx-brand-style",
+      "file": "apps/backend/src/rpa/routes.ts",
+      "reason": "RPA 出稿也带品牌风格（:623）；RPA 不是四个启动面之一。"
+    },
+    {
+      "id": "ctx-brand-style",
+      "file": "apps/backend/src/studio/routes.ts",
+      "reason": "创作台出稿也带品牌风格（:305），同上。"
+    },
+    {
+      "id": "fair-gate",
+      "file": "apps/backend/src/core/fair-gate.ts",
+      "reason": "名额池自身的真源：两个入口 sharedEngineGate（:205）与 acquireEngineSlot（:216）都定义在这里，不是某一面在取名额。"
+    },
+    {
+      "id": "fair-gate",
+      "file": "apps/backend/src/runtime/inflight.ts",
+      "reason": "在途统计**刻意不用**这个池当真源，注释里点了它的名（:63）——是一句说明，不是一次取名额。"
+    },
+    {
+      "id": "fair-gate",
+      "file": "apps/backend/src/server/bootstrap.ts",
+      "reason": "健康 / 状态端点读池子快照给人看（:300 / :1186），只读不取名额。"
+    },
+    {
+      "id": "ctx-gateway-assemble",
+      "file": "apps/backend/src/knowledge/internal-routes.ts",
+      "reason": "引擎干活中途查知识库的回调接口（2026-09-21·优化清单第 1 条）：凭同机内部令牌 + 随负载下发的检索票还原「账号 / 工作区 / 通道 / 窗口」后，调与四面轮前预取同一处 gatewayAssemble（:50）。它不是一个「面」——是各面拉起的引擎回头来查库的入口，作用域完全由签票的那一面决定（chat/routes.ts、channels/gateway-reply.ts、jobs/executor.ts、apiservice/routes.ts 各自 issueKnowledgeGrant）。"
+    }
+  ],
+  "legacyAssertions": [
+    {
+      "file": "apps/backend/test/regression-chat.test.ts",
+      "capability": "delivery-calibers",
+      "why": "T121/T127「四路接线哨兵」那条用例本来就是本卡要的形状（两面在场 + 两面缺席各带理由）。本卡把它并进清单当第一批被钉对象，一个字都没删，只在这里加一条对账——两处口径漂了当场红。",
+      "faceClaims": [
+        {
+          "face": "chat",
+          "claim": "present",
+          "pattern": "persistDeliveryCalibers\\\\\\(memory, a\\\\\\.workspaceKey, turnContext\\\\\\)"
+        },
+        {
+          "face": "channel",
+          "claim": "present",
+          "pattern": "persistDeliveryCalibers\\\\\\(s\\\\\\.memory, workspaceKey, text\\\\\\)"
+        },
+        {
+          "face": "job",
+          "claim": "absent",
+          "pattern": "!/persistDeliveryCalibers/\\.test\\(rd\\('\\.\\./src/jobs/executor\\.ts'\\)\\)"
+        },
+        {
+          "face": "api",
+          "claim": "absent",
+          "pattern": "!/persistDeliveryCalibers/\\.test\\(rd\\('\\.\\./src/apiservice/routes\\.ts'\\)\\)"
+        }
+      ]
+    }
+  ],
+  "eventDetectionWhy": "AST 判据的反例语料：每条都是「读某对象的 type 成员 → 与字符串字面量比较」的一种写法。from=a 是第一轮复核逐条列出的绕过样本，from=b 是本卡 grep 本仓捞出来的**现存**写法（src 里给了真出处），from=c 是邻居形态，from=d 是第二轮复核自造并实测绕得过去的邻居形态（参数解构 / 嵌套解构 / 值保形方法链 / indexOf / 单段模板串 / Object.is）。立语料当天先对旧的行级正则跑了一遍：前 24 条里 22 条绿（＝绕得过去），只有 c2 / c7 两条恰好被旧正则数到。改成 AST 之后 32 条全红（本轮实测）。判据日后被改窄，这一整份语料会当场叫；语料本身被掉包或缩水，scripts/three-face.mjs 里写死的必备 id 清单会叫。",
+  "eventDetectionCanaries": [
+    {
+      "id": "a1-optional-chain",
+      "from": "a",
+      "code": "export const pA1 = (ev?: { type?: string }): boolean => ev?.type === '__p_a1__';",
+      "names": [
+        "__p_a1__"
+      ]
+    },
+    {
+      "id": "a2-double-quote",
+      "from": "a",
+      "code": "export const pA2 = (ev: { type?: string }): boolean => ev.type === \"__p_a2__\";",
+      "names": [
+        "__p_a2__"
+      ]
+    },
+    {
+      "id": "a2b-backtick",
+      "from": "a",
+      "code": "export const pA2b = (ev: { type?: string }): boolean => ev.type === `__p_a2b__`;",
+      "names": [
+        "__p_a2b__"
+      ]
+    },
+    {
+      "id": "a3-switch-case",
+      "from": "a",
+      "code": "export function pA3(ev: { type?: string }): number {\n  switch (ev.type) {\n    case '__p_a3__': return 1;\n    default: return 0;\n  }\n}",
+      "names": [
+        "__p_a3__"
+      ]
+    },
+    {
+      "id": "a4-camel-name",
+      "from": "a",
+      "code": "export const pA4 = (ev: { type?: string }): boolean => ev.type === '__probeCamel__';",
+      "names": [
+        "__probeCamel__"
+      ]
+    },
+    {
+      "id": "a5-yoda",
+      "from": "a",
+      "code": "export const pA5 = (ev: { type?: string }): boolean => '__p_a5__' === ev.type;",
+      "names": [
+        "__p_a5__"
+      ]
+    },
+    {
+      "id": "a6-bracket",
+      "from": "a",
+      "code": "export const pA6 = (ev: Record<string, string>): boolean => ev['type'] === '__p_a6__';",
+      "names": [
+        "__p_a6__"
+      ]
+    },
+    {
+      "id": "a7-cast-any",
+      "from": "a",
+      "code": "export const pA7 = (ev: unknown): boolean => (ev as { type?: string }).type === '__p_a7__';",
+      "names": [
+        "__p_a7__"
+      ]
+    },
+    {
+      "id": "a8-loose-eq",
+      "from": "a",
+      "code": "export const pA8 = (ev: { type?: string }): boolean => ev.type == '__p_a8__';",
+      "names": [
+        "__p_a8__"
+      ]
+    },
+    {
+      "id": "a9-loose-ne",
+      "from": "a",
+      "code": "export const pA9 = (ev: { type?: string }): boolean => ev.type != '__p_a9__';",
+      "names": [
+        "__p_a9__"
+      ]
+    },
+    {
+      "id": "b1-parse-cast",
+      "from": "b",
+      "src": "chat/job-restore.ts:76 等三处",
+      "code": "export const pB1 = (l: string): boolean => (JSON.parse(l) as { type?: string }).type === '__p_b1__';",
+      "names": [
+        "__p_b1__"
+      ]
+    },
+    {
+      "id": "b2-upper-name",
+      "from": "b",
+      "src": "channels/dingtalk-stream.ts:103",
+      "code": "export const pB2 = (frame: { type?: string }): boolean => frame.type === '__P_B2__';",
+      "names": [
+        "__P_B2__"
+      ]
+    },
+    {
+      "id": "b3-opt-chain-real",
+      "from": "b",
+      "src": "rpa/routes.ts:288",
+      "code": "export const pB3 = (v?: { type?: string }): boolean => v?.type === '__p_b3__';",
+      "names": [
+        "__p_b3__"
+      ]
+    },
+    {
+      "id": "b4-two-step-local",
+      "from": "b",
+      "src": "chat/jobs.ts:1613-1619",
+      "code": "export function pB4(line: string): boolean {\n  const ev = JSON.parse(line) as Record<string, unknown>;\n  const t = String(ev.type || '');\n  if (t === '__p_b4__') return true;\n  return false;\n}",
+      "names": [
+        "__p_b4__"
+      ]
+    },
+    {
+      "id": "b5-two-step-direct",
+      "from": "b",
+      "src": "chat/jobs.ts:736 同形",
+      "code": "export function pB5(line: string): boolean {\n  const t = (JSON.parse(line) as { type?: string }).type;\n  if (t === '__p_b5__') return true;\n  return false;\n}",
+      "names": [
+        "__p_b5__"
+      ]
+    },
+    {
+      "id": "b6-two-step-or",
+      "from": "b",
+      "src": "chat/first-response.ts:35",
+      "code": "export function pB6(s: string): boolean {\n  let type = '';\n  type = String((JSON.parse(s) as { type?: string }).type || '');\n  return type === 'delta' || type === '__p_b6__';\n}",
+      "names": [
+        "__p_b6__",
+        "delta"
+      ]
+    },
+    {
+      "id": "c1-destructure",
+      "from": "c",
+      "code": "export function pC1(ev: { type?: string }): boolean {\n  const { type } = ev;\n  return type === '__p_c1__';\n}",
+      "names": [
+        "__p_c1__"
+      ]
+    },
+    {
+      "id": "c2-nested-member",
+      "from": "c",
+      "code": "export const pC2 = (msg: { event: { type?: string } }): boolean => msg.event.type === '__p_c2__';",
+      "names": [
+        "__p_c2__"
+      ]
+    },
+    {
+      "id": "c3-multiline-split",
+      "from": "c",
+      "code": "export const pC3 = (ev: { type?: string }): boolean =>\n  ev.type\n  === '__p_c3__';",
+      "names": [
+        "__p_c3__"
+      ]
+    },
+    {
+      "id": "c4-switch-double-quote",
+      "from": "c",
+      "code": "export function pC4(ev: { type?: string }): number {\n  switch (ev.type) {\n    case \"__p_c4__\": return 1;\n    default: return 0;\n  }\n}",
+      "names": [
+        "__p_c4__"
+      ]
+    },
+    {
+      "id": "c5-array-includes",
+      "from": "c",
+      "code": "export const pC5 = (ev: { type?: string }): boolean => ['__p_c5__', 'delta'].includes(String(ev.type));",
+      "names": [
+        "__p_c5__",
+        "delta"
+      ]
+    },
+    {
+      "id": "c6-index-call-chain",
+      "from": "c",
+      "code": "export const pC6 = (list: Array<{ type?: string }>): boolean => list[0].type === '__p_c6__';",
+      "names": [
+        "__p_c6__"
+      ]
+    },
+    {
+      "id": "c7-this-member",
+      "from": "c",
+      "code": "export class PC7 {\n  ev: { type?: string } = {};\n  hit(): boolean { return this.ev.type === '__p_c7__'; }\n}",
+      "names": [
+        "__p_c7__"
+      ]
+    },
+    {
+      "id": "c8-nonnull-assert",
+      "from": "c",
+      "code": "export const pC8 = (ev?: { type?: string }): boolean => ev!.type === '__p_c8__';",
+      "names": [
+        "__p_c8__"
+      ]
+    },
+    {
+      "id": "d1-param-destructure",
+      "from": "d",
+      "code": "export const pD1 = ({ type }: { type?: string }): boolean => type === '__p_d1__';",
+      "names": [
+        "__p_d1__"
+      ]
+    },
+    {
+      "id": "d2-nested-destructure",
+      "from": "d",
+      "code": "export const pD2 = (msg: { data?: { type?: string } }): boolean => { const { data: { type } } = msg as { data: { type?: string } }; return type === '__p_d2__'; };",
+      "names": [
+        "__p_d2__"
+      ]
+    },
+    {
+      "id": "d3-string-lowercase",
+      "from": "d",
+      "code": "export const pD3 = (ev: { type?: string }): boolean => String(ev.type).toLowerCase() === '__p_d3__';",
+      "names": [
+        "__p_d3__"
+      ]
+    },
+    {
+      "id": "d4-or-empty-trim",
+      "from": "d",
+      "code": "export const pD4 = (ev: { type?: string }): boolean => (ev.type || '').trim() === '__p_d4__';",
+      "names": [
+        "__p_d4__"
+      ]
+    },
+    {
+      "id": "d5-array-indexof",
+      "from": "d",
+      "code": "export const pD5 = (ev: { type?: string }): boolean => ['__p_d5__'].indexOf(String(ev.type)) >= 0;",
+      "names": [
+        "__p_d5__"
+      ]
+    },
+    {
+      "id": "d6-template-wrap",
+      "from": "d",
+      "code": "export const pD6 = (ev: { type?: string }): boolean => `${ev.type}` === '__p_d6__';",
+      "names": [
+        "__p_d6__"
+      ]
+    },
+    {
+      "id": "d7-optional-trim",
+      "from": "d",
+      "code": "export const pD7 = (ev: { type?: string }): boolean => ev.type?.trim() === '__p_d7__';",
+      "names": [
+        "__p_d7__"
+      ]
+    },
+    {
+      "id": "d8-object-is",
+      "from": "d",
+      "code": "export const pD8 = (ev: { type?: string }): boolean => Object.is(ev.type, '__p_d8__');",
+      "names": [
+        "__p_d8__"
+      ]
+    },
+    {
+      "id": "d9-array-destructure",
+      "from": "d",
+      "code": "export const pD9 = (list: Array<{ type?: string }>): boolean => { const [{ type }] = list; return type === '__p_d9__'; };",
+      "names": [
+        "__p_d9__"
+      ]
+    },
+    {
+      "id": "e1-concat-template",
+      "from": "第三轮返工：传播的兜底改成默认从严之后新认出来的（旧判据只认「单段、前后无字面文本」的模板串）",
+      "code": "export const f = (ev: { type?: string }): boolean => `evt:${ev.type}` === 'evt:memory';",
+      "names": [
+        "evt:memory"
+      ],
+      "note": "拼接之后抠出来的是拼好的整串 evt:memory，不是事件名 memory 本身——它会走规则 g 的「清单里没有这个名字」那条路逼人表态，这正是要的效果。"
+    },
+    {
+      "id": "e2-replace-reshape",
+      "from": "第三轮返工：改形的字符串方法（旧判据的 STR_PRESERVING 白名单之外＝静静放行）",
+      "code": "export const pE2 = (ev: { type?: string }): boolean => String(ev.type).replace('_', '') === '__p_e2__';",
+      "names": [
+        "__p_e2__"
+      ]
+    },
+    {
+      "id": "e3-slice-reshape",
+      "from": "第三轮返工：同上",
+      "code": "export const pE3 = (ev: { type?: string }): boolean => String(ev.type).slice(0, 6) === '__p_e3__';",
+      "names": [
+        "__p_e3__"
+      ]
+    },
+    {
+      "id": "e4-string-concat",
+      "from": "第三轮返工：字符串拼接后再比（旧头注里的「已知认不出」第 7 条）",
+      "code": "export const pE4 = (ev: { type?: string }): boolean => 'e:' + ev.type === 'e:__p_e4__';",
+      "names": [
+        "e:__p_e4__"
+      ]
+    },
+    {
+      "id": "e5-comma-expr",
+      "from": "第三轮返工：逗号表达式（P9 那张卡上「离挡得住的写法只差 4 个字符」的同款）",
+      "code": "export const pE5 = (ev: { type?: string }): boolean => (0, ev.type) === '__p_e5__';",
+      "names": [
+        "__p_e5__"
+      ]
+    },
+    {
+      "id": "e6-object-field",
+      "from": "第三轮返工：存进对象字段再取出来比（旧头注里的「已知认不出」第 4 条）",
+      "code": "export function pE6(ev: { type?: string }): boolean {\n  const o = { t: ev.type };\n  return o.t === '__p_e6__';\n}",
+      "names": [
+        "__p_e6__"
+      ]
+    },
+    {
+      "id": "e7-this-field",
+      "from": "第三轮返工：存进类字段再取出来比（旧头注里的「已知认不出」第 4 条）",
+      "code": "export class PE7 {\n  t = '';\n  set(ev: { type?: string }): void { this.t = String(ev.type); }\n  hit(): boolean { return this.t === '__p_e7__'; }\n}",
+      "names": [
+        "__p_e7__"
+      ]
+    },
+    {
+      "id": "e8-array-element",
+      "from": "第三轮返工：存进数组元素再按下标取出来比（旧头注里的「已知认不出」第 4 条）",
+      "code": "export function pE8(ev: { type?: string }): boolean {\n  const a = [ev.type];\n  return a[0] === '__p_e8__';\n}",
+      "names": [
+        "__p_e8__"
+      ]
+    },
+    {
+      "id": "e9-bracket-method",
+      "from": "第三轮变异表逼出来的：值保形/改形方法用下标写（ev.type['trim']()）",
+      "code": "export const pE9 = (ev: { type?: string }): boolean => ev.type['trim']() === '__p_e9__';",
+      "names": [
+        "__p_e9__"
+      ]
+    },
+    {
+      "id": "e10-array-hole",
+      "from": "第三轮变异表逼出来的：数组解构带空位（跳过第一个）",
+      "code": "export function pE10(list: Array<{ type?: string }>): boolean {\n  const [, { type }] = list;\n  return type === '__p_e10__';\n}",
+      "names": [
+        "__p_e10__"
+      ]
+    },
+    {
+      "id": "e11-rename-destructure",
+      "from": "第三轮变异表逼出来的：解构时改名（const { type: t } = ev）",
+      "code": "export function pE11(ev: { type?: string }): boolean {\n  const { type: t } = ev;\n  return t === '__p_e11__';\n}",
+      "names": [
+        "__p_e11__"
+      ]
+    },
+    {
+      "id": "e12-set-has",
+      "from": "第三轮变异表逼出来的：具名 Set 常量的 has(…)",
+      "code": "const PE12 = new Set(['__p_e12__']);\nexport const pE12 = (ev: { type?: string }): boolean => PE12.has(String(ev.type));",
+      "names": [
+        "__p_e12__"
+      ]
+    },
+    {
+      "id": "e13-two-pass",
+      "from": "第三轮变异表逼出来的：污点要迭代两轮才传到位（声明顺序刻意倒过来，钉住「真的迭代到不动点」）",
+      "code": "export function pE13(ev: { type?: string }): boolean {\n  const outer = { u: inner.t };\n  const inner = { t: ev.type };\n  return outer.u === '__p_e13__';\n}",
+      "names": [
+        "__p_e13__"
+      ]
+    },
+    {
+      "id": "e14-paren-eq",
+      "from": "第三轮返工自己踩的坑：带污点的极大表达式是那对括号，汇点只记里层就会被规则 m 误红",
+      "code": "export const pE14 = (ev: { type?: string }): boolean => (ev.type) === '__p_e14__';",
+      "names": [
+        "__p_e14__"
+      ]
+    },
+    {
+      "id": "f1-class-field-container",
+      "from": "第五轮复核自造并实测：容器长在类字段的初始化上（class C { o = { t: ev.type } }），第四轮的容器轴只记局部名，取出来那一下认不回来——改之前整道闸零违例",
+      "code": "declare const evF1: { type?: string };\nclass PF1 { o = { t: evF1.type }; }\nexport function pF1(): boolean { const c = new PF1(); return c.o.t === '__p_f1__'; }",
+      "names": [
+        "__p_f1__"
+      ]
+    },
+    {
+      "id": "f2-member-path-container",
+      "from": "第五轮复核自造并实测：容器赋给一条成员路径（holder.bag = { t: ev.type }），赋值那一支当时只认「左边是标识符」——改之前整道闸零违例",
+      "code": "export function pF2(ev: { type?: string }): boolean {\n  const holder: { bag?: { t?: string } } = {};\n  holder.bag = { t: ev.type };\n  return holder.bag.t === '__p_f2__';\n}",
+      "names": [
+        "__p_f2__"
+      ]
+    },
+    {
+      "id": "f3-this-container",
+      "from": "第五轮复核自造并实测：类内 this.bag = { t: ev.type }、类外 c.bag.t 取出来——值污点那一侧早有这条路（classTaintedFields），容器这一侧当时没有",
+      "code": "class PF3 {\n  bag: { t?: string } = { t: '' };\n  take(ev: { type?: string }): void { this.bag = { t: ev.type }; }\n}\nexport function pF3(): boolean { const c = new PF3(); return c.bag.t === '__p_f3__'; }",
+      "names": [
+        "__p_f3__"
+      ]
+    },
+    {
+      "id": "f4-func-returns-container",
+      "from": "第五轮复核自造并实测：容器当返回值流出本文件里的一个箭头函数（const mk = () => ({ t: ev.type }); mk().t）——值污点流出去会报 [m]，容器流出去当时静静放行",
+      "code": "export function pF4(ev: { type?: string }): boolean {\n  const mk = () => ({ t: ev.type });\n  return mk().t === '__p_f4__';\n}",
+      "names": [
+        "__p_f4__"
+      ]
+    },
+    {
+      "id": "f5-new-field-container",
+      "from": "第五轮复核自造并实测：不落到局部名上，直接 new C().bag.t 取字段容器——连 varClass 那条路都绕开了",
+      "code": "declare const evF5: { type?: string };\nclass PF5 { bag = { t: evF5.type }; }\nexport const pF5 = (): boolean => new PF5().bag.t === '__p_f5__';",
+      "names": [
+        "__p_f5__"
+      ]
+    },
+    {
+      "id": "f6-shorthand-container",
+      "from": "第五轮复核自造并实测：简写字段装的是一个容器（const inner = { t: ev.type }; const bag = { inner };），容器轴的简写那一支当时只判值污点——改之前整道闸零违例",
+      "code": "export function pF6(ev: { type?: string }): boolean {\n  const inner = { t: ev.type };\n  const bag = { inner };\n  return bag.inner.t === '__p_f6__';\n}",
+      "names": [
+        "__p_f6__"
+      ]
+    },
+    {
+      "id": "f7-store-method",
+      "from": "第五轮复核自造并实测：把容器 push 进一个局部数组再按下标取出来（arr.push({ t: ev.type }); arr[0].t）——「存进去」的动词当时一个都不认，改之前整道闸零违例",
+      "code": "export function pF7(ev: { type?: string }): boolean {\n  const arr: Array<{ t?: string }> = [];\n  arr.push({ t: ev.type });\n  return arr[0].t === '__p_f7__';\n}",
+      "names": [
+        "__p_f7__"
+      ]
+    },
+    {
+      "id": "g1-class-getter-container",
+      "from": "第六轮复核自造并实测：类 **getter** 返回容器（`class C { get o() { return { t: ev.type }; } }` + `c.o.t`）。值版（getter 直接返回 `ev.type`）第五轮就报 [m]，容器版一声不吽——改之前整道闸零违例",
+      "code": "declare const evG1: { type?: string };\nclass PG1 { get o(): { t?: string } { return { t: evG1.type }; } }\nexport const pG1 = (): boolean => new PG1().o.t === '__p_g1__';",
+      "names": [
+        "__p_g1__"
+      ]
+    },
+    {
+      "id": "g2-object-fn-container",
+      "from": "第六轮复核自造并实测：对象字面量里的箭头返回容器（`const api = { mk: () => ({ t: ev.type }) }` + `api.mk().t`）——与 f4 只差「箭头挂在对象字段上而不是挂在 const 上」一个 token，改之前零违例",
+      "code": "export function pG2(ev: { type?: string }): boolean {\n  const api = { mk: () => ({ t: ev.type }) };\n  return api.mk().t === '__p_g2__';\n}",
+      "names": [
+        "__p_g2__"
+      ]
+    },
+    {
+      "id": "g3-class-field-arrow-container",
+      "from": "第六轮复核自造并实测：类字段箭头返回容器（`class C { mk = () => ({ t: ev.type }); }` + `new C().mk().t`），改之前零违例",
+      "code": "declare const evG3: { type?: string };\nclass PG3 { mk = () => ({ t: evG3.type }); }\nexport const pG3 = (): boolean => new PG3().mk().t === '__p_g3__';",
+      "names": [
+        "__p_g3__"
+      ]
+    },
+    {
+      "id": "g4-static-field-container",
+      "from": "第六轮复核自造并实测：**静态**类字段装着容器（`class C { static o = { t: ev.type }; }` + `C.o.t`）——与 f1 只差一个 `static`（基座是类名而不是实例名），改之前零违例",
+      "code": "declare const evG4: { type?: string };\nclass PG4 { static o = { t: evG4.type }; }\nexport const pG4 = (): boolean => PG4.o.t === '__p_g4__';",
+      "names": [
+        "__p_g4__"
+      ]
+    },
+    {
+      "id": "g5-extends-field-container",
+      "from": "第六轮复核自造并实测：继承来的类字段容器（`class B { o = { t: ev.type }; } class D extends B {}` + `new D().o.t`）——类字段那本账按类名记、不跟 extends 链，改之前零违例",
+      "code": "declare const evG5: { type?: string };\nclass PG5Base { o = { t: evG5.type }; }\nclass PG5 extends PG5Base {}\nexport const pG5 = (): boolean => new PG5().o.t === '__p_g5__';",
+      "names": [
+        "__p_g5__"
+      ]
+    },
+    {
+      "id": "g6-func-alias-container",
+      "from": "第六轮复核自造并实测：函数**别名**（`function mk() { return { t: ev.type }; } const alias = mk;` + `alias().t`）——funcContainers 按函数名记，别名不跟就断链，改之前零违例",
+      "code": "export function pG6(ev: { type?: string }): boolean {\n  function mk() { return { t: ev.type }; }\n  const alias = mk;\n  return alias().t === '__p_g6__';\n}",
+      "names": [
+        "__p_g6__"
+      ]
+    },
+    {
+      "id": "g7-param-default-container",
+      "from": "第六轮复核自造并实测：形参**默认值**是容器（`function f(bag = { t: ev.type }) { if (bag.t === …) }`）——noteContainer 只在变量声明与 `=` 赋值两处记，形参上不记，改之前零违例",
+      "code": "export function pG7(ev: { type?: string }, bag: { t?: string } = { t: ev.type }): boolean {\n  return bag.t === '__p_g7__';\n}",
+      "names": [
+        "__p_g7__"
+      ]
+    },
+    {
+      "id": "g8-object-assign-container",
+      "from": "第六轮复核自造并实测：`Object.assign(bag, { t: ev.type })` 再 `bag.t` ——最常见的「存进去」写法不在 STORE_METHODS 那份动词清单里，改之前零违例",
+      "code": "export function pG8(ev: { type?: string }): boolean {\n  const bag: { t?: string } = {};\n  Object.assign(bag, { t: ev.type });\n  return bag.t === '__p_g8__';\n}",
+      "names": [
+        "__p_g8__"
+      ]
+    },
+    {
+      "id": "g9-bracket-path-container",
+      "from": "第六轮复核自造并实测：写用下标、读用点号（`holder['t'] = ev.type;` + `holder.t`）——路径按**原文**记时两边对不上；头注曾把「路径按原文记」归进「偏严·只会误红」那三条，这一条实测就是**误绿**，改之前零违例",
+      "code": "export function pG9(ev: { type?: string }): boolean {\n  const holder: Record<string, string | undefined> = {};\n  holder['t'] = ev.type;\n  return holder.t === '__p_g9__';\n}",
+      "names": [
+        "__p_g9__"
+      ]
+    },
+    {
+      "id": "g10-tagged-template-container",
+      "from": "第六轮**自查**（跨卡通病）：标签模板的根在 `.tag` 上、**没有 `.expression`**，容器从 `` mk`x` `` 回来那一下按调用那条路去认就当场断链——改之前实测整道闸零违例（既抠不出事件名、也不报 [m]），补完之后抠得出。",
+      "code": "export function pG10(ev: { type?: string }): boolean {\n  const mk = (s: TemplateStringsArray) => ({ t: ev.type, s });\n  return mk`x`.t === '__p_g10__';\n}",
+      "names": [
+        "__p_g10__"
+      ]
+    },
+    {
+      "id": "g11-func-alias-on-field",
+      "from": "第六轮 bothSides 自查逃出来的：给「返回容器的函数进了账」那条判据造一个「满足它、但实际是违例」的样本：mk 确实进了 funcContainers，可取回那一下走的是`api.m()`（字段名与函数名不同）——造出来当时实测 GREEN（真放行），补完后抠得出。",
+      "code": "export function pG11(ev: { type?: string }): boolean {\n  const mk = () => ({ t: ev.type });\n  const api = { m: mk };\n  return api.m().t === '__p_g11__';\n}",
+      "names": [
+        "__p_g11__"
+      ]
+    },
+    {
+      "id": "h1-func-alias-by-assign",
+      "from": "族①（把函数存进某处再取回来调用）第 9 轮逐个入口过尺子：别名走**赋值式**（没有 const）。第六轮补的是声明那一支（g6），赋值式这一支只差一个 token，第 9 轮开工那版实测 GREEN。",
+      "code": "export function pH1(ev: { type?: string }): boolean {\n  function mk() { return { t: ev.type }; }\n  let alias: any;\n  alias = mk;\n  return alias().t === '__p_h1__';\n}",
+      "names": [
+        "__p_h1__"
+      ]
+    },
+    {
+      "id": "h2-func-in-array",
+      "from": "族①：函数存进**数组元素**再按下标取回来调用。对照组是第六轮补的对象字段那一支（g11），只差一个 token，第 9 轮开工那版实测 GREEN。",
+      "code": "export function pH2(ev: { type?: string }): boolean {\n  const mk = () => ({ t: ev.type });\n  const arr = [mk];\n  return arr[0]().t === '__p_h2__';\n}",
+      "names": [
+        "__p_h2__"
+      ]
+    },
+    {
+      "id": "h3-func-in-map",
+      "from": "族①：函数存进 **Map** 再 get 回来调用（存取都走方法，名字那本账整条接不上）。第 9 轮开工那版实测 GREEN。",
+      "code": "export function pH3(ev: { type?: string }): boolean {\n  const mk = () => ({ t: ev.type });\n  const reg = new Map<string, any>();\n  reg.set('m', mk);\n  return reg.get('m')().t === '__p_h3__';\n}",
+      "names": [
+        "__p_h3__"
+      ]
+    },
+    {
+      "id": "h4-func-in-class-field-array",
+      "from": "族①：函数存进**类字段里的数组**，类外 `new C().list[0]()` 取回来调用。第 9 轮开工那版实测 GREEN。",
+      "code": "const mkH4 = (ev: { type?: string }) => ({ t: ev.type });\nclass CH4 { list = [mkH4]; }\nexport function pH4(ev: { type?: string }): boolean {\n  return new CH4().list[0](ev).t === '__p_h4__';\n}",
+      "names": [
+        "__p_h4__"
+      ]
+    },
+    {
+      "id": "h5-func-by-destructure",
+      "from": "族①：函数**解构**出来再调用（`const [g] = arr`）。第 9 轮开工那版实测 GREEN。",
+      "code": "export function pH5(ev: { type?: string }): boolean {\n  const mk = () => ({ t: ev.type });\n  const arr = [mk];\n  const [g] = arr;\n  return g().t === '__p_h5__';\n}",
+      "names": [
+        "__p_h5__"
+      ]
+    },
+    {
+      "id": "h6-func-comma-callee",
+      "from": "族①：**逗号表达式**当被调者（`(0, mk)()`，压 this 的常见写法）。第 9 轮开工那版实测 GREEN。",
+      "code": "export function pH6(ev: { type?: string }): boolean {\n  const mk = () => ({ t: ev.type });\n  return (0, mk)().t === '__p_h6__';\n}",
+      "names": [
+        "__p_h6__"
+      ]
+    },
+    {
+      "id": "h7-func-ternary-callee",
+      "from": "族①：**三元**挑一个函数再调用。第 9 轮开工那版实测 GREEN。",
+      "code": "export function pH7(ev: { type?: string }, on: boolean): boolean {\n  const mk = () => ({ t: ev.type });\n  const mk2 = () => ({ t: ev.type });\n  return (on ? mk : mk2)().t === '__p_h7__';\n}",
+      "names": [
+        "__p_h7__"
+      ]
+    },
+    {
+      "id": "h8-func-on-member-path",
+      "from": "族①：函数挂到一条**成员路径**上再调用（`holder.m = mk; holder.m()`）。第 9 轮开工那版实测 GREEN。",
+      "code": "export function pH8(ev: { type?: string }): boolean {\n  const mk = () => ({ t: ev.type });\n  const holder: any = {};\n  holder.m = mk;\n  return holder.m().t === '__p_h8__';\n}",
+      "names": [
+        "__p_h8__"
+      ]
+    },
+    {
+      "id": "h9-func-on-this-field",
+      "from": "族①：函数挂到 **this 字段**上，类外用实例名调（`this.m = mk` + `c.m(ev)`）。第 9 轮开工那版实测 GREEN。",
+      "code": "const mkH9 = (ev: { type?: string }) => ({ t: ev.type });\nclass CH9 { m: any; constructor() { this.m = mkH9; } }\nexport function pH9(ev: { type?: string }): boolean {\n  const c = new CH9();\n  return c.m(ev).t === '__p_h9__';\n}",
+      "names": [
+        "__p_h9__"
+      ]
+    },
+    {
+      "id": "h10-func-pushed-into-array",
+      "from": "族①：函数 **push 进数组**再按下标取回来调用。第 9 轮开工那版实测 GREEN。",
+      "code": "export function pH10(ev: { type?: string }): boolean {\n  const mk = () => ({ t: ev.type });\n  const arr: any[] = [];\n  arr.push(mk);\n  return arr[0]().t === '__p_h10__';\n}",
+      "names": [
+        "__p_h10__"
+      ]
+    },
+    {
+      "id": "h11-getter-returns-func",
+      "from": "族①：**getter 返回一个函数**，取回来再调（`api.m()` 一式两跳）。第 9 轮开工那版实测 GREEN。",
+      "code": "export function pH11(ev: { type?: string }): boolean {\n  const mk = () => ({ t: ev.type });\n  const api = { get m() { return mk; } };\n  return api.m().t === '__p_h11__';\n}",
+      "names": [
+        "__p_h11__"
+      ]
+    },
+    {
+      "id": "h12-object-literal-getter",
+      "from": "族①：**对象字面量里的 getter** 返回容器。对照组是第六轮补的**类** getter（g1）——同一件事换个壳就整条静默，正是「修实例没修类」。第 9 轮开工那版实测 GREEN。",
+      "code": "export function pH12(ev: { type?: string }): boolean {\n  const api = { get o() { return { t: ev.type }; } };\n  return api.o.t === '__p_h12__';\n}",
+      "names": [
+        "__p_h12__"
+      ]
+    },
+    {
+      "id": "h13-object-literal-method",
+      "from": "族①：**对象字面量里的方法**返回容器。它同时钉着 returnedContainerKeys「不下钻进嵌套函数」那份清单——从前漏了 MethodDeclaration，里层的 return 被扣到外层函数头上（既漏报这条、又凭空造一次误红）。第 9 轮开工那版实测 GREEN。",
+      "code": "export function pH13(ev: { type?: string }): boolean {\n  const api = { m() { return { t: ev.type }; } };\n  return api.m().t === '__p_h13__';\n}",
+      "names": [
+        "__p_h13__"
+      ]
+    },
+    {
+      "id": "h14-func-returns-func",
+      "from": "族①：**函数返回函数**再连调两次（`pick()()`）。第 9 轮开工那版实测 GREEN。",
+      "code": "export function pH14(ev: { type?: string }): boolean {\n  const mk = () => ({ t: ev.type });\n  const pick = () => mk;\n  return pick()().t === '__p_h14__';\n}",
+      "names": [
+        "__p_h14__"
+      ]
+    },
+    {
+      "id": "h15-and-carries-container",
+      "from": "族②（容器搬运路径）：`&&` 产出容器。containerOf 从前只把 `|| ?? ,` 当搬运，而 classifyContainerUse 见到任何二元式都放行给「结果那一层」——`&&` 掉进两者的缝里，第 9 轮开工那版实测 GREEN（只把 `&&` 换成 `||` 就当场点名）。",
+      "code": "export function pH15(ev: { type?: string }, cond: any): boolean {\n  const c = cond && { t: ev.type };\n  return c.t === '__p_h15__';\n}",
+      "names": [
+        "__p_h15__"
+      ]
+    },
+    {
+      "id": "h16-assign-expr-carries",
+      "from": "族②：**赋值整式的值**被接住（`const c = (holder.zz = 容器)`）。第 9 轮开工那版实测 GREEN。",
+      "code": "export function pH16(ev: { type?: string }): boolean {\n  const holder: any = {};\n  const c = (holder.zz = { t: ev.type });\n  return c.t === '__p_h16__';\n}",
+      "names": [
+        "__p_h16__"
+      ]
+    },
+    {
+      "id": "h17-orassign-expr-carries",
+      "from": "族②：**`||=` 整式的值**被接住。复合赋值的记账那一趟第 8 轮已并入 ASSIGN_KINDS，搬运这一支第 9 轮才补——开工那版实测 GREEN。",
+      "code": "export function pH17(ev: { type?: string }): boolean {\n  const holder: any = {};\n  const c = (holder.zz ||= { t: ev.type });\n  return c.t === '__p_h17__';\n}",
+      "names": [
+        "__p_h17__"
+      ]
+    },
+    {
+      "id": "h18-nullishassign-expr-carries",
+      "from": "族②：**`??=` 整式的值**被接住。第 9 轮开工那版实测 GREEN。",
+      "code": "export function pH18(ev: { type?: string }): boolean {\n  const holder: any = {};\n  const c = (holder.zz ??= { t: ev.type });\n  return c.t === '__p_h18__';\n}",
+      "names": [
+        "__p_h18__"
+      ]
+    },
+    {
+      "id": "h19-andassign-expr-carries",
+      "from": "族②：**`&&=` 整式的值**被接住。第 9 轮开工那版实测 GREEN。",
+      "code": "export function pH19(ev: { type?: string }): boolean {\n  const holder: any = { zz: 1 };\n  const c = (holder.zz &&= { t: ev.type });\n  return c.t === '__p_h19__';\n}",
+      "names": [
+        "__p_h19__"
+      ]
+    },
+    {
+      "id": "h20-this-bracket-container",
+      "from": "族③（容器落进名字/路径/类字段）：`this['bag'] = 容器` 的**下标写法**进不了类账（第六轮把 pathText 归一了，紧跟的 noteClassContainer 只认点号）。第 9 轮开工那版实测 GREEN。",
+      "code": "class CH20 { bag: any; constructor(ev: { type?: string }) { this['bag'] = { t: ev.type }; } }\nexport function pH20(ev: { type?: string }): boolean {\n  const c = new CH20(ev);\n  return c.bag.t === '__p_h20__';\n}",
+      "names": [
+        "__p_h20__"
+      ]
+    },
+    {
+      "id": "h21-array-length-index-container",
+      "from": "族③：`arr[arr.length] = 容器`——路径原文记成 `arr[arr.length]`、读回来写 `arr[0]` 对不上（收据发了、账取不回来）。第 9 轮开工那版实测 GREEN。",
+      "code": "export function pH21(ev: { type?: string }): boolean {\n  const arr: any[] = [];\n  arr[arr.length] = { t: ev.type };\n  return arr[0].t === '__p_h21__';\n}",
+      "names": [
+        "__p_h21__"
+      ]
+    },
+    {
+      "id": "h22-array-var-index-container",
+      "from": "族③：`arr[i] = 容器`（变量下标）同上。第 9 轮开工那版实测 GREEN。",
+      "code": "export function pH22(ev: { type?: string }, i: number): boolean {\n  const arr: any[] = [];\n  arr[i] = { t: ev.type };\n  return arr[0].t === '__p_h22__';\n}",
+      "names": [
+        "__p_h22__"
+      ]
+    },
+    {
+      "id": "h23-dynamic-path-index-container",
+      "from": "族③：`holder[k] = 容器`（完全动态的键）同上。第 9 轮开工那版实测 GREEN。",
+      "code": "export function pH23(ev: { type?: string }, k: string): boolean {\n  const holder: any = {};\n  holder[k] = { t: ev.type };\n  return holder.bag.t === '__p_h23__';\n}",
+      "names": [
+        "__p_h23__"
+      ]
+    },
+    {
+      "id": "h24-this-bracket-value",
+      "from": "族③的**值污点**那一侧同款：`this['t'] = ev.type` 进不了 classTaintedFields，类外 `c.t` 接不回来。同一个漏在两条轴上各有一份，第 9 轮一起补。开工那版实测 GREEN。",
+      "code": "class CH24 { t: any; constructor(ev: { type?: string }) { this['t'] = ev.type; } }\nexport function pH24(ev: { type?: string }): boolean {\n  const c = new CH24(ev);\n  return c.t === '__p_h24__';\n}",
+      "names": [
+        "__p_h24__"
+      ]
+    },
+    {
+      "id": "h25-class-field-read-by-bracket",
+      "from": "族③：写点号、**读下标**（`this.t = ev.type` + 类外 `c['t']`）——读回口那一侧的同款归一化。第 9 轮开工那版实测 GREEN。",
+      "code": "class CH25 { t: any; constructor(ev: { type?: string }) { this.t = ev.type; } }\nexport function pH25(ev: { type?: string }): boolean {\n  const c = new CH25(ev);\n  return c['t'] === '__p_h25__';\n}",
+      "names": [
+        "__p_h25__"
+      ]
+    },
+    {
+      "id": "h26-array-length-index-value",
+      "from": "族③值污点侧：`arr[arr.length] = ev.type` + `arr[0]`。第 9 轮开工那版实测 GREEN。",
+      "code": "export function pH26(ev: { type?: string }): boolean {\n  const arr: any[] = [];\n  arr[arr.length] = ev.type;\n  return arr[0] === '__p_h26__';\n}",
+      "names": [
+        "__p_h26__"
+      ]
+    },
+    {
+      "id": "h27-func-via-call",
+      "from": "族①：**换个方式调同一个函数**——`call` / `apply` / `bind` 是「把函数存进某处再取回来调用」这一族的成员，第 9 轮扫这一族时自造样本逼出来的（扫之前逐条实测 GREEN）。call/apply 拿到的是返回值，bind 拿到的还是一个函数。",
+      "names": [
+        "__p_h27c__"
+      ],
+      "code": "export function pH27(ev: { type?: string }): boolean {\n  const mk = () => ({ t: ev.type });\n  return (mk.call(null) as any).t === '__p_h27c__';\n}"
+    },
+    {
+      "id": "h28-func-via-apply",
+      "from": "族①：**换个方式调同一个函数**——`call` / `apply` / `bind` 是「把函数存进某处再取回来调用」这一族的成员，第 9 轮扫这一族时自造样本逼出来的（扫之前逐条实测 GREEN）。call/apply 拿到的是返回值，bind 拿到的还是一个函数。",
+      "names": [
+        "__p_h28a__"
+      ],
+      "code": "export function pH28(ev: { type?: string }): boolean {\n  const mk = () => ({ t: ev.type });\n  return (mk.apply(null, []) as any).t === '__p_h28a__';\n}"
+    },
+    {
+      "id": "h29-func-via-bind",
+      "from": "族①：**换个方式调同一个函数**——`call` / `apply` / `bind` 是「把函数存进某处再取回来调用」这一族的成员，第 9 轮扫这一族时自造样本逼出来的（扫之前逐条实测 GREEN）。call/apply 拿到的是返回值，bind 拿到的还是一个函数。",
+      "names": [
+        "__p_h29b__"
+      ],
+      "code": "export function pH29(ev: { type?: string }): boolean {\n  const mk = () => ({ t: ev.type });\n  const b = mk.bind(null);\n  return (b() as any).t === '__p_h29b__';\n}"
+    },
+    {
+      "id": "h30-setter-one-hop",
+      "names": [
+        "__p_h30__"
+      ],
+      "from": "族③：容器落到一个 **setter** 上（`c.o = 容器` 其实是在调 `set o(v)`），只按 `c.o` 记就是空头收据——读回来写的是 setter 体里那本账（`c.bag`）。第 9 轮扫族③时自造样本 E06 逼出来的，扫之前实测整道闸零违例。修法是多跟一跳（形参也收下这份东西），不是砍掉 `c.o` 那条路。",
+      "code": "class CH30 { bag: any; set o(v: any) { this.bag = v; } }\nexport function pH30(ev: { type?: string }): boolean {\n  const c = new CH30();\n  c.o = { t: ev.type };\n  return c.bag.t === '__p_h30__';\n}"
+    },
+    {
+      "id": "h31-setter-keeps-old-path",
+      "names": [
+        "__p_h31__"
+      ],
+      "from": "族③·**能力只增不减**的看守：`c.o = ev.type` 之后读同一个 `c.o`（getter/setter 成对）在开工那版就是当场红的。第 9 轮一度写成「有 setter 就别记账、落到规则 m」，这条形状当场从红掉回 GREEN——用「拒绝」替代了本来能完成的活，已撤。这条钉的是那次真踩。",
+      "code": "class CH31 { bag: any; set o(v: any) { this.bag = v; } get o(): any { return this.bag; } }\nexport function pH31(ev: { type?: string }): boolean {\n  const c = new CH31();\n  c.o = ev.type;\n  return c.o === '__p_h31__';\n}"
+    }
+  ],
+  "eventDetectionAntiCanaries": [
+    {
+      "id": "anti-typename",
+      "why": "读的是 typeName 不是 type",
+      "code": "export const f = (ev: { typeName?: string }): boolean => ev.typeName === 'memory';"
+    },
+    {
+      "id": "anti-plain-const",
+      "why": "压根没读任何 type 成员",
+      "code": "export const eventType = 'memory';"
+    },
+    {
+      "id": "anti-kind-field",
+      "why": "对象字面量里的另一个字段名",
+      "code": "export const o = { kind: 'memory' };"
+    },
+    {
+      "id": "anti-typeof",
+      "why": "typeof 判的是取值类型不是事件名（本仓 media/routes.ts:76 就是这种）",
+      "code": "export const f = (ev: { type?: unknown }): boolean => typeof ev.type === 'string';"
+    },
+    {
+      "id": "anti-non-literal",
+      "why": "事件名不是字面量，AST 拿不到常量值——这是已知认不出的一类，钉在这里防判据被改成「乱猜一个名字」",
+      "code": "const NAMES = { memory: 'memory' };\nexport const f = (ev: { type?: string }): boolean => ev.type === NAMES.memory;"
+    },
+    {
+      "id": "anti-unrelated-var",
+      "why": "同名比较但那个变量与 type 无关",
+      "code": "export const f = (name: string): boolean => name === 'memory';"
+    },
+    {
+      "id": "anti-assign-not-compare",
+      "why": "写 type 不是读 type",
+      "code": "export const f = (o: { type?: string }): void => { o.type = 'memory'; };"
+    },
+    {
+      "id": "anti-some-callback",
+      "why": "`['x'].some(v => v === ev.type)` —— 回调里那个形参不在本闸的污点集里（污点按「文件里这个名字」记，不跟形参绑定）。这是**已知认不出**的一类，钉在这里防判据日后被改成「看见数组字面量就当事件名」",
+      "code": "export const f = (ev: { type?: string }): boolean => ['memory'].some((v) => v === ev.type);"
+    },
+    {
+      "id": "anti-kind-lowercase",
+      "why": "方法链是值保形的，但读的是 kind 不是 type",
+      "code": "export const f = (o: { kind?: string }): boolean => String(o.kind).toLowerCase() === 'memory';"
+    },
+    {
+      "id": "anti-name-param-destructure",
+      "why": "参数解构取到的是 name 不是 type",
+      "code": "export const f = ({ name }: { name?: string }): boolean => name === 'memory';"
+    },
+    {
+      "code": "const Checker = { is: (a: unknown, b: unknown): boolean => a === b };\nexport const f = (ev: { type?: string }): boolean => Checker.is(ev.type, 'memory');",
+      "why": "Object.is 那条汇点必须认接收者叫 Object：随便一个自家的 is() 不是身份比较，抠不出事件名（它会走规则 m 要交代）"
+    },
+    {
+      "code": "const OTHER = 'q';\nexport const f = (ev: { type?: string }): boolean => ['memory', OTHER].includes(String(ev.type));",
+      "why": "数组里混了非字面量时一个名字都不许抠：抠一半会把 null 当成事件名（它会走规则 m 要交代）"
+    },
+    {
+      "code": "export function outerH27(ev: { type?: string }): boolean {\n  const api = { m() { return { t: ev.type }; } };\n  return Object.keys(api.m()).length > 0;\n}\nexport function readerH27(ev: { type?: string }): boolean {\n  return (outerH27(ev) as any).t === '__p_h27__';\n}",
+      "why": "第 9 轮钉的**误红**反例：outerH27 明明返回 boolean，不许被记成「返回一个装着 t 的容器」。从前 returnedContainerKeys 的「不下钻进嵌套函数」清单漏了 MethodDeclaration / GetAccessor / SetAccessor / Constructor，里层对象字面量方法的 return 被扣到外层函数头上，于是 readerH27 里的 `(outerH27(ev) as any).t` 被凭空抠出一次事件消费——那处注释自己写着「跟错了会把污点乱扣一通」。注意这条只管 readerH27 那一半：outerH27 自己那一句是真消费，由 canary h13 钉着（两条一起看才完整）。"
+    }
+  ],
+  "sourceOfTruth": [
+    {
+      "id": "fair-gate",
+      "file": "apps/backend/src/core/fair-gate.ts",
+      "reason": "名额池自身的真源：core/fair-gate.ts:205 `export function sharedEngineGate(` 与 :216 `export function acquireEngineSlot(` 两个入口都是这份文件里的函数声明。core/ 正是 fair-gate 声明缺席的 shared 面——这不是「缺席面里调用」，是「缺席面里住着这条能力的定义」。规则 j 要两条同时成立才放行：这条显式登记 + 那两个 function 声明真被锚匹上；一行 `export const X = real` 的别名不算（复核实测过那条伪造路径）。"
+    }
+  ],
+  "nameCollisions": [],
+  "typeUseWaivers": [
+    {
+      "file": "apps/backend/src/bigdata/routes.ts",
+      "via": "传给 stripTags()",
+      "expr": "s.type",
+      "reason": "线索字段的展示类型，交给 stripTags() 洗标签后当文本用——跨函数数据流本闸不跟（头注「已知认不出」第 2 条），这处实测不是按引擎事件名分支。"
+    },
+    {
+      "file": "apps/backend/src/channels/dingtalk-gateway.ts",
+      "via": "传给 info()",
+      "expr": "`钉钉收到非机器人帧 type=${frame.type || '?'} topic=${frame.headers?.",
+      "reason": "拼进一条日志文本再交给 log.info()——写进日志不是分支；帧类型的真判定在同一份文件里另有 `frame.type === 'SYSTEM'` 那几处（判据认得出）。"
+    },
+    {
+      "file": "apps/backend/src/channels/wechat-gateway.ts",
+      "via": "传给 info()",
+      "expr": "`微信已发送媒体消息 to=${this.safeId(to)} type=${item.type} ctxLen=${",
+      "reason": "拼进一条成功日志再交给 log.info()——写进日志不是分支。"
+    },
+    {
+      "file": "apps/backend/src/channels/wechat-gateway.ts",
+      "via": "传给 warn()",
+      "expr": "`sendMediaItem 失败 type=${item.type} to=${this.safeId(to)} ct",
+      "reason": "拼进一条失败日志再交给 log.warn()——写进日志不是分支。"
+    },
+    {
+      "file": "apps/backend/src/chat/image-routes.ts",
+      "via": "容器当返回值流出这个函数（这个函数没进容器账）",
+      "expr": "runEngineOnce({ args: [cmd], payload, client: res, label, ti",
+      "reason": "生图和改图共用一次引擎调用。payload.type 只传递图像模型的服务商类型，返回值为图片。引擎事件由 onEvent 单独判断。"
+    },
+    {
+      "file": "apps/backend/src/chat/image-routes.ts",
+      "via": "容器传给 runEngineOnce()",
+      "expr": "{ args: [cmd], payload, client: res, label, timeoutMs: 20 * ",
+      "reason": "生图和改图共用一次引擎调用。payload.type 只传递图像模型的服务商类型，返回值为图片。引擎事件由 onEvent 单独判断。"
+    },
+    {
+      "file": "apps/backend/src/chat/jobs.ts",
+      "via": "传给 clearInterval()",
+      "expr": "t",
+      "reason": "这个 t 是 setInterval 的句柄，被 clearInterval(t) 关掉；它与同一份文件里 journalAppend 那个 `const t = String(ev.type||'')` 只是**重名**。污点按「这份文件里这个名字」记、不按作用域（头注写明的偏严那一侧），代价就是这一条登记。"
+    },
+    {
+      "file": "apps/backend/src/core/coding-preflight.ts",
+      "via": "容器当返回值流出这个函数（这个函数没进容器账）",
+      "expr": "probeOne(p, i, runChat, prompt, timeoutMs)",
+      "reason": "拨号自检的并发探测：`probeOne(…)` 返回的那份报告装着 provider 配置（厂厂的 `type`），它在 `chain.map(…)` 的回调里当返回值流出——回调不在容器账上。与引擎事件无关。"
+    },
+    {
+      "file": "apps/backend/src/core/engine-run.ts",
+      "via": "容器传给 finish()",
+      "expr": "out.images || out.data ? { images: out.images, data: out.dat",
+      "reason": "子进程收口：成功就交图片/数据、否则交错误文案，两支都交给 finish()。同上一条：`out` 是同名偏严带出来的容器，这处取的是 images / data / status / title，不是按事件名分支。"
+    },
+    {
+      "file": "apps/backend/src/core/engine-run.ts",
+      "via": "容器传给 finish()",
+      "expr": "{ error: out.error || 'AI 处理超时，请稍后重试' }",
+      "reason": "超时收口把一份错误体交给 finish()。它被当成容器是因为同一份文件里 `out` 装过 `{ type: … }`（建拨号参数那几处），按“这份文件里这个名字”记账偏严；这一处取的是 `out.error`（错误文案），不是事件名分支，容器交给 finish() 之后跨函数本闸不跟。"
+    },
+    {
+      "file": "apps/backend/src/jobs/executor.ts",
+      "via": "容器当返回值流出这个函数（这个函数没进容器账）",
+      "expr": "({ type: p.type, baseURL: p.baseURL, apiKey: modelStore.getA",
+      "reason": "定时任务面拼对话链的**模型服务商配置**（`{ type: p.type, … }`），在 `.map()` 回调里当返回值流出。`p.type` 是厂商类型不是引擎事件（与 chat/routes.ts:770 同一形状）；跨函数本闸不跟。"
+    },
+    {
+      "file": "apps/backend/src/media/routes.ts",
+      "via": "传给 preprocessMedia()",
+      "expr": "mime",
+      "reason": "上传文件的 MIME 类型（body.type 兜底成 ''），交给 preprocessMedia() 决定要不要转码——不是引擎事件名；跨函数数据流本闸不跟。这份文件此前整份登记在 unclaimedFaces 里，那条登记靠的是旧行级正则把同文件 :76 的 typeof 守卫误当成一条名叫「string」的事件；本轮把那处误认减掉之后，整份登记成了空转条目，改成这一条更小的登记。"
+    },
+    {
+      "file": "apps/backend/src/media/routes.ts",
+      "via": "拿一个真假值分支，算式里藏着事件名（字面量 / 拿事件名当键查的表，判据抠不出那个名字）",
+      "expr": "!mime",
+      "reason": "这里的 `mime` 来自 `body.type`——**上传接口请求体里的媒体 MIME 类型**，不是引擎事件的判别式。这一处是判空：为空就退回按 URL 的类型子目录推断（:112-115）。与「按事件名分支」无关。"
+    },
+    {
+      "file": "apps/backend/src/media/routes.ts",
+      "via": "拿一个真假值分支，算式里藏着事件名（字面量 / 拿事件名当键查的表，判据抠不出那个名字）",
+      "expr": "preprocessOk && (mime.startsWith('video/') || mime.startsWit",
+      "reason": "同上，`mime` 是请求体的媒体 MIME 类型。这一处按**媒体大类**（video/ 或 audio/）决定处理完整后要不要删源文件（BUG-30 留源那段），分的是媒体类别不是事件名。"
+    },
+    {
+      "file": "apps/backend/src/studio/routes.ts",
+      "via": "容器传给 json()",
+      "expr": "{ job: out }",
+      "count": 2,
+      "reason": "创作台后台任务的返回体 `{ job: out }`（:1085 与 :1101 两处写法逐字相同，登记表按 （文件, via, expr）计，这一条盖住两处）。`out` 在这里是任务句柄，被当成容器是同名偏严（同一文件 :343/:424/:460 的 `const out = await runEngineStudio(…, { type: img.type, … })` 把 `out` 记成了容器）；容器交给 res.json() 发出去，跨函数本闸不跟，不是按事件名分支。"
+    },
+    {
+      "file": "apps/backend/src/chat/jobs.ts",
+      "via": "算出来就扔，可它是一次调用（值交给了 unref()，判据不跟进去）",
+      "expr": "t.unref?.()",
+      "count": 4,
+      "reason": "这四处的 t 是 setTimeout 返回的定时器句柄（:834 / :864 / :1770 / :1838 各一处），与 journalAppend 里 `const t = String(ev.type || '')` 只是重名——局部污点按「这份文件里这个名字」记、不按作用域，这是判据自认的偏严代价（同一份文件的 clearInterval(t) 那条登记也是这么来的）。unref() 不收参数，没有任何值被交出去，更没有按事件名分支。2026-10-21 增到 6 处：服务端自动续跑（setTimeout 600ms）与「卡死→按续跑重开」（setTimeout 800ms）各一处，形状与语义完全相同，都是「延后重开引擎」的定时器句柄。"
+    },
+    {
+      "file": "apps/backend/src/core/engine-run.ts",
+      "via": "算出来就扔，可它是一次调用（值交给了 setEncoding()，判据不跟进去）",
+      "expr": "out.setEncoding('utf-8')",
+      "count": 1,
+      "reason": "这里的 out 是子进程的 stdout/stderr 流（两处：读 stdout 与读 stderr 各一次），只与同一份文件里另一处名叫 out 的引擎回执重名——局部账按名字记不按作用域的偏严代价。setEncoding 只收一个字面量 'utf-8'，没有值被交出去。"
+    },
+    {
+      "file": "apps/backend/src/core/engine-run.ts",
+      "via": "算出来就扔，可它是一次调用（值交给了 on()，判据不跟进去）",
+      "expr": "out.on('data', onData)",
+      "count": 1,
+      "reason": "同上，out 是子进程流；这一句把行读取器 onData 注册到 data 事件上（Node 流事件，不是引擎事件协议），回调里做的是按换行切片，没有任何一处按事件名分支。"
+    },
+    {
+      "file": "apps/backend/src/core/engine-run.ts",
+      "via": "容器传给 codingProfile()",
+      "expr": "{ type: p.type, baseURL: p.baseURL, model }",
+      "reason": "p.type 是模型服务商的种类，不是引擎事件判别式；这个对象交给 codingProfile 换算编程档位的参数（上下文上限、输出上限之类），回来的 prof 也只被当参数用。"
+    },
+    {
+      "file": "apps/backend/src/core/engine-run.ts",
+      "via": "容器传给 on()",
+      "expr": "onData",
+      "reason": "onData 是本地 stdout 行解析回调，交给 Node 流的 data 监听器。它只切分文本行，不读取或分支引擎事件名。"
+    },
+    {
+      "file": "apps/backend/src/core/engine-run.ts",
+      "via": "容器传给 attachChildLines()",
+      "expr": "out",
+      "count": 2,
+      "reason": "out 是 Node 子进程的 stdout 流，交给共享行解析器做 UTF-8 解码和换行切分。它没有承载引擎事件判别式。"
+    },
+    {
+      "file": "apps/backend/src/core/engine-run.ts",
+      "via": "容器传给 off()",
+      "expr": "onData",
+      "count": 3,
+      "reason": "onData 是前面注册到 stdout data 事件的本地回调，收尾路径只移除监听器，不读取或分支引擎事件名。"
+    },
+    {
+      "file": "apps/backend/src/media/routes.ts",
+      "via": "容器传给 saveStream()",
+      "expr": "{ name, mime: type }",
+      "reason": "这里的 type 是 HTTP 请求的 Content-Type（取自 ?type= 或 content-type 头），不是引擎事件名；它作为 mime 提示交给 media.saveStream 决定落盘的扩展名与分类。"
+    },
+    {
+      "file": "apps/backend/src/studio/routes.ts",
+      "via": "容器传给 runEngineStudio()",
+      "expr": "{ type: img.type, baseURL: img.baseURL, apiKey: img.apiKey, ",
+      "count": 2,
+      "reason": "img.type 是**生图服务商的种类**，不是引擎事件判别式；这个对象是一份模型调用参数，交给 runEngineStudio 去跑创作台子命令。两处分别是海报生成与画布改图两条链路。"
+    },
+    {
+      "file": "apps/backend/src/studio/routes.ts",
+      "via": "容器传给 runEngineStudio()",
+      "expr": "{ type: vid.type, baseURL: vid.baseURL, apiKey: vid.apiKey, ",
+      "reason": "同上，vid.type 是视频服务商的种类，这份参数交给 runEngineStudio 去跑视频生成子命令，没有按事件名分支。"
+    }
+  ]
+}

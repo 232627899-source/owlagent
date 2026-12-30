@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
+  <key>CFBundleExecutable</key><string>OwlAgent</string>
+  <key>CFBundleIconFile</key><string>OwlAgent</string>
+  <key>CFBundleIdentifier</key><string>com.owlagent.desktop</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleLocalizations</key><array><string>zh-Hans</string></array>
+  <key>CFBundleName</key><string>OwlAgent</string>
+  <key>CFBundleDisplayName</key><string>OwlAgent</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>@@SHORT_VERSION@@</string>
+  <key>CFBundleVersion</key><string>@@BUILD_VERSION@@</string>
+  <key>LSMinimumSystemVersion</key><string>@@MIN_MACOS@@</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+  <key>LSUIElement</key><true/>
+  <key>LSMultipleInstancesProhibited</key><true/>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSPrincipalClass</key><string>NSApplication</string>
+  <key>NSAppleEventsUsageDescription</key><string>你让 OwlAgent 操作其他应用时，需要这项权限才能把操作发给它们。</string>
+  <key>NSDesktopFolderUsageDescription</key><string>你让 OwlAgent 读取或保存桌面上的文件时需要这项权限。</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>你让 OwlAgent 读取或保存「文稿」里的文件时需要这项权限。</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>你让 OwlAgent 读取或保存「下载」里的文件时需要这项权限。</string>
+  <key>NSRemovableVolumesUsageDescription</key><string>你让 OwlAgent 读取或保存移动硬盘、U 盘上的文件时需要这项权限。</string>
+  <key>NSNetworkVolumesUsageDescription</key><string>你让 OwlAgent 读取或保存网络共享里的文件时需要这项权限。</string>
+  <key>NSLocalNetworkUsageDescription</key><string>连接你局域网里的模型服务、代理或共享设备时需要这项权限。</string>
+  <key>NSMicrophoneUsageDescription</key><string>你使用录音或语音输入时需要这项权限。</string>
+  <key>NSCameraUsageDescription</key><string>你录屏时选了同时录摄像头，才需要这项权限。</string>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsLocalNetworking</key><true/>
+    <key>NSAllowsArbitraryLoadsInWebContent</key><true/>
+  </dict>
+</dict>
+</plist>

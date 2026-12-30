@@ -1,0 +1,38 @@
+# 行尾与二进制约定（2026-08-30 收口：worktree 全新 checkout 被 core.autocrlf=true 整树转成 CRLF，
+# 破坏「源码一律纯 LF 无 BOM」的项目约定，并当场打断 4 条按结构解析源码的门禁测试——
+# 从源头钉死：所有文本文件强制 LF；仅 Windows 按 ANSI 逐行读的 .cmd/.bat 用 CRLF、.ps1 跟 CRLF；
+# 二进制绝不许 git 做任何行尾/编码转换。本文件即唯一事实源，谁 checkout 都不再漂移。）
+* text=auto eol=lf
+
+# Windows 批处理/PowerShell：CRLF 是它们的安全形态（cmd 解析器对 LF-only 的 goto/label 有历史坑）
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+# 二进制：明确声明，防 text=auto 误判
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.zip binary
+*.gz binary
+*.onnx binary
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary
+*.mp3 binary
+*.mp4 binary
+*.wav binary
+*.pdf binary
+*.docx binary
+*.xlsx binary
+*.pptx binary
+*.exe binary
+*.dll binary
+*.pyd binary
+*.xls binary
+*.bin binary
+*.lut binary

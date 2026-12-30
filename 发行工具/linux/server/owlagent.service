@@ -1,0 +1,44 @@
+# OwlAgent 后台服务。由 install-server.sh 填好 @@…@@ 后放到 /etc/systemd/system/。
+[Unit]
+Description=OwlAgent
+Wants=network-online.target
+After=network-online.target
+# 人工停止会留下这个标记，重启机器也不会自己起来，与桌面版一致。重新启动用：sudo owlagentctl start
+ConditionPathExists=!@@ROOT@@/data/app/backend.stop
+
+[Service]
+Type=simple
+# 不写 Group：systemd 会用这个账号的主组。--user 指定的账号，主组不一定与账号同名。
+User=@@USER@@
+WorkingDirectory=@@ROOT@@
+EnvironmentFile=/etc/owlagent/server.env
+Environment=OWLAGENT_LAUNCHER=systemd
+# systemd 自己就是最外层的看护，不再另起一个。
+Environment=OWLAGENT_NO_NANNY=1
+# 上次升级没换完就断了电时，启动之前先把程序恢复完整；平时什么都不做。
+# 服务账号改不了程序目录，所以这一条用管理员身份运行（+）。它没做成也往下走（-），owlagent.sh 会拦住不完整的程序并说明原因。
+ExecStartPre=+-/usr/local/bin/owlagentctl recover
+ExecStart=@@ROOT@@/owlagent.sh run
+# 先只通知主进程，让它保存对话、收好任务；超时才结束剩下的。
+KillMode=mixed
+TimeoutStopSec=40
+Restart=on-failure
+RestartSec=5
+# 2 用法错误、3 程序文件不完整、78 配置错误：重启也好不了，停下来等人处理。
+RestartPreventExitStatus=2 3 78
+UMask=0077
+
+# 服务账号只能写自己的数据目录。
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=@@ROOT@@/data
+@@PROTECT_HOME@@
+PrivateTmp=yes
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

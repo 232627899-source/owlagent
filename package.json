@@ -1,0 +1,47 @@
+{
+  "name": "owlagent",
+  "license": "SEE LICENSE IN LICENSE",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI业务系统 — 自托管的多模型 AI 助手平台",
+  "workspaces": [
+    "apps/backend",
+    "apps/frontend"
+  ],
+  "scripts": {
+    "doctor": "node scripts/data-doctor.mjs",
+    "dev:backend": "npm run dev -w @owlagent/backend",
+    "dev:frontend": "npm run dev -w @owlagent/frontend",
+    "build:backend": "npm run build -w @owlagent/backend",
+    "build:frontend": "npm run build -w @owlagent/frontend",
+    "build": "npm run build:frontend && npm run build:backend",
+    "start": "npm run start -w @owlagent/backend",
+    "test:inventory": "node scripts/test-manifest.mjs",
+    "test:backend": "node scripts/run-backend-tests.mjs",
+    "test:frontend": "node scripts/run-frontend-tests.mjs",
+    "test:engine": "node scripts/run-engine-tests.mjs",
+    "kb-eval:real": "node scripts/kb-eval-real.mjs",
+    "test:legacy": "node scripts/run-legacy-tests.mjs",
+    "test:unit": "node scripts/verify.mjs --suite unit",
+    "test:contract": "node scripts/verify.mjs --suite contract",
+    "test:integration": "node scripts/verify.mjs --suite integration",
+    "test:security": "node scripts/verify.mjs --suite security",
+    "test:fault": "node scripts/fault-tests.mjs",
+    "typecheck": "node scripts/verify.mjs --suite types",
+    "coverage": "node scripts/coverage-gate.mjs",
+    "gates": "node scripts/source-gates.mjs",
+    "verify": "node scripts/verify.mjs --suite required",
+    "test:windows-native": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-windows-native.ps1",
+    "test:posix-native": "node scripts/test-posix-native.mjs",
+    "weekly": "node scripts/weekly-onepager.mjs",
+    "paper": "node scripts/paper-date-gate.mjs",
+    "hooks:install": "node scripts/install-hooks.mjs",
+    "support": "node scripts/support-bundle.mjs"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "devDependencies": {
+    "tsx": "4.23.16"
+  }
+}

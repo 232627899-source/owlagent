@@ -1,0 +1,29 @@
+/* 下发、复制、导入冲突三个弹窗共用：小标题、单选、可勾选的列表。 */
+.copy-sec-h { margin: 6px 0 8px; color: var(--fg); font-size: var(--font-caption); font-weight: 600; }
+.empty.sm { padding: 12px 0; font-size: var(--font-caption); }
+.mini:disabled { opacity: .5; cursor: default; }
+
+/* 文字长的单选一行一个，照系统里单选按钮的样子。 */
+.batch-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin-bottom: 16px; }
+.ro { display: flex; align-items: center; gap: 8px; min-height: 30px; color: var(--fg); font-size: var(--font-caption); line-height: 1.5; cursor: pointer; }
+.ro input { flex: none; margin: 0; cursor: inherit; }
+
+/* 文字短的单选排成分段选择。圆点藏起来，键盘照样能选。 */
+:is(.adm-modes, .conf-ops) { display: flex; gap: 2px; width: fit-content; max-width: 100%; padding: 2px; border-radius: 10px; background: var(--chip-bg); }
+:is(.adm-modes, .conf-ops) .ro { position: relative; justify-content: center; min-height: 28px; padding: 4px 16px; border-radius: 8px; font-weight: 500; }
+:is(.adm-modes, .conf-ops) .ro input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+:is(.adm-modes, .conf-ops) .ro.on { background: var(--segment-on); box-shadow: var(--segment-shadow); font-weight: 600; }
+:is(.adm-modes, .conf-ops) .ro:has(input:focus-visible) { outline: 3px solid color-mix(in srgb, var(--primary-fill) 62%, transparent); outline-offset: 1px; }
+
+/* 列表合成一张卡片，行与行之间一条细线。 */
+:is(.adm-list, .conf-list) { margin: 0 0 16px; padding: 0; overflow: auto; border-radius: var(--ui-radius); background: var(--tile-bg); list-style: none; }
+:is(.adm-list, .conf-list) > li { padding: 10px 14px; }
+:is(.adm-list, .conf-list) > li + li { border-top: 1px solid var(--line-soft); }
+:is(.adm-pick, .role-pick) { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+:is(.adm-pick, .role-pick):hover { background: color-mix(in srgb, var(--fg) 4%, transparent); }
+:is(.adm-pick, .role-pick) input { flex: none; margin: 0; cursor: inherit; }
+:is(.adm-pick, .role-pick).on { background: color-mix(in srgb, var(--primary-fill) 10%, transparent); }
+:is(.adm-name, .role-name, .conf-name) { min-width: 0; color: var(--fg); font-size: var(--font-control); font-weight: 500; word-break: break-word; }
+@media (hover: none) {
+  .ro, :is(.adm-modes, .conf-ops) .ro, :is(.adm-pick, .role-pick) { min-height: 40px; }
+}

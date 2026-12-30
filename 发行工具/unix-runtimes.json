@@ -1,0 +1,62 @@
+{
+  "note": "macOS / Linux 安装包自带运行时的唯一来源。换版本时同时更新地址、大小和摘要，再跑一次 node 发行工具/build-unix.mjs --lock-wheels。",
+  "node": {
+    "version": "24.24.0",
+    "targets": {
+      "darwin-arm64": {
+        "file": "node-v24.24.0-darwin-arm64.tar.gz",
+        "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.gz",
+        "size": 53188409,
+        "sha256": "a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14"
+      },
+      "darwin-x64": {
+        "file": "node-v24.24.0-darwin-x64.tar.gz",
+        "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-x64.tar.gz",
+        "size": 54598457,
+        "sha256": "584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272"
+      },
+      "linux-x64": {
+        "file": "node-v24.24.0-linux-x64.tar.xz",
+        "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.xz",
+        "size": 32331820,
+        "sha256": "e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17"
+      },
+      "linux-arm64": {
+        "file": "node-v24.24.0-linux-arm64.tar.xz",
+        "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-arm64.tar.xz",
+        "size": 31173808,
+        "sha256": "1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31"
+      }
+    }
+  },
+  "python": {
+    "version": "3.14.11",
+    "release": "20261215",
+    "targets": {
+      "darwin-arm64": {
+        "file": "cpython-3.14.11+20261215-aarch64-apple-darwin-install_only_stripped.tar.gz",
+        "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.14.11%2B20261215-aarch64-apple-darwin-install_only_stripped.tar.gz",
+        "size": 24151264,
+        "sha256": "31560ea435133f1f81691492e56a84471e618ce242a835eb87e24c79c57c993c"
+      },
+      "darwin-x64": {
+        "file": "cpython-3.14.11+20261215-x86_64-apple-darwin-install_only_stripped.tar.gz",
+        "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.14.11%2B20261215-x86_64-apple-darwin-install_only_stripped.tar.gz",
+        "size": 24054998,
+        "sha256": "9e108fdb39f20ebcd1e618c3ece8d34e9b98731429e5f81729c867e94604b191"
+      },
+      "linux-x64": {
+        "file": "cpython-3.14.11+20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+        "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.14.11%2B20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+        "size": 32766168,
+        "sha256": "af8720bd1e0d71d84f3da6cbf0d8ac93fc1bc381e868f173c880a3f134bd0b19"
+      },
+      "linux-arm64": {
+        "file": "cpython-3.14.11+20261215-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz",
+        "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.14.11%2B20261215-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz",
+        "size": 28284866,
+        "sha256": "0d5e1d3b73331d78d11d2d8653f20fb6efb1ac2fac62845cd7fdd87dc2da2758"
+      }
+    }
+  }
+}

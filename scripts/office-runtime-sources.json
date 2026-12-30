@@ -1,0 +1,19 @@
+{
+  "libreoffice": {
+    "version": "26.8.4",
+    "url": "https://download.documentfoundation.org/libreoffice/stable/26.8.4/win/x86_64/LibreOffice_26.8.4_Win_x86-64.msi",
+    "archiveUrl": "https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.4.1/win/x86_64/LibreOffice_26.8.4.1_Win_x86-64.msi",
+    "bytes": 376360960,
+    "sha256": "ee44cbdb322e78eb730ccc4f6a3363443f71918b8ac7970dd3297a44da4588db",
+    "archive": "LibreOffice_26.8.4_Win_x86-64.msi",
+    "source": "https://download.documentfoundation.org/libreoffice/src/26.8.4/"
+  },
+  "poppler": {
+    "version": "26.09.0-0",
+    "url": "https://github.com/oschwartz10612/poppler-windows/releases/download/v26.09.0-0/Release-26.09.0-0.zip",
+    "bytes": 43709956,
+    "sha256": "7a6f256a0ddf7536182246a5733331bf4677cbcc34f4663774947ad34556c8d0",
+    "archive": "Release-26.09.0-0.zip",
+    "source": "https://gitlab.freedesktop.org/poppler/poppler/-/tree/poppler-26.09.0"
+  }
+}

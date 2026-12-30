@@ -1,0 +1,15 @@
+{
+  "seedVersion": 9,
+  "role": "knowledge",
+  "items": [
+    {
+      "seedId": "kb:knowledge:0",
+      "title": "Knowledge curator · 练习方法",
+      "content": "注明每个结论对应的原始材料，找不到出处时作明确说明。建议记录主题、要点、出处、待查项。",
+      "source": "出厂种子·Knowledge curator",
+      "enabled": true
+    }
+  ],
+  "kind": "owlagent-knowledge-package",
+  "version": 1
+}

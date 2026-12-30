@@ -1,0 +1,258 @@
+{
+  "$comment": "C25 企微智能机器人长连接·入站帧样本（v1）。结构照 fixtures/journal-records/v1.json 的 {version, valid, invalid} 范式，另加 source 字段标明这条样本从哪来。★首轮全部是「官方文档形态」——真机采样样本尚未采到（要用户在企微里各发一条各类型消息才采得到），采到后由 src/channels/sample-capture.ts 保形脱敏输出，往 valid 里追加、version 不变。★source 三种取值，含义各不同，别混：「官方文档形态」＝照官方文档手搓；「已见逆向形态·多字段兜底」＝真机上见过、靠逆向补的兜底分支；「合成帧·经真脱敏器」＝帧是合成的、但**整条是 scrubChannelFrame 真跑出来的产物**（预置它是为了让契约⓪b 那把严尺从第一天起就量在真脱敏产物上，而不是等真机样本采回来才第一次被量——上一轮的严尺就是因为没被真产物量过，漏抄了三条豁免，真样本一追进来会当场假红）；真机采到的样本请标「真机采样·已脱敏」，与前者受同一把严尺约束。样本里绝无真实用户 id / 手机号 / 密钥：所有标识都是同长同字符类的假值。",
+  "version": 1,
+  "valid": [
+    {
+      "name": "文本消息（单聊）",
+      "source": "官方文档形态",
+      "frame": {
+        "cmd": "aibot_msg_callback",
+        "headers": { "req_id": "reqid0000000001" },
+        "body": {
+          "msgid": "msgid_0000000000000001",
+          "aibotid": "aibot_0000000000001",
+          "chatid": "chatid_000000000001",
+          "chattype": "single",
+          "from": { "userid": "userid_00000001" },
+          "msgtype": "text",
+          "text": { "content": "帮我把上周的销售数据整理成一张表" }
+        }
+      },
+      "expect": {
+        "kind": "message",
+        "msgid": "msgid_0000000000000001",
+        "aibotid": "aibot_0000000000001",
+        "chatid": "chatid_000000000001",
+        "chattype": "single",
+        "fromUserId": "userid_00000001",
+        "msgtype": "text",
+        "text": "帮我把上周的销售数据整理成一张表",
+        "groupChat": false
+      }
+    },
+    {
+      "name": "文本消息（群聊）",
+      "source": "官方文档形态",
+      "frame": {
+        "cmd": "aibot_msg_callback",
+        "headers": { "req_id": "reqid0000000002" },
+        "body": {
+          "msgid": "msgid_0000000000000002",
+          "chatid": "chatid_000000000002",
+          "chattype": "group",
+          "from": { "userid": "userid_00000002" },
+          "msgtype": "text",
+          "text": { "content": "大家好" }
+        }
+      },
+      "expect": { "kind": "message", "msgtype": "text", "text": "大家好", "chattype": "group", "groupChat": true  }
+    },
+    {
+      "name": "语音消息·官方形态（voice.recognition）",
+      "source": "官方文档形态",
+      "frame": {
+        "cmd": "aibot_msg_callback",
+        "headers": { "req_id": "reqid0000000003" },
+        "body": {
+          "msgid": "msgid_0000000000000003",
+          "chatid": "chatid_000000000001",
+          "chattype": "single",
+          "msgtype": "voice",
+          "voice": { "recognition": "把这条语音转成文字", "media_id": "mediaid_00000000000001" }
+        }
+      },
+      "expect": { "kind": "message", "msgtype": "voice", "voiceText": "把这条语音转成文字", "isVoice": true  }
+    },
+    {
+      "name": "语音消息·已见逆向形态（audio.content）",
+      "source": "已见逆向形态·多字段兜底",
+      "frame": {
+        "cmd": "aibot_msg_callback",
+        "headers": { "req_id": "reqid0000000004" },
+        "body": {
+          "msgid": "msgid_0000000000000004",
+          "chatid": "chatid_000000000001",
+          "msgtype": "voice",
+          "audio": { "content": "第二种语音形态也要认得出" }
+        }
+      },
+      "expect": { "kind": "message", "msgtype": "voice", "voiceText": "第二种语音形态也要认得出", "isVoice": true  }
+    },
+    {
+      "name": "语音消息·已见逆向形态（顶层 asr）",
+      "source": "已见逆向形态·多字段兜底",
+      "frame": {
+        "cmd": "aibot_msg_callback",
+        "headers": { "req_id": "reqid0000000005" },
+        "body": {
+          "msgid": "msgid_0000000000000005",
+          "chatid": "chatid_000000000001",
+          "msgtype": "voice",
+          "asr": "第三种语音形态同样要认得出"
+        }
+      },
+      "expect": { "kind": "message", "msgtype": "voice", "voiceText": "第三种语音形态同样要认得出", "isVoice": true  }
+    },
+    {
+      "name": "图片消息（带 CDN 加密密钥）",
+      "source": "官方文档形态",
+      "frame": {
+        "cmd": "aibot_msg_callback",
+        "headers": { "req_id": "reqid0000000006" },
+        "body": {
+          "msgid": "msgid_0000000000000006",
+          "chatid": "chatid_000000000001",
+          "msgtype": "image",
+          "image": { "url": "https://example.invalid/cdn/xxxxxxxx.enc", "aeskey": "aeskey0000000000000000000000000000000000001" }
+        }
+      },
+      "expect": {
+        "kind": "message",
+        "msgtype": "image",
+        "imageUrl": "https://example.invalid/cdn/xxxxxxxx.enc",
+        "imageAesKey": "aeskey0000000000000000000000000000000000001",
+        "imageCount": 1
+      }
+    },
+    {
+      "name": "图文混排（mixed·多图全收）",
+      "source": "官方文档形态",
+      "frame": {
+        "cmd": "aibot_msg_callback",
+        "headers": { "req_id": "reqid0000000007" },
+        "body": {
+          "msgid": "msgid_0000000000000007",
+          "chatid": "chatid_000000000001",
+          "msgtype": "mixed",
+          "mixed": {
+            "msg_item": [
+              { "msgtype": "text", "text": { "content": "看看这两张图" } },
+              { "msgtype": "image", "image": { "url": "https://example.invalid/cdn/aaaaaaaa.enc", "aeskey": "aeskey0000000000000000000000000000000000002" } },
+              { "msgtype": "image", "image": { "url": "https://example.invalid/cdn/bbbbbbbb.enc", "aeskey": "aeskey0000000000000000000000000000000000003" } }
+            ]
+          }
+        }
+      },
+      "expect": { "kind": "message", "msgtype": "mixed", "text": "看看这两张图", "imageCount": 2, "imageUrl": "https://example.invalid/cdn/aaaaaaaa.enc"  }
+    },
+    {
+      "name": "文件消息",
+      "source": "官方文档形态",
+      "frame": {
+        "cmd": "aibot_msg_callback",
+        "headers": { "req_id": "reqid0000000008" },
+        "body": {
+          "msgid": "msgid_0000000000000008",
+          "chatid": "chatid_000000000001",
+          "msgtype": "file",
+          "file": { "url": "https://example.invalid/cdn/cccccccc.enc", "aeskey": "aeskey0000000000000000000000000000000000004", "filename": "季度报表.xlsx" }
+        }
+      },
+      "expect": { "kind": "message", "msgtype": "file", "fileUrl": "https://example.invalid/cdn/cccccccc.enc", "fileAesKey": "aeskey0000000000000000000000000000000000004"  }
+    },
+    {
+      "name": "视频消息",
+      "source": "官方文档形态",
+      "frame": {
+        "cmd": "aibot_msg_callback",
+        "headers": { "req_id": "reqid0000000009" },
+        "body": {
+          "msgid": "msgid_0000000000000009",
+          "chatid": "chatid_000000000001",
+          "msgtype": "video",
+          "video": { "url": "https://example.invalid/cdn/dddddddd.enc", "aeskey": "aeskey0000000000000000000000000000000000005" }
+        }
+      },
+      "expect": { "kind": "message", "msgtype": "video", "videoUrl": "https://example.invalid/cdn/dddddddd.enc", "videoAesKey": "aeskey0000000000000000000000000000000000005"  }
+    },
+    {
+      "name": "引用消息（引用一条文本再追问）",
+      "source": "官方文档形态",
+      "frame": {
+        "cmd": "aibot_msg_callback",
+        "headers": { "req_id": "reqid0000000010" },
+        "body": {
+          "msgid": "msgid_0000000000000010",
+          "chatid": "chatid_000000000001",
+          "msgtype": "text",
+          "text": { "content": "这条再说详细点" },
+          "quote": { "msgtype": "text", "text": { "content": "上周销售额同比增长两成" } }
+        }
+      },
+      "expect": { "kind": "message", "msgtype": "text", "text": "这条再说详细点", "quoteContains": "上周销售额同比增长两成"  }
+    },
+    {
+      "name": "进入会话事件",
+      "source": "官方文档形态",
+      "frame": {
+        "cmd": "aibot_event_callback",
+        "headers": { "req_id": "reqid0000000011" },
+        "body": {
+          "chattype": "single",
+          "from": { "userid": "userid_00000003" },
+          "event": { "eventtype": "enter_chat" }
+        }
+      },
+      "expect": { "kind": "event", "eventtype": "enter_chat", "fromUserId": "userid_00000003", "chattype": "single"  }
+    },
+    {
+      "name": "赞踩反馈事件",
+      "source": "官方文档形态",
+      "frame": {
+        "cmd": "aibot_event_callback",
+        "headers": { "req_id": "reqid0000000012" },
+        "body": {
+          "event": { "eventtype": "feedback_event", "feedback": { "id": "fbid_00000000000001", "type": "like" } }
+        }
+      },
+      "expect": { "kind": "feedback", "feedbackId": "fbid_00000000000001", "rating": "up"  }
+    },
+    {
+      "name": "模板卡片点击事件",
+      "source": "官方文档形态",
+      "frame": {
+        "cmd": "aibot_event_callback",
+        "headers": { "req_id": "reqid0000000013" },
+        "body": {
+          "event": { "eventtype": "template_card_event", "task_id": "plantask_0000001", "event_key": "2" }
+        }
+      },
+      "expect": { "kind": "card", "taskId": "plantask_0000001", "cardKey": "2"  }
+    },
+    {
+      "name": "★脱敏器产物·图片消息（带直链 url）",
+      "source": "合成帧·经真脱敏器",
+      "frame": {
+        "cmd": "aibot_msg_callback",
+        "headers": {
+          "req_id": "xxxxx0x0x00x0x0x0"
+        },
+        "body": {
+          "msgid": "xxxxx_0xX0xX00xXx0Xx00",
+          "aibotid": "xxxxx_Xx00xXx00Xx",
+          "chatid": "xxxxxx_Xx00xXx0Xx",
+          "chattype": "single",
+          "from": {
+            "userid": "XxxxxX_0000"
+          },
+          "msgtype": "image",
+          "image": {
+            "url": "https://xxxxx.xxxxxxxx-xxxx.xx/xxx/0000/0000/x0x00x00x0.xxx",
+            "aeskey": "Xx00Xx00Xx00Xx00Xx00Xx00Xx00Xx00Xx00Xx00Xx0"
+          }
+        }
+      },
+      "expect": { "kind": "message", "msgid": "xxxxx_0xX0xX00xXx0Xx00", "chatid": "xxxxxx_Xx00xXx0Xx", "chattype": "single", "fromUserId": "XxxxxX_0000", "msgtype": "image", "imageUrl": "https://xxxxx.xxxxxxxx-xxxx.xx/xxx/0000/0000/x0x00x00x0.xxx", "imageAesKey": "Xx00Xx00Xx00Xx00Xx00Xx00Xx00Xx00Xx00Xx00Xx0", "imageCount": 1 }
+    }
+  ],
+  "invalid": [
+    { "reason": "坏 JSON（半截帧）", "raw": "{\"cmd\":\"aibot_msg_callback\",\"body\":" },
+    { "reason": "空串", "raw": "" },
+    { "reason": "不是对象（数字）", "raw": "42" },
+    { "reason": "缺 cmd（既不是消息回调也不是事件回调）", "frame": { "headers": { "req_id": "reqid0000000014" }, "body": { "msgtype": "text", "text": { "content": "没有 cmd" } } } },
+    { "reason": "cmd 认不出", "frame": { "cmd": "aibot_unknown_cmd", "body": { "msgtype": "text", "text": { "content": "认不出的 cmd" } } } },
+    { "reason": "body 不是对象", "frame": { "cmd": "aibot_msg_callback", "body": "这不是对象" } },
+    { "reason": "缺 body", "frame": { "cmd": "aibot_msg_callback", "headers": { "req_id": "reqid0000000015" } } },
+    { "reason": "msgtype 未知（协议加了新类型）", "frame": { "cmd": "aibot_msg_callback", "body": { "msgid": "msgid_0000000000000016", "msgtype": "brand_new_type", "chatid": "chatid_000000000001" } } }
+  ]
+}

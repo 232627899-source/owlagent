@@ -1,0 +1,18 @@
+{
+  "note": "技能正文「引用了模型手上没有的东西」的判句语料：引擎 sidetools.skill_foreign_refs（建技能那一刻）与后端 selfcheck/skill-refs.ts（系统体检扫存量技能）两边各跑一遍、认出的种类必须一致。kinds 取值：tools 别家工具名 / ordinal 技能编号 / place 相对位置 / path 找不到的路径。路径样本用不可能存在的盘与目录。只增不改。 2026-09-27 加一类 unknown＝这里没有的工具（形如工具名的英文标识紧跟「工具 / 插件」、又不是本系统的工具）。",
+  "cases": [
+    { "text": "作为子代理被技能二/三/四/五调用，也可拉知识官技能八禁用词词库。资料在本文件夹的上两级，用 Read 或 python 读取；跑脚本用 Bash，查找用「Grep」。", "kinds": ["tools", "ordinal", "place"] },
+    { "text": "先读 Q:\\owl-selfcheck-不存在\\总表.xlsx，再按表里的价格回复。", "kinds": ["path"] },
+    { "text": "用 WebSearch 查一下竞品，再用 TodoWrite 记下来。", "kinds": ["tools"] },
+    { "text": "按技能3的做法，把结果放到当前目录。", "kinds": ["ordinal", "place"] },
+    { "text": "定位：帮销售写开场白。流程：先问清客户行业，再按这个技能一步步写，技能十分讲究分寸。", "kinds": [] },
+    { "text": "Read the room first. Please Edit the draft before sending.", "kinds": [] },
+    { "text": "把 README.md 读一遍，按 docs/guide.md 的格式写。", "kinds": [] },
+    { "text": "每天用 NotionSync 工具把表格同步到云端，再调用 send_email 插件发给主管。", "kinds": ["unknown"] },
+    { "text": "先用 make_image 工具画一张海报，再用 search_files 工具找素材。", "kinds": [] },
+    { "text": "Please use the NotionSync tool to sync.", "kinds": [] },
+    { "text": "遇到表格就交给 FooBarTool 处理，再调用 ReportMakerPlugin 出报告。", "kinds": ["unknown"] },
+    { "text": "写文案时调用第三方工具ChatGPT与Claude 各写一版。", "kinds": ["unknown"] },
+    { "text": "先用工具 make_image 出图，再用插件 Excel 导出表格。", "kinds": [] }
+  ]
+}

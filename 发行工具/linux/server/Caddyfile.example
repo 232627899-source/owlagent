@@ -1,0 +1,10 @@
+# Caddy 放在 OwlAgent 前面的范例，会自动申请和续期证书。
+# 安装时请用：sudo ./install.sh --server --behind-proxy
+owl.example.com {
+	reverse_proxy 127.0.0.1:8787 {
+		# 用真实来源整个覆写，不保留客户端自己填的地址，否则登录限速能被绕过。
+		header_up X-Forwarded-For {remote_host}
+		# 边生成边显示，不缓冲。
+		flush_interval -1
+	}
+}

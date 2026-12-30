@@ -1,0 +1,84 @@
+# 依赖与构建产物
+node_modules/
+dist/
+*.log
+.DS_Store
+.vscode/
+.idea/
+
+# 用户数据与便携运行时（绝不入库）
+/data/
+/runtime/
+engine/.venv/
+__pycache__/
+*.pyc
+
+# 密钥与令牌（绝不入库）
+.token
+*.corrupt-*
+*.local
+.env
+.env.*
+
+# 本地多模态大模型（多 GB · 绝不入库）
+/本地多模态/
+
+# 开发工具本地配置（不随仓库分发）
+.claude/
+
+# 测试产物（含微信聊天归档样例等 · 绝不入库）
+engine/_archive_test_out/
+# 引擎根目录散落的临时压测/调试产物（正经代码都在 owlagent_engine/ 子包，根目录 _ 开头一律不入库）
+engine/_*.py
+engine/_*.pptx
+engine/_*.pdf
+engine/_*.png
+engine/_*.docx
+# T154（2026-09-06）：这三份门禁报告改为**随提交入库**——它们是「只涨不降」棘轮的基线本身，
+#   不入库＝每台机器各有一份、棘轮永远从零开始、验收「与最近提交相差 ≤7 天」也无从谈起。
+#   代价说清楚：每跑一次门禁 generatedAt 必变，提交时会带一片 diff；为压噪声，百分数一律保留 1 位、毫秒取整。
+#   （原先下面两行在这里被忽略，2026-09-06 取消。）
+# scripts/test-manifest.report.json
+# scripts/coverage-report.json
+# scripts/perf-baseline.json
+
+# 后端测试的探针截图/调试图（_ 开头一律不入库）
+apps/backend/test/_*.png
+# 无头验收脚本以 apps/backend 为工作目录跑时落下的证据图（T152 起统一改落临时工件目录，这条兜底防回潮）
+apps/backend/_*.png
+# QA 报告与产物夹（本地产物·非源码）
+qa_artifacts/
+qa_reports/_*
+
+# CI 工作流：这里**故意不留任何忽略规则**（T151·2026-09-10 取消原先的 `.github/workflows/`）。
+#   原委：早先推送令牌缺 workflow 授权域，就把整个目录忽略掉「先绕过去」——代价是
+#   .github/workflows/verify.yml 从没进过库，干净克隆里根本没有它，于是**所有检查只在一台开发机上跑**，
+#   而且它被忽略着，连 `git status` 都不吭声，漏了也没人看得见。
+#   现在改回入库：工作流文件随仓库走，换台机器/干净克隆都能跑同一套门禁。
+#   谁要再把这条加回来，先想清楚「远端检查会静默消失」这个代价——
+#   regression-packaging.test.ts 的 T151 那条门禁正盯着这一点，加回来当场变红。
+
+# 根目录 QA 报告与探针截图残留（验收产物，不入库）
+# 注意：这里必须写成 /qa_reports/*（内容级）而不是 /qa_reports/（目录级）——
+#   目录级忽略会让 git 根本不下探该目录，下面那行 ! 白名单就永远不生效（2026-09-05 隔离仓实测确认）。
+/qa_reports/*
+# 例外：verify 门禁结果 json 入库（T61·每次根验证的可追溯证据，required 全绿有据可查）
+!/qa_reports/verify-*.json
+/test/
+
+# 黑盒/验收产物（截图/报告/CSV 等）——只留痕本机，不进版本库
+test-artifacts/
+
+# 监督器写在启动页同目录的「上次退出」静态记录（T11·运行产物，不入库）
+/last-exit.js
+/launch-port.js
+
+# 内置《通用培训课件生成程序》的依赖（构建时 npm install，不进仓库）
+tools/training-deck/node_modules/
+tools/training-deck/模板/输出/
+tools/training-deck/示例/*/输出/
+
+
+# 引擎本地安装留下的包信息、媒体链测试跑出来的临时产物（开发物，不入库）
+engine/*.egg-info/
+engine/tests/_media_chain_artifacts/

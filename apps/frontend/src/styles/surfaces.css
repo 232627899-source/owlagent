@@ -1,0 +1,384 @@
+/* 桌面、触屏和 Teleport 弹窗共用。内容预览、代码和画布使用各自的排版。 */
+/* 键盘焦点是贴着控件的一圈半透明蓝。 */
+:where(button, a, summary, [tabindex]):focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--primary-fill) 62%, transparent);
+  outline-offset: 1px;
+}
+/* 整行能点开的标题没有自己的圆角，焦点圈不能画成直角框。 */
+:where(summary:focus-visible, button[aria-expanded]:focus-visible) { border-radius: 6px; }
+:where(button, label, summary, input, textarea, select) { -webkit-tap-highlight-color: transparent; }
+:where(button, summary) { touch-action: manipulation; }
+
+[data-sheet], .sub-card, .share-box, .qr-box, .runvars-card, .tedit-box, .cf-card, .tl-card, .pp-panel {
+  min-width: 0;
+  max-width: 100%;
+  max-height: min(90dvh, 980px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  border: 0; /* 边线画在阴影里，圆角处不会露出双线 */
+  border-radius: var(--ui-panel-radius);
+  background: var(--dialog-surface);
+  box-shadow: var(--ui-shadow);
+  font-size: var(--font-control);
+  line-height: 1.58;
+  color: var(--fg);
+}
+[data-sheet], .sub-card {
+  padding: 0 var(--ui-gutter) var(--ui-gutter);
+  scroll-padding-block: 78px 24px;
+}
+.sub-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: var(--overlay-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(8px, 2vw, 22px);
+}
+.sub-card { width: min(570px, 100%); }
+.sub-card.wide { width: min(730px, 100%); }
+:is([data-sheet],.sub-card,.qr-box,.share-box,.tedit-box) .ph {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+:is([data-sheet],.sub-card,.qr-box,.share-box,.tedit-box) .ph > :is(strong, .ph-left):first-child { margin-right: auto; }
+:is([data-sheet],.sub-card) > .ph {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  flex-shrink: 0;
+  margin: 0 calc(-1 * var(--ui-gutter)) 18px;
+  padding: 11px calc(var(--ui-gutter) - 6px) 11px var(--ui-gutter);
+  min-height: 62px;
+  background: var(--dialog-surface);
+  border-bottom: 1px solid var(--line-soft);
+}
+:is([data-sheet],.sub-card,.qr-box,.share-box,.tedit-box) .ph strong,
+.pp-head strong, .cf-card .cf-title, .tl-card .tl-title {
+  color: var(--fg);
+  font-size: var(--ui-title);
+  font-weight: 600;
+  letter-spacing: .01em;
+  text-wrap: balance;
+  line-height: 1.4;
+  min-width: 0;
+}
+:is([data-sheet],.sub-card,.qr-box,.share-box,.tedit-box) .ph .x,
+.pp-head .pp-close, .tl-card .tl-x, .runvars-card .x {
+  order: -1; /* 关闭统一在左上角，读屏和 Tab 顺序仍排在最后 */
+  flex: none;
+  width: 30px;
+  height: 30px;
+  margin: 0 4px 0 -4px;
+  border-radius: 50%;
+  color: var(--fg-dim);
+  background: var(--chip-bg);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  border: none;
+  font-size: 16px;
+  font-weight: 400;
+}
+:is([data-sheet],.sub-card,.qr-box,.share-box,.tedit-box) .ph .x:hover,
+.pp-head .pp-close:hover, .tl-card .tl-x:hover, .runvars-card .x:hover { background: var(--chip-hover); color: var(--fg); }
+:is([data-sheet],.sub-card,.qr-box,.share-box,.tedit-box) .ph .x svg { width: 14px; height: 14px; }
+:where([data-sheet],.sub-card,.tedit-box,.share-box,.qr-box) .hint {
+  font-size: var(--font-caption);
+  color: var(--fg-dim);
+  margin: 0 0 16px;
+  line-height: 1.7;
+  text-wrap: pretty;
+}
+:where([data-sheet],.sub-card,.qr-box,.share-box,.tedit-box) .err {
+  color: var(--danger);
+  font-size: var(--font-caption);
+  margin: 0 0 12px;
+  overflow-wrap: anywhere;
+}
+:where([data-sheet],.sub-card,.qr-box,.share-box,.tedit-box) .empty {
+  color: var(--fg-dim);
+  text-align: center;
+  padding: 26px 12px;
+  text-wrap: pretty;
+}
+:is([data-sheet],.sub-card) .empty.rich { padding: clamp(22px,5vh,46px) 16px; }
+:is([data-sheet],.sub-card) .empty .rt { font-size: 16px; font-weight: 550; color: var(--fg); margin: 0 0 7px; }
+:is([data-sheet],.sub-card) .empty .rs { color: var(--fg-dim); line-height: 1.7; margin: 0 auto; max-width: 32em; }
+:where([data-sheet],.sub-card) :is(.form,.frow,.field,.item,.list,.row,.body,.ph-left,.cfg,.sec,.fcol) {
+  min-width: 0;
+}
+:where([data-sheet],.sub-card) .list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+:where([data-sheet],.sub-card) .item {
+  border-radius: var(--ui-radius);
+  padding: 15px 16px;
+  background: var(--tile-bg);
+}
+:where([data-sheet],.sub-card) .form {
+  border-radius: var(--ui-radius);
+  background: var(--tile-bg);
+  padding: 16px;
+  margin-bottom: 16px;
+}
+:where([data-sheet],.sub-card) .form:last-child { margin-bottom: 0; }
+:where([data-sheet],.sub-card) .frow { margin-bottom: 14px; }
+:is([data-sheet],.sub-card,.runvars-card) :is(.frow,.fcol) > label:not([class]),
+:is([data-sheet],.sub-card) .field > .lbl {
+  font-size: var(--font-caption);
+  color: var(--fg);
+  font-weight: 550;
+}
+:where([data-sheet],.sub-card,.runvars-card,.share-box) .factions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+:is([data-sheet],.sub-card,.runvars-card) .factions > .mini.ok { order: 9; } /* 确定在最右，取消在它左边 */
+:is([data-sheet],.sub-card) :is(.iops,.acts,.actions,.factions,.ops,.ihead,.btns) {
+  flex-wrap: wrap;
+  min-width: 0;
+  row-gap: 8px;
+}
+:is([data-sheet],.sub-card,.runvars-card,.share-box,.tedit-box,.cf-card,.tl-card,.pp-panel)
+  :where(button, textarea, select, input, pre, img) { max-width: 100%; min-width: 0; }
+:is([data-sheet],.sub-card,.runvars-card,.share-box,.tedit-box,.tl-card,.pp-panel) :is(input:not([type]),input:is([type="text"],[type="search"],[type="url"],[type="password"],[type="email"],[type="number"],[type="date"],[type="time"]),textarea,select):not([hidden]) {
+  color: var(--fg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--control-radius);
+  background-color: var(--input-bg);
+  font-size: var(--font-control);
+  line-height: 1.5;
+  padding: 6px 11px;
+  min-height: 36px;
+  font-family: inherit;
+}
+/* 下拉框的箭头自己画：系统自带的贴着右边线，三个系统还各不相同。 */
+:is([data-sheet],.sub-card,.runvars-card,.share-box,.tedit-box,.tl-card,.pp-panel,.nav-dialog,.rpa-page) :is(select,input[type="x"]):not(.category-select,[multiple]):not([hidden]) {
+  appearance: none;
+  padding-right: 30px;
+  background-image: var(--select-arrow);
+  background-repeat: no-repeat;
+  background-position: right 11px center;
+}
+:is([data-sheet],.sub-card,.runvars-card,.share-box,.tedit-box,.tl-card,.pp-panel) :is(input:not([type]),input:is([type="text"],[type="search"],[type="url"],[type="password"],[type="email"],[type="number"],[type="date"],[type="time"]),textarea,select):not([hidden]):focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: var(--focus-ring);
+  border-color: color-mix(in srgb, var(--primary-fill) 70%, transparent);
+}
+/* 右边的「显示」「清除」按钮叠在框里，字要让开。写得长是为了压过上面输入框那条。 */
+:is([data-sheet],.sub-card,.tedit-box) :is(.key-wrap,.pwd-wrap,.skill-search-wrap) :is(input:not([type]),input:is([type="text"],[type="search"],[type="url"],[type="password"],[type="email"],[type="number"],[type="date"],[type="time"]),textarea,select):not([hidden]) { padding-right: 64px; }
+:where([data-sheet],.sub-card,.share-box,.qr-box,.tedit-box,.runvars-card,.tl-card) .mini {
+  flex: 0 0 auto;
+  border: 1px solid transparent;
+  background: var(--chip-bg);
+  padding: 5px 14px;
+  color: var(--fg);
+  font-size: var(--font-caption);
+  cursor: pointer;
+}
+:is([data-sheet],.sub-card,.share-box,.qr-box,.tedit-box,.runvars-card,.tl-card) .mini {
+  min-height: 32px;
+  border-radius: var(--button-radius);
+  font-size: var(--font-caption);
+  font-weight: 500;
+  line-height: 1.4;
+  text-shadow: none;
+}
+:is([data-sheet],.sub-card,.share-box,.qr-box,.tedit-box) .mini:not(:disabled):hover { background: var(--chip-hover); }
+:is([data-sheet],.sub-card) .mini:is(.ok,.on,.pinned) {
+  background: color-mix(in srgb, var(--primary-fill) 14%, transparent);
+  border-color: transparent;
+  color: var(--action-ink);
+}
+/* 悬停换成灰底，蓝字压在上面不够清楚，字一起换成正文色。用 :where 是为了不压过面板自己写的蓝底白字按钮。 */
+:is([data-sheet],.sub-card) .mini:is(.ok,.on,.pinned):where(:not(:disabled)):hover { color: var(--fg); }
+:is([data-sheet],.sub-card) .mini.danger { color: var(--danger); background: color-mix(in srgb,var(--danger) 9%,transparent); border-color: transparent; }
+:is([data-sheet],.sub-card) .mini.danger:not(:disabled):hover { background: color-mix(in srgb,var(--danger) 11%,transparent); }
+/* 问过之后真正执行删除的那一下，用实心红。 */
+:is([data-sheet],.sub-card) .mini.danger.go, :is([data-sheet],.sub-card) .mini.danger.go:not(:disabled):hover { color: #fff; background: var(--danger-fill); }
+:is([data-sheet],.sub-card) .factions .mini { min-height: 36px; font-size: var(--font-control); } /* 取消和确定一样高 */
+:is([data-sheet],.sub-card) .factions .mini.ok,
+:is([data-sheet],.sub-card) .add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 7px 18px;
+  margin: 0;
+  border: none;
+  border-radius: var(--button-radius);
+  color: #fff;
+  background: var(--primary-fill);
+  font-size: var(--font-control);
+  font-weight: 500;
+  cursor: pointer;
+  text-shadow: none;
+}
+:is([data-sheet],.sub-card) .add { margin-bottom: 16px; }
+/* 有的面板把 .add 写成描边样式，字是蓝的。悬停换成深蓝底时字要一起换白，否则看不清。 */
+:is([data-sheet],.sub-card) :is(.add,.factions .mini.ok):hover:not(:disabled) { background: var(--primary-hover); color: #fff; }
+:is([data-sheet],.sub-card) :is(button:disabled,input:disabled,select:disabled) { cursor: not-allowed; }
+:is([data-sheet],.sub-card,.share-box,.qr-box,.tedit-box) :is(.mini,.add):disabled { opacity: .5; }
+/* 分组导航保留完整文字。窄屏换成两列或三列，不把标签截成单字。 */
+[data-sheet] :is(.tabs,.mtabs,.skill-tabs,.sound-subs,.view-tabs) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  padding: 2px;
+  gap: 2px;
+  margin: 0 0 18px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--chip-bg);
+  overflow: visible;
+}
+[data-sheet] :is(.tabs,.mtabs,.skill-tabs,.sound-subs) :is(.tab,.mtab,.tabbtn,.skill-tab,.sound-sub) {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  padding: 5px 10px;
+  min-width: 0;
+  min-height: 30px;
+  margin: 0;
+  font-size: var(--font-caption);
+  font-weight: 450;
+  color: var(--fg);
+  white-space: normal;
+  text-wrap: balance;
+  line-height: 1.45;
+  cursor: pointer;
+}
+[data-sheet] :is(.tabs,.mtabs,.skill-tabs,.sound-subs) button:is(.on,.active,[aria-selected="true"]) {
+  background: var(--segment-on);
+  box-shadow: var(--segment-shadow);
+  color: var(--fg);
+  font-weight: 600;
+}
+[data-sheet] .pathrow { flex-wrap: wrap; gap: 8px; }
+[data-sheet] .pathrow .pathin { min-width: 0; flex: 1 1 135px; }
+[data-sheet] .pathrow .browse-btn { max-width: 100%; }
+[data-sheet] .fkb .plabel { color: var(--fg); }
+[data-sheet] :is(.phelp,.note,.desc,.sub,.pmeta,.muted,.dim,.field-hint,.meta,.help) {
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+}
+@media (max-width: 700px) {
+  .home .overlay:not(.nav-dialog), .sub-overlay {
+    padding: max(6px, env(safe-area-inset-top)) 6px max(6px, env(safe-area-inset-bottom));
+    align-items: center;
+  }
+  [data-sheet].panel, .sub-overlay .sub-card, .overlay .pp-panel {
+    width: 100%;
+    max-width: 100%;
+    max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    border-radius: 15px;
+  }
+  :is([data-sheet],.sub-card) > .ph { margin-bottom: 14px; min-height: 56px; padding-block: 6px; }
+  :is([data-sheet],.sub-card,.qr-box,.share-box) .ph .x { width: 40px; height: 40px; }
+  :is([data-sheet],.sub-card) :is(.form,.item) { padding: 12px; }
+  :is([data-sheet],.sub-card) .mini { min-height: 40px; padding: 7px 12px; }
+  :is([data-sheet],.sub-card) .factions { flex-wrap: wrap; }
+  :is([data-sheet],.sub-card) :is(.in,textarea,select) { min-width: 0; max-width: 100%; }
+  [data-sheet] :is(.tabs,.mtabs,.skill-tabs,.sound-subs) {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    margin-bottom: 14px;
+  }
+  [data-sheet="memory"] .tabs, [data-sheet] .mtabs, [data-sheet="studio"] .tabs {
+    grid-template-columns: repeat(3,minmax(0,1fr));
+  }
+  [data-sheet] :is(.tabs,.mtabs,.skill-tabs,.sound-subs) :is(.tab,.mtab,.tabbtn,.skill-tab,.sound-sub) {
+    padding: 7px 3px;
+    min-height: 40px;
+  }
+  [data-sheet] .pathrow .plabel { flex: 1 0 100%; }
+  [data-sheet] .pathrow .pathin { width: 0; flex: 1 1 0; }
+}
+@media (max-height: 600px) {
+  :is([data-sheet="knowledge"],[data-sheet="gateway-access"]).panel { padding-bottom: min(14px,var(--ui-gutter)); }
+}
+@media (max-height: 510px) {
+  [data-sheet].panel, .sub-overlay .sub-card { max-height: calc(100dvh - 16px); }
+  :is([data-sheet],.sub-card) > .ph { position: static; min-height: 48px; }
+}
+
+
+[data-sheet] .hint, [data-sheet] .form :is(.note,.help,.tip,.subhint),
+[data-sheet] :is(.rm-desc,.nd-desc,.ae-desc) {
+  color: var(--fg-dim); font-size: var(--font-caption); line-height: 1.7;
+}
+[data-sheet="memory"] .switch-card > .toggle { flex: none; min-height: 36px; align-items: center; }
+[data-sheet="memory"] .switch-card > :first-child { min-width: 0; overflow-wrap: anywhere; }
+[data-sheet="memory"] :is(.recall-mode,.auto-extract,.near-dup) {
+  padding: 16px 0; margin: 0; background: none; border: none; border-top: 1px solid var(--line-soft); border-radius: 0;
+}
+[data-sheet="memory"] :is(.rm-title,.nd-title,.ae-title) { font-size: 15px; font-weight: 550; margin-bottom: 5px; }
+[data-sheet="memory"] .rm-chip { min-height: 36px; border-radius: var(--control-radius); padding-inline: 14px; }
+.rm-desc summary { color: var(--action-ink); cursor: pointer; padding: 5px 0; }
+@media(max-width: 700px) {
+  [data-sheet].panel :is(.tabs,.mtabs,.skill-tabs,.sound-subs) { display: grid; }
+  [data-sheet="knowledge"].panel .tabs, [data-sheet="skills"].panel .skill-tabs { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  [data-sheet="memory"].panel .tabs, [data-sheet].panel .mtabs { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}
+
+/* 弹出菜单：半透明底、细边线。条目指到哪行哪行变蓝，写在各菜单自己的样式里。 */
+.menu-surface {
+  border: 0;
+  border-radius: var(--menu-radius);
+  background: var(--material);
+  -webkit-backdrop-filter: var(--material-blur);
+  backdrop-filter: var(--material-blur);
+  box-shadow: var(--menu-shadow);
+}
+
+/* 触屏上手指要点得准。输入框的字不小于 16px，否则手机浏览器点一下会放大整页。 */
+@media (hover: none) {
+  :is([data-sheet],.sub-card,.runvars-card,.share-box,.tedit-box,.tl-card,.pp-panel) :is(input:not([type]),input:is([type="text"],[type="search"],[type="url"],[type="password"],[type="email"],[type="number"],[type="date"],[type="time"]),textarea,select):not([hidden]) {
+    min-height: 44px;
+    font-size: max(16px, var(--font-control));
+  }
+  :is([data-sheet],.sub-card,.share-box,.qr-box,.tedit-box,.runvars-card,.tl-card) :is(.mini,.add,.factions .mini.ok) { min-height: 40px; }
+  [data-sheet] :is(.tabs,.mtabs,.skill-tabs,.sound-subs) :is(.tab,.mtab,.tabbtn,.skill-tab,.sound-sub) { min-height: 40px; }
+  :is([data-sheet],.sub-card,.qr-box,.share-box,.tedit-box) .ph .x,
+  .pp-head .pp-close, .tl-card .tl-x, .runvars-card .x { width: 40px; height: 40px; }
+}
+
+/* Windows 高对比度模式会抹掉阴影和底色，弹窗、菜单和提示条要补上边框，才看得出边界。
+   新加的弹层在这里登记。前面的 :root 不能省，要压过各组件自己写的 border: 0。 */
+@media (forced-colors: active) {
+  :root :is(
+    [data-sheet], .sub-card, .share-box, .qr-box, .runvars-card, .tedit-box, .cf-card, .tl-card, .pp-panel,
+    .nav-dialog .panel, .overlay > .panel, .account-page, .model-dialog, .kb-batch, .kb-editor, .ie-dialog, .share-card,
+    .gallery-panel, .diff-modal, .tour-ring, .tour-card, .cr-wb-panel, .cv, .bd, .pe, .pe-wait-card, .run-pane.drawer-open, .palette.drawer-open,
+    .menu-surface, .workspace-actions, .message-actions, .mb-pop, .assist-pop, .sqm-pop, .cs-ctx, .card-menu, .bar-more-menu, .language-status,
+    .se-clipmenu, .se-openpanel, .img-menu, .cr-options, .pe-pagemenu, .pe-pop, .model-options, .varsug, .keys-pop, .tool-tip-pop,
+    .toast, .cr-toast, .toast-pill, .save-error, .mb-bar > .mb-err, .batch-card, .rec-return-chip, .se-src-missing, .se-cue-full
+  ) { border: 1px solid CanvasText; }
+  /* 选中了哪个页签、哪一段，平时靠底色看。开关和选项列表自己有标记，不用再画。 */
+  :root :is(button, [role="tab"], [role="radio"]):is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]):not([role="switch"], [role="option"], :has(.switch), :focus-visible) {
+    outline: 2px solid Highlight; outline-offset: -2px;
+  }
+  /* 颜色本身就是内容的，照原样显示：主题缩略图、字幕、出稿样张。 */
+  :root :is(.sample, .se-subtitle, .dp-page, .swatch:is(.light, .dark), .preview:is(.light, .dark)) { forced-color-adjust: none; }
+}

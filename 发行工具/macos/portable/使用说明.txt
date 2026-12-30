@@ -1,0 +1,57 @@
+OwlAgent · Mac 便携版 / Portable macOS edition
+
+macOS 14 及以上。Apple 芯片请选择 arm64，Intel 芯片请选择 x64。
+本包内含 Node.js、Python 和核心依赖。没有经过 Apple 公证。请核对发布页的
+SHA-256 值。若系统无法验证发布者，请停止并核对来源，保留系统安全设置。
+
+首次使用
+1. 把对应芯片的 tar.gz 解压到个人目录，保留 OwlAgent 整个文件夹。
+   如选择配套安装脚本，它会把主包校验并安装到 ~/Applications/OwlAgent-QA22。
+2. 双击 OwlAgent.command 启动，默认访问 http://127.0.0.1:8787 。
+   在登录页或工作区选择中文或 English。用户数据保存在 ~/.owlagent。
+   停止时请在此目录打开终端，运行 ./OwlAgent.command stop 。
+3. 双击 Install-components.command 选择安装的目录和可选组件。
+   不选任何组件时，核心程序也可以独立运行。使用 --help 可查看离线导入选项。
+
+云服务器模式
+先停止正在运行的旧版服务。双击 OwlAgent-server.command，核对提示再确认。
+服务只监听本机 127.0.0.1:18787，使用 ~/.owlagent-server 保存数据。
+请先在本机修改首次登录密码。远程使用需自行配置受信任的 HTTPS 反向代理。
+按 Ctrl+C 结束服务。此入口不会注册系统服务或修改防火墙。
+
+升级与验收
+停止旧版本并备份两个数据目录。把同架构的新版本解压到新目录，确认能启动后
+再清理旧程序。升级不需要复制应用目录的内容。旧版本读取新数据前请恢复匹配
+的备份。不要同时启动指向相同数据目录的两个版本。
+在授权的 Mac 或 macOS 虚拟机中，使用普通用户执行 ./Verify-on-macOS.command。
+它会核对包和运行库，使用临时主目录检查服务启动、页面和停止。请先释放 18787。
+本次公开包已交叉检查，尚未在 macOS 真机上验收。
+
+English
+
+Requires macOS 14 or later. Choose arm64 for Apple silicon or x64 for Intel.
+Node.js, Python and core libraries are bundled. This build has no Apple
+notarization. Verify its SHA-256 against the release before using it.
+If macOS cannot verify the publisher, check the source and keep system protections on.
+
+Extract the matching archive to a folder you own. Keep the entire OwlAgent
+folder together. Open OwlAgent.command for the desktop interface. The default
+URL is http://127.0.0.1:8787. Pick your language on the sign-in page or in
+the workspace. Desktop data lives in ~/.owlagent. To stop, open Terminal in
+this folder and run ./OwlAgent.command stop. For optional dependencies, run
+Install-components.command. Use --help to see local import options.
+
+For the server, open OwlAgent-server.command and confirm the mode. It runs
+in the foreground on 127.0.0.1:18787 and keeps data in ~/.owlagent-server.
+Change the initial password locally before setting up a trusted HTTPS reverse
+proxy for remote access. Stop the server with Ctrl+C.
+
+To upgrade, stop the old version, back up both data folders and extract the new
+build separately. Keep the previous program until you verify the upgrade. If you
+need to revert, use a matching backup. Always run just one copy per data folder.
+
+For acceptance on a Mac or macOS VM, free port 18787 first. As a standard user,
+run ./Verify-on-macOS.command from this folder. It checks files and dependencies,
+then starts and stops a test instance with an isolated home directory. This
+portable build has been cross-checked. Native macOS acceptance is still pending.
+

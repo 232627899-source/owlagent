@@ -1,0 +1,392 @@
+{
+  "schema": 1,
+  "version": "QA22",
+  "core": [
+    {
+      "path": "app/apps/backend/node_modules/onnxruntime-node/bin/napi-v6/win32/x64/onnxruntime.dll",
+      "sha256": "508c362f5673483dd3a086379c392795b2e42d10d5e6f3f90ebd7ac21c97af67"
+    },
+    {
+      "path": "app/apps/backend/node_modules/onnxruntime-node/bin/napi-v6/win32/x64/onnxruntime_binding.node",
+      "sha256": "ddd428464069b84414d34ec1796c7c2a69c33a976e4b0390692629e394f92fa1"
+    },
+    {
+      "path": "app/node_modules/@img/sharp-win32-x64/lib/sharp-win32-x64-0.35.6.node",
+      "sha256": "3933d113bc5653963df1243ee35ee7ee35ec88fbcb6d9e59e8c2e84bd09246a9"
+    },
+    {
+      "path": "runtime/node/concrt140.dll",
+      "sha256": "2405355f0a58067b258f8df33c327e3a3d716eaac5a3a5aebb757842d85bd376"
+    },
+    {
+      "path": "runtime/node/msvcp140.dll",
+      "sha256": "0f885b509a685d2bbfa652fed26b5fb31d88fbdab0a978c641d1c7b8aa460aa9"
+    },
+    {
+      "path": "runtime/node/msvcp140_1.dll",
+      "sha256": "bfad5aef4c63a669e3c140655cdfdf395b6c979b400a447bd5dcb65ed8826c3d"
+    },
+    {
+      "path": "runtime/node/msvcp140_2.dll",
+      "sha256": "3ea06f0ee098b4823cb79599df3780e7f23cce52c19aac31d2a0d47efe33a5e9"
+    },
+    {
+      "path": "runtime/node/msvcp140_atomic_wait.dll",
+      "sha256": "640b2aefced484d0368eea5bdd06addd0658a3a70a49256e560d6923b404a479"
+    },
+    {
+      "path": "runtime/node/msvcp140_codecvt_ids.dll",
+      "sha256": "f2069a52880ec885ee7f0511186100eb7fada0411a2b4948fafea7735b878a18"
+    },
+    {
+      "path": "runtime/node/node.exe",
+      "sha256": "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e"
+    },
+    {
+      "path": "runtime/node/vccorlib140.dll",
+      "sha256": "19839407c3fdbc824e5bce189bf68ddf8097f12ec28b757797ffa0415c144ddd"
+    },
+    {
+      "path": "runtime/node/vcomp140.dll",
+      "sha256": "95d4ce4a6802d1e18b5e0e1722cc30ea72ca7e033f83828f05c0b7b993fe7cbf"
+    },
+    {
+      "path": "runtime/node/vcruntime140.dll",
+      "sha256": "d5e4d9a3e835fa679450145d6a7d94e36573a509317111904d9b3712c30d9066"
+    },
+    {
+      "path": "runtime/node/vcruntime140_1.dll",
+      "sha256": "1f2d41c4aa5db0bc33ebf7b66d72943a817d7ce6cbe880502a9403823633093f"
+    },
+    {
+      "path": "runtime/node/vcruntime140_threads.dll",
+      "sha256": "219915cf20822f34d5e7c1fdd4e21ae7f3396881096c51036225fb8f84b47afa"
+    },
+    {
+      "path": "runtime/python/Lib/site-packages/PIL/__init__.py",
+      "sha256": "3fffff8502f4b59ca61d39cce713d55ffef046954262fce1abac3e97f3803734"
+    },
+    {
+      "path": "runtime/python/Lib/site-packages/docx/__init__.py",
+      "sha256": "fcda35a3fee0a7c9e2b09713a74b274cea562a2b28dcc2f9250d4e05bd074012"
+    },
+    {
+      "path": "runtime/python/Lib/site-packages/openpyxl/__init__.py",
+      "sha256": "b36b17729f138575c7b3035287e52e422e411eca1ab2e7335328cd373d15ba97"
+    },
+    {
+      "path": "runtime/python/Lib/site-packages/pptx/__init__.py",
+      "sha256": "5cbabf88d062a399cd8d03e6986c700bc189647bd5d7404ba9130244301e519c"
+    },
+    {
+      "path": "runtime/python/python.exe",
+      "sha256": "4942b86a6597e5aee0128daa00050ed79bc21f6e709a78eb19cbfeb0c2f39ac9"
+    },
+    {
+      "path": "runtime/python/python314.dll",
+      "sha256": "0f9857ffdfe010fe6b99328d58c2e3c7472ce75f336bf9c2ad9bd5bca3bce700"
+    },
+    {
+      "path": "runtime/python/python314.zip",
+      "sha256": "5a7a66daf1a2c2e3c8d7a4a0d095685ec301efc3ef28cc2419e3041bf5729b65"
+    }
+  ],
+  "modules": [
+    {
+      "id": "browser",
+      "roots": [
+        "app/本地多模态/engines/chromium"
+      ],
+      "requiredBytes": 1415577600,
+      "probes": [
+        {
+          "path": "app/本地多模态/engines/chromium/chrome.exe",
+          "sha256": [
+            "85b7753e121e8883140983fff0078dff89a7a751de780506201befbc35b8904b"
+          ]
+        },
+        {
+          "path": "app/本地多模态/engines/chromium/chrome.dll",
+          "sha256": [
+            "92112eb1393946bbf4efbb90294664ac4a6cf1e143a1139f817f5c606e8d2ce3"
+          ]
+        },
+        {
+          "path": "app/本地多模态/engines/chromium/chrome_elf.dll",
+          "sha256": [
+            "b9b512b644ce9722bd99e2d2f0d6919efdd247096d621ee7a8747d3557de22d1"
+          ]
+        },
+        {
+          "path": "app/本地多模态/engines/chromium/resources.pak",
+          "sha256": [
+            "f12cb0ab3ced948734f81d7a2ec9e2d2f62965d39ca66fce8aba4928e5f1df29"
+          ]
+        }
+      ],
+      "sources": [
+        {
+          "name": "chrome-win64.zip",
+          "version": "161.0.8219.4",
+          "urls": [
+            "https://storage.googleapis.com/chrome-for-testing-public/161.0.8219.4/win64/chrome-win64.zip",
+            "https://cdn.playwright.dev/builds/cft/161.0.8219.4/win64/chrome-win64.zip"
+          ],
+          "bytes": 332079351,
+          "sha256": "9d85b561e6bcf0e5997a7abc86ace7187acfa6aca82f7808e21434bd16044af9",
+          "kind": "zip",
+          "prefix": "chrome-win64",
+          "target": "app/本地多模态/engines/chromium"
+        }
+      ],
+      "legacy": {
+        "bytes": 340514141,
+        "sha256": "11c6ba06558cf3ae511c5d5b6b99d2772a128a6eb46d1e5d2d15ebd7c4e19ce4",
+        "roots": [
+          "app/本地多模态/engines/chromium"
+        ]
+      }
+    },
+    {
+      "id": "media",
+      "roots": [
+        "app/本地多模态/engines/ffmpeg"
+      ],
+      "requiredBytes": 943718400,
+      "probes": [
+        {
+          "path": "app/本地多模态/engines/ffmpeg/ffmpeg.exe",
+          "sha256": [
+            "09948d4cdd0650da6ff5a87577469f2a218dc2615ae379f8f734d24c49de0f73",
+            "943fb4f3be0e00b59b266dcc29c9936334d8e562215a55019525e5ce42f1ae99"
+          ]
+        },
+        {
+          "path": "app/本地多模态/engines/ffmpeg/ffprobe.exe",
+          "sha256": [
+            "a6618e99bb58869ded3c6f37b53aa1a8d701c3591dbb7b5b317d47369c112be2",
+            "fc3d15f6b984f3e7a1a4bc3cfc32cde6181b11307d4204dc750dba58dcee6463"
+          ]
+        }
+      ],
+      "sources": [
+        {
+          "name": "ffmpeg-n9.1-7-gb19b76de55-win64-gpl-9.1.zip",
+          "version": "9.1",
+          "urls": [
+            "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-win64-gpl-9.1.zip",
+            "https://api.github.com/repos/FFmpeg-Builds/FFmpeg-Builds/releases/assets/812654829"
+          ],
+          "bytes": 204967991,
+          "sha256": "9eed0a1d7afe36f2ecb44c03104a545c62ef87cc017f7d862ea18bffe0204a14",
+          "kind": "zip",
+          "prefix": "ffmpeg-n9.1-7-gb19b76de55-win64-gpl-9.1",
+          "target": "app/本地多模态/engines/ffmpeg"
+        }
+      ],
+      "legacy": {
+        "bytes": 174850168,
+        "sha256": "c08c7fce259620297157ea8eb593c806531ec2ddb2f41a348ecc9b0f7d566c48",
+        "roots": [
+          "app/本地多模态/engines/ffmpeg"
+        ]
+      }
+    },
+    {
+      "id": "office",
+      "roots": [
+        "app/vendor/libreoffice",
+        "app/vendor/poppler"
+      ],
+      "requiredBytes": 2726297600,
+      "probes": [
+        {
+          "path": "app/vendor/libreoffice/program/soffice.exe",
+          "sha256": [
+            "3aeb1080d40bc82596f36ea4dd75019ab6aadad676e73d348c355396a464537a",
+            "8dd71df323c71c4fe7f976d8e8a20f70f4d630df1fec2cd5dd5aececd098a3b3"
+          ]
+        },
+        {
+          "path": "app/vendor/libreoffice/program/soffice.bin",
+          "sha256": [
+            "655d3283e86cf6fc9ffdee5edbc592722fb4381085aa447db4ae669eb03b7b3d",
+            "cb08cffda137256a95e3802c13476dd96f0f6310cb6f3e186621d8f73d7c2fa1"
+          ]
+        },
+        {
+          "path": "app/vendor/poppler/Library/bin/pdfinfo.exe",
+          "sha256": [
+            "0824a83354a331469be7d0c2ab3691af46bef6ed89799cbdc5fb532dc4886c72"
+          ]
+        },
+        {
+          "path": "app/vendor/poppler/Library/bin/pdftotext.exe",
+          "sha256": [
+            "eedb0417a5a70eae7901151cb1a8902d7890187c4bd0535ca54e2c3924584db5"
+          ]
+        },
+        {
+          "path": "app/vendor/poppler/Library/bin/pdftoppm.exe",
+          "sha256": [
+            "0c7853d56bc7a0679417b2f84d58608c1c381c4ec712b07c8e4e29d36582f67e"
+          ]
+        }
+      ],
+      "sources": [
+        {
+          "name": "LibreOffice_26.8.4_Win_x86-64.msi",
+          "version": "26.8.4",
+          "urls": [
+            "https://download.documentfoundation.org/libreoffice/stable/26.8.4/win/x86_64/LibreOffice_26.8.4_Win_x86-64.msi",
+            "https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.4.1/win/x86_64/LibreOffice_26.8.4.1_Win_x86-64.msi"
+          ],
+          "bytes": 376360960,
+          "sha256": "ee44cbdb322e78eb730ccc4f6a3363443f71918b8ac7970dd3297a44da4588db",
+          "kind": "msi",
+          "prefix": "",
+          "target": "app/vendor/libreoffice"
+        },
+        {
+          "name": "Release-26.09.0-0.zip",
+          "version": "26.09.0-0",
+          "urls": [
+            "https://github.com/oschwartz10612/poppler-windows/releases/download/v26.09.0-0/Release-26.09.0-0.zip"
+          ],
+          "bytes": 43709956,
+          "sha256": "7a6f256a0ddf7536182246a5733331bf4677cbcc34f4663774947ad34556c8d0",
+          "kind": "zip",
+          "prefix": "poppler-26.09.0",
+          "target": "app/vendor/poppler"
+        }
+      ],
+      "legacy": {
+        "bytes": 306403349,
+        "sha256": "4d71474e9520aedf62fc17b24f95642a3f813d8696f00b773ae77c5177282804",
+        "roots": [
+          "app/vendor/libreoffice",
+          "app/vendor/poppler",
+          "app/vendor/manifest.json",
+          "app/vendor/licenses",
+          "app/vendor/pdf-reader"
+        ]
+      }
+    },
+    {
+      "id": "chat",
+      "roots": [
+        "app/本地多模态/engines/local-chat",
+        "启动离线对话.cmd"
+      ],
+      "requiredBytes": 2778726400,
+      "probes": [
+        {
+          "path": "app/本地多模态/engines/local-chat/runtime/llama-server.exe",
+          "sha256": [
+            "825a22aa521b7ef4c607350712e0888b8ba1ec7ed89a5ddcfa57232d1702b67c"
+          ]
+        },
+        {
+          "path": "app/本地多模态/engines/local-chat/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+          "sha256": [
+            "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"
+          ]
+        },
+        {
+          "path": "app/本地多模态/engines/local-chat/start-local-chat.ps1",
+          "sha256": [
+            "5e722c3b90fb9334a65b1fe2d2d0a59d07f4a3de64d68195649edc5b7de97bd9"
+          ]
+        },
+        {
+          "path": "启动离线对话.cmd",
+          "sha256": [
+            "09d72e94807c2f022e5784f8bfcb7d1786c0d30352f36310187a1fd737197e67"
+          ]
+        }
+      ],
+      "sources": [],
+      "legacy": {
+        "bytes": 1108664909,
+        "sha256": "8351763b42ed7be92670ea9a1c1eea2fe39950b1f42fe4f3d700aec81c772f41",
+        "roots": [
+          "app/本地多模态/engines/local-chat",
+          "启动离线对话.cmd"
+        ]
+      }
+    },
+    {
+      "id": "voice",
+      "roots": [
+        "app/本地多模态/engines/asr-python",
+        "app/本地多模态/models/kokoro",
+        "app/本地多模态/models/sense-voice",
+        "app/本地多模态/engines/tts_server.py",
+        "app/本地多模态/engines/asr_gpu_server.py",
+        "app/本地多模态/engines/start_speech.py",
+        "app/本地多模态/engines/download_tts_model.py",
+        "app/本地多模态/engines/下载语音合成模型.cmd"
+      ],
+      "requiredBytes": 3565158400,
+      "probes": [
+        {
+          "path": "app/本地多模态/engines/asr-python/python.exe",
+          "sha256": [
+            "3cce33d75d6fdae4e004d0bdf149320b3147482a9caf370079dcb9c191a1b260"
+          ]
+        },
+        {
+          "path": "app/本地多模态/engines/tts_server.py",
+          "sha256": [
+            "25d1cbcb1d2eedaaa0596ad25cc3a5b075acf8ef7aebc05578a48060937bf01c"
+          ]
+        },
+        {
+          "path": "app/本地多模态/engines/asr_gpu_server.py",
+          "sha256": [
+            "a9ab6b709f3710da0fff79fbf01088ae66291bce7d70f9263b7dd71dd052a226"
+          ]
+        },
+        {
+          "path": "app/本地多模态/models/kokoro/kokoro-v1.1-zh.onnx",
+          "sha256": [
+            "eefec708cbc7aba8e8129b5c2f7cb92e1fe7d281af1e1dd451592d9ff0714a0d"
+          ]
+        },
+        {
+          "path": "app/本地多模态/models/kokoro/voices-v1.1-zh.bin",
+          "sha256": [
+            "14cb6186c99e4f6016871405f62046c5df863ae27465cbdc4ee08be7dd703acd"
+          ]
+        },
+        {
+          "path": "app/本地多模态/models/sense-voice/model.onnx",
+          "sha256": [
+            "977016bd9c79f9eb343430b5cc305e07ab64d5212dff41b0dcfa1694bee9a8cb"
+          ]
+        },
+        {
+          "path": "app/本地多模态/models/sense-voice/tokens.txt",
+          "sha256": [
+            "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc"
+          ]
+        }
+      ],
+      "sources": [],
+      "legacy": {
+        "bytes": 1331171617,
+        "sha256": "3e6926469be707571dcba361372c1a400739d4c89f65fcbca5b42b6c77853603",
+        "roots": [
+          "app/本地多模态/engines/asr-python",
+          "app/本地多模态/models/kokoro",
+          "app/本地多模态/models/sense-voice",
+          "app/本地多模态/engines/tts_server.py",
+          "app/本地多模态/engines/asr_gpu_server.py",
+          "app/本地多模态/engines/start_speech.py",
+          "app/本地多模态/engines/download_tts_model.py",
+          "app/本地多模态/engines/下载语音合成模型.cmd"
+        ]
+      }
+    }
+  ]
+}

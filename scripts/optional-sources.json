@@ -1,0 +1,823 @@
+{
+  "_说明": [
+    "macOS / Linux 可选组件的来源清单，install-optional.mjs 只从这里取地址。改版本时 bytes 与 sha256 必须来自发布方，或实际下载后计算；digest 写明是哪一种。",
+    "地址按顺序试；GitHub 与模型仓库的地址都不通时，再试 mirrors 里的镜像。不管从哪下载，大小和 sha256 都要对得上才会用。",
+    "minimum 是系统最低版本；组件里另写的那一份取自官方二进制实际引用的 glibc 符号版本。"
+  ],
+  "version": 1,
+  "checkedAt": "2026-12-23",
+  "mirrors": {
+    "https://github.com/": [
+      "https://gh-proxy.com/https://github.com/",
+      "https://ghfast.top/https://github.com/"
+    ],
+    "https://huggingface.co/": [
+      "https://hf-mirror.com/"
+    ]
+  },
+  "minimum": {
+    "glibc": "2.28",
+    "macos": "14.0"
+  },
+  "files": {
+    "ffmpeg-darwin-arm64": {
+      "name": "ffmpeg-9.1-darwin-arm64.zip",
+      "bytes": 28623086,
+      "sha256": "1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1",
+      "digest": "发布方的 .sha256 文件",
+      "urls": [
+        "https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffmpeg.zip"
+      ]
+    },
+    "ffprobe-darwin-arm64": {
+      "name": "ffprobe-9.1-darwin-arm64.zip",
+      "bytes": 28541295,
+      "sha256": "6ef2df5f575042923a28537ab37adf936f28bf3e7b85de23a1447ed447ec1dbd",
+      "digest": "发布方的 .sha256 文件",
+      "urls": [
+        "https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffprobe.zip"
+      ]
+    },
+    "ffmpeg-darwin-x64": {
+      "name": "ffmpeg-9.1-darwin-x64.zip",
+      "bytes": 34064287,
+      "sha256": "35b3d82cccc2c1d644d49d15f5e57eb913a08ef68f798042c90eecec62c51f1e",
+      "digest": "发布方的 .sha256 文件",
+      "urls": [
+        "https://ffmpeg.martin-riedl.de/download/macos/amd64/1795212433_9.1/ffmpeg.zip"
+      ]
+    },
+    "ffprobe-darwin-x64": {
+      "name": "ffprobe-9.1-darwin-x64.zip",
+      "bytes": 33959464,
+      "sha256": "41ca7b7cba7992e33f1da3f1bf54db8ec103a4d387b1bfac3162062e8b1074ad",
+      "digest": "发布方的 .sha256 文件",
+      "urls": [
+        "https://ffmpeg.martin-riedl.de/download/macos/amd64/1795212433_9.1/ffprobe.zip"
+      ]
+    },
+    "ffmpeg-linux-x64": {
+      "name": "ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-9.1.tar.xz",
+      "bytes": 64532092,
+      "sha256": "1baa4ab43583a6c9882e7c7e61ed3bf16f8f09254c9a4265d616c30fe1fdf173",
+      "digest": "GitHub 发布页登记的摘要",
+      "urls": [
+        "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-9.1.tar.xz"
+      ]
+    },
+    "ffmpeg-linux-arm64": {
+      "name": "ffmpeg-n9.1-7-gb19b76de55-linuxarm64-gpl-9.1.tar.xz",
+      "bytes": 54513760,
+      "sha256": "4d1269102e02fc809d6564c8c914b955e8210c7cda4a0ae6abaa8601a6388c0f",
+      "digest": "GitHub 发布页登记的摘要，并已实际下载核对",
+      "urls": [
+        "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linuxarm64-gpl-9.1.tar.xz"
+      ]
+    },
+    "libreoffice-darwin-arm64": {
+      "name": "LibreOffice_26.8.4_MacOS_aarch64.dmg",
+      "bytes": 300784028,
+      "sha256": "f12ba7fd6704a3c18b0db57aeccdb6b2e7f5dd324226450866ac2c5ceaf0c5ae",
+      "digest": "发布方的 .sha256 文件",
+      "urls": [
+        "https://download.documentfoundation.org/libreoffice/stable/26.8.4/mac/aarch64/LibreOffice_26.8.4_MacOS_aarch64.dmg",
+        "https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.4.1/mac/aarch64/LibreOffice_26.8.4.1_MacOS_aarch64.dmg"
+      ]
+    },
+    "libreoffice-darwin-x64": {
+      "name": "LibreOffice_26.8.4_MacOS_x86-64.dmg",
+      "bytes": 311893504,
+      "sha256": "c0600e14f6bc3187b4edeacb770ddbfd6d63ed9f5b8ce27581e9b02e139ce946",
+      "digest": "发布方的 .sha256 文件",
+      "urls": [
+        "https://download.documentfoundation.org/libreoffice/stable/26.8.4/mac/x86_64/LibreOffice_26.8.4_MacOS_x86-64.dmg",
+        "https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.4.1/mac/x86_64/LibreOffice_26.8.4.1_MacOS_x86-64.dmg"
+      ]
+    },
+    "libreoffice-linux-x64": {
+      "name": "LibreOffice_26.8.4_Linux_x86-64_deb.tar.gz",
+      "bytes": 222768289,
+      "sha256": "85f94dd96f82406b84270e3818666ef3a906a5963105fcf4c8e7724d3e6bff75",
+      "digest": "发布方的 .sha256 文件",
+      "urls": [
+        "https://download.documentfoundation.org/libreoffice/stable/26.8.4/deb/x86_64/LibreOffice_26.8.4_Linux_x86-64_deb.tar.gz",
+        "https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.4.1/deb/x86_64/LibreOffice_26.8.4.1_Linux_x86-64_deb.tar.gz"
+      ]
+    },
+    "libreoffice-linux-arm64": {
+      "name": "LibreOffice_26.8.4_Linux_aarch64_deb.tar.gz",
+      "bytes": 210465428,
+      "sha256": "8e9b795a09cd27ada8c588e2427485b6fa69d2bd672a733f0811e798b949bc86",
+      "digest": "发布方的 .sha256 文件",
+      "urls": [
+        "https://download.documentfoundation.org/libreoffice/stable/26.8.4/deb/aarch64/LibreOffice_26.8.4_Linux_aarch64_deb.tar.gz",
+        "https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.4.1/deb/aarch64/LibreOffice_26.8.4.1_Linux_aarch64_deb.tar.gz"
+      ]
+    },
+    "chrome-darwin-arm64": {
+      "name": "chrome-mac-arm64-161.0.8219.4.zip",
+      "bytes": 203772932,
+      "sha256": "8a19ebf4f00a0c1a45565d5bdba8d256dcdca26c1abc467515b01e0ad95a85bf",
+      "digest": "实际下载计算；MD5 与下载服务器给出的一致",
+      "urls": [
+        "https://storage.googleapis.com/chrome-for-testing-public/161.0.8219.4/mac-arm64/chrome-mac-arm64.zip",
+        "https://cdn.playwright.dev/builds/cft/161.0.8219.4/mac-arm64/chrome-mac-arm64.zip"
+      ]
+    },
+    "chrome-darwin-x64": {
+      "name": "chrome-mac-x64-161.0.8219.4.zip",
+      "bytes": 216682386,
+      "sha256": "4409170ff479014c6404d35de9bb9cee90406d3b3454dfadb5a367981fc27c5b",
+      "digest": "实际下载计算；MD5 与下载服务器给出的一致",
+      "urls": [
+        "https://storage.googleapis.com/chrome-for-testing-public/161.0.8219.4/mac-x64/chrome-mac-x64.zip",
+        "https://cdn.playwright.dev/builds/cft/161.0.8219.4/mac-x64/chrome-mac-x64.zip"
+      ]
+    },
+    "chrome-linux-x64": {
+      "name": "chrome-linux64-161.0.8219.4.zip",
+      "bytes": 218035902,
+      "sha256": "bab3d35844e4db61a3393fef2347fb6c8f41d2e8a5eaafb2aa87e4696684d859",
+      "digest": "实际下载计算；MD5 与下载服务器给出的一致",
+      "urls": [
+        "https://storage.googleapis.com/chrome-for-testing-public/161.0.8219.4/linux64/chrome-linux64.zip",
+        "https://cdn.playwright.dev/builds/cft/161.0.8219.4/linux64/chrome-linux64.zip"
+      ]
+    },
+    "chrome-linux-arm64": {
+      "name": "chrome-linux-arm64-161.0.8219.4.zip",
+      "bytes": 210960393,
+      "sha256": "bf01cb7c4e50570e919d53017cd5f546c65879fe7c68ff84698ef836b2944174",
+      "digest": "实际下载计算；MD5 与下载服务器给出的一致",
+      "urls": [
+        "https://storage.googleapis.com/chrome-for-testing-public/161.0.8219.4/linux-arm64/chrome-linux-arm64.zip",
+        "https://cdn.playwright.dev/builds/cft/161.0.8219.4/linux-arm64/chrome-linux-arm64.zip"
+      ]
+    },
+    "python-darwin-arm64": {
+      "name": "cpython-3.12.16+20261215-aarch64-apple-darwin-install_only_stripped.tar.gz",
+      "bytes": 22754654,
+      "sha256": "608715a9847420a9928bdf8d2fb8138b85fdd688880a5f957c25513160597255",
+      "digest": "GitHub 发布页登记的摘要",
+      "urls": [
+        "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-aarch64-apple-darwin-install_only_stripped.tar.gz"
+      ]
+    },
+    "python-darwin-x64": {
+      "name": "cpython-3.12.16+20261215-x86_64-apple-darwin-install_only_stripped.tar.gz",
+      "bytes": 22298272,
+      "sha256": "c6383b7e07bfda82bde259e716b1a66b57e794601bc883c4a60a14d5685fa995",
+      "digest": "GitHub 发布页登记的摘要",
+      "urls": [
+        "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-x86_64-apple-darwin-install_only_stripped.tar.gz"
+      ]
+    },
+    "python-linux-x64": {
+      "name": "cpython-3.12.16+20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+      "bytes": 31010528,
+      "sha256": "482ab7e324d42b0701f9ae88a8a86e9591b84a9a89d69e91d760796474609aad",
+      "digest": "GitHub 发布页登记的摘要",
+      "urls": [
+        "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
+      ]
+    },
+    "python-linux-arm64": {
+      "name": "cpython-3.12.16+20261215-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz",
+      "bytes": 27197460,
+      "sha256": "377068f63325422b75679c9c1b3f9a73d5630ea545b289cfe4bc6b969dfd1c20",
+      "digest": "GitHub 发布页登记的摘要",
+      "urls": [
+        "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz"
+      ]
+    },
+    "jieba": {
+      "name": "jieba-0.42.1.tar.gz",
+      "bytes": 19214172,
+      "sha256": "055ca12f62674fafed09427f176506079bc135638a14e23e25be909131928db2",
+      "digest": "PyPI 登记的摘要，并已实际下载核对",
+      "urls": [
+        "https://files.pythonhosted.org/packages/c6/cb/18eeb235f833b726522d7ebed54f2278ce28ba9438e3135ab0278d9792a2/jieba-0.42.1.tar.gz"
+      ]
+    },
+    "sense-voice-model": {
+      "name": "model.int8.onnx",
+      "bytes": 239233841,
+      "sha256": "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51",
+      "digest": "模型仓库登记的摘要",
+      "urls": [
+        "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07/model.int8.onnx"
+      ]
+    },
+    "sense-voice-tokens": {
+      "name": "tokens.txt",
+      "bytes": 315894,
+      "sha256": "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc",
+      "digest": "实际下载计算（地址锁定在固定提交）",
+      "urls": [
+        "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07/tokens.txt"
+      ]
+    },
+    "kokoro-model": {
+      "name": "kokoro-v1.1-zh.onnx",
+      "bytes": 325506167,
+      "sha256": "859f9ded9f53be16c24857cdab3254a45da53c3afd5ba6ef134c7de3f822e326",
+      "digest": "GitHub 发布页登记的摘要",
+      "urls": [
+        "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.1-zh.onnx"
+      ]
+    },
+    "kokoro-voices": {
+      "name": "voices-v1.1-zh.bin",
+      "bytes": 53815880,
+      "sha256": "14cb6186c99e4f6016871405f62046c5df863ae27465cbdc4ee08be7dd703acd",
+      "digest": "实际下载计算（发布页没有登记摘要）",
+      "urls": [
+        "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/voices-v1.1-zh.bin"
+      ]
+    },
+    "kokoro-config": {
+      "name": "config.json",
+      "bytes": 3228,
+      "sha256": "bc333efa5ce4ceff433c8c8e5d027a1eca0166001e4e4a62bea2d26ff7a46890",
+      "digest": "实际下载计算（两个地址内容一致）",
+      "urls": [
+        "https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh/resolve/01e7505bd6a7a2ac4975463114c3a7650a9f7218/config.json",
+        "https://modelscope.cn/models/hexgrad/Kokoro-82M-v1.1-zh/resolve/master/config.json"
+      ]
+    },
+    "llama-darwin-arm64": {
+      "name": "llama-b13678-bin-macos-arm64.tar.gz",
+      "bytes": 17906539,
+      "sha256": "5c14ab308d839fd1ae14aa9a81704d376faac7eb34a2a1b7e2a4e79b928332c0",
+      "digest": "GitHub 发布页登记的摘要",
+      "urls": [
+        "https://github.com/ggml-org/llama.cpp/releases/download/b13678/llama-b13678-bin-macos-arm64.tar.gz"
+      ]
+    },
+    "llama-linux-x64": {
+      "name": "llama-b13678-bin-ubuntu-x64.tar.gz",
+      "bytes": 24821060,
+      "sha256": "8b2d4ac1c4d03bf7b31e847bc091919c155cc63f5ec5f1d0d744651b6c680316",
+      "digest": "GitHub 发布页登记的摘要",
+      "urls": [
+        "https://github.com/ggml-org/llama.cpp/releases/download/b13678/llama-b13678-bin-ubuntu-x64.tar.gz"
+      ]
+    },
+    "llama-linux-arm64": {
+      "name": "llama-b13678-bin-ubuntu-arm64.tar.gz",
+      "bytes": 20252495,
+      "sha256": "f04a32b42b7b561d39693649dc4280f7bf71db24e29fae363d5093ad43d1fedd",
+      "digest": "GitHub 发布页登记的摘要",
+      "urls": [
+        "https://github.com/ggml-org/llama.cpp/releases/download/b13678/llama-b13678-bin-ubuntu-arm64.tar.gz"
+      ]
+    },
+    "chat-model": {
+      "name": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+      "bytes": 1117320736,
+      "sha256": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+      "digest": "模型仓库登记的摘要，与 Windows 组件所用的一致",
+      "urls": [
+        "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf"
+      ]
+    }
+  },
+  "modules": {
+    "media": {
+      "version": "9.1",
+      "license": "GPL-3.0（FFmpeg，含 x264 / x265）",
+      "unpackedBytes": 280000000,
+      "places": [
+        "engines/ffmpeg"
+      ],
+      "steps": {
+        "darwin-arm64": [
+          {
+            "file": "ffmpeg-darwin-arm64",
+            "unpack": "zip",
+            "to": "engines/ffmpeg",
+            "pick": {
+              "ffmpeg": "ffmpeg"
+            }
+          },
+          {
+            "file": "ffprobe-darwin-arm64",
+            "unpack": "zip",
+            "to": "engines/ffmpeg",
+            "pick": {
+              "ffprobe": "ffprobe"
+            }
+          }
+        ],
+        "darwin-x64": [
+          {
+            "file": "ffmpeg-darwin-x64",
+            "unpack": "zip",
+            "to": "engines/ffmpeg",
+            "pick": {
+              "ffmpeg": "ffmpeg"
+            }
+          },
+          {
+            "file": "ffprobe-darwin-x64",
+            "unpack": "zip",
+            "to": "engines/ffmpeg",
+            "pick": {
+              "ffprobe": "ffprobe"
+            }
+          }
+        ],
+        "linux-x64": [
+          {
+            "file": "ffmpeg-linux-x64",
+            "unpack": "tar.xz",
+            "strip": 1,
+            "to": "engines/ffmpeg",
+            "pick": {
+              "bin/ffmpeg": "ffmpeg",
+              "bin/ffprobe": "ffprobe",
+              "LICENSE.txt": "LICENSE.txt"
+            }
+          }
+        ],
+        "linux-arm64": [
+          {
+            "file": "ffmpeg-linux-arm64",
+            "unpack": "tar.xz",
+            "strip": 1,
+            "to": "engines/ffmpeg",
+            "pick": {
+              "bin/ffmpeg": "ffmpeg",
+              "bin/ffprobe": "ffprobe",
+              "LICENSE.txt": "LICENSE.txt"
+            }
+          }
+        ]
+      },
+      "need": [
+        "engines/ffmpeg/ffmpeg",
+        "engines/ffmpeg/ffprobe"
+      ],
+      "try": [
+        [
+          "engines/ffmpeg/ffmpeg",
+          "-hide_banner",
+          "-version"
+        ],
+        [
+          "engines/ffmpeg/ffprobe",
+          "-hide_banner",
+          "-version"
+        ]
+      ]
+    },
+    "browser": {
+      "version": "161.0.8219.4",
+      "license": "BSD-3-Clause 及 Chrome 服务条款（Chrome for Testing）",
+      "unpackedBytes": 480000000,
+      "places": [
+        "engines/chromium"
+      ],
+      "steps": {
+        "darwin-arm64": [
+          {
+            "file": "chrome-darwin-arm64",
+            "unpack": "zip",
+            "strip": 1,
+            "to": "engines/chromium"
+          }
+        ],
+        "darwin-x64": [
+          {
+            "file": "chrome-darwin-x64",
+            "unpack": "zip",
+            "strip": 1,
+            "to": "engines/chromium"
+          }
+        ],
+        "linux-x64": [
+          {
+            "file": "chrome-linux-x64",
+            "unpack": "zip",
+            "strip": 1,
+            "to": "engines/chromium"
+          }
+        ],
+        "linux-arm64": [
+          {
+            "file": "chrome-linux-arm64",
+            "unpack": "zip",
+            "strip": 1,
+            "to": "engines/chromium"
+          }
+        ]
+      },
+      "need": {
+        "darwin": [
+          "engines/chromium/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+        ],
+        "linux": [
+          "engines/chromium/chrome"
+        ]
+      },
+      "try": {
+        "darwin": [],
+        "linux": [
+          [
+            "engines/chromium/chrome",
+            "--version"
+          ]
+        ]
+      }
+    },
+    "office": {
+      "version": "26.8.4",
+      "license": "MPL-2.0（LibreOffice）",
+      "unpackedBytes": 900000000,
+      "minimum": {
+        "linux-x64": {
+          "glibc": "2.34"
+        },
+        "linux-arm64": {
+          "glibc": "2.34"
+        }
+      },
+      "places": [
+        "vendor/libreoffice"
+      ],
+      "steps": {
+        "darwin-arm64": [
+          {
+            "file": "libreoffice-darwin-arm64",
+            "unpack": "dmg",
+            "app": "LibreOffice.app",
+            "to": "vendor/libreoffice"
+          }
+        ],
+        "darwin-x64": [
+          {
+            "file": "libreoffice-darwin-x64",
+            "unpack": "dmg",
+            "app": "LibreOffice.app",
+            "to": "vendor/libreoffice"
+          }
+        ],
+        "linux-x64": [
+          {
+            "file": "libreoffice-linux-x64",
+            "unpack": "debs",
+            "root": "opt/libreoffice26.8",
+            "to": "vendor/libreoffice"
+          },
+          {
+            "program": "本地多模态/engines/fonts/NotoSansSC-Regular.otf",
+            "to": "vendor/libreoffice/share/fonts/truetype/NotoSansSC-Regular.otf"
+          },
+          {
+            "program": "本地多模态/engines/fonts/NotoSansSC-Light.ttf",
+            "to": "vendor/libreoffice/share/fonts/truetype/NotoSansSC-Light.ttf"
+          }
+        ],
+        "linux-arm64": [
+          {
+            "file": "libreoffice-linux-arm64",
+            "unpack": "debs",
+            "root": "opt/libreoffice26.8",
+            "to": "vendor/libreoffice"
+          },
+          {
+            "program": "本地多模态/engines/fonts/NotoSansSC-Regular.otf",
+            "to": "vendor/libreoffice/share/fonts/truetype/NotoSansSC-Regular.otf"
+          },
+          {
+            "program": "本地多模态/engines/fonts/NotoSansSC-Light.ttf",
+            "to": "vendor/libreoffice/share/fonts/truetype/NotoSansSC-Light.ttf"
+          }
+        ]
+      },
+      "need": {
+        "darwin": [
+          "vendor/libreoffice/LibreOffice.app/Contents/MacOS/soffice"
+        ],
+        "linux": [
+          "vendor/libreoffice/program/soffice"
+        ]
+      },
+      "try": {
+        "darwin": [
+          [
+            "vendor/libreoffice/LibreOffice.app/Contents/MacOS/soffice",
+            "--headless",
+            "--version"
+          ]
+        ],
+        "linux": [
+          [
+            "vendor/libreoffice/program/soffice",
+            "--headless",
+            "--version"
+          ]
+        ]
+      }
+    },
+    "voice": {
+      "version": "2026.12",
+      "license": "Apache-2.0（Kokoro、sherpa-onnx、SenseVoice 模型许可见模型仓库）、GPL-3.0（espeak-ng、phonemizer）",
+      "unpackedBytes": 1100000000,
+      "places": [
+        "engines/asr-python",
+        "models/sense-voice",
+        "models/kokoro"
+      ],
+      "steps": {
+        "darwin-arm64": [
+          {
+            "file": "python-darwin-arm64",
+            "unpack": "tar.gz",
+            "strip": 1,
+            "to": "engines/asr-python"
+          },
+          {
+            "pip": "speech",
+            "to": "engines/asr-python"
+          },
+          {
+            "file": "jieba",
+            "unpack": "tar.gz",
+            "strip": 1,
+            "to": "engines/asr-python/lib/python3.12/site-packages",
+            "keep": "jieba"
+          },
+          {
+            "file": "sense-voice-model",
+            "to": "models/sense-voice/model.int8.onnx"
+          },
+          {
+            "file": "sense-voice-tokens",
+            "to": "models/sense-voice/tokens.txt"
+          },
+          {
+            "file": "kokoro-model",
+            "to": "models/kokoro/kokoro-v1.1-zh.onnx"
+          },
+          {
+            "file": "kokoro-voices",
+            "to": "models/kokoro/voices-v1.1-zh.bin"
+          },
+          {
+            "file": "kokoro-config",
+            "to": "models/kokoro/config.json"
+          }
+        ],
+        "darwin-x64": [
+          {
+            "file": "python-darwin-x64",
+            "unpack": "tar.gz",
+            "strip": 1,
+            "to": "engines/asr-python"
+          },
+          {
+            "pip": "speech",
+            "to": "engines/asr-python"
+          },
+          {
+            "file": "jieba",
+            "unpack": "tar.gz",
+            "strip": 1,
+            "to": "engines/asr-python/lib/python3.12/site-packages",
+            "keep": "jieba"
+          },
+          {
+            "file": "sense-voice-model",
+            "to": "models/sense-voice/model.int8.onnx"
+          },
+          {
+            "file": "sense-voice-tokens",
+            "to": "models/sense-voice/tokens.txt"
+          },
+          {
+            "file": "kokoro-model",
+            "to": "models/kokoro/kokoro-v1.1-zh.onnx"
+          },
+          {
+            "file": "kokoro-voices",
+            "to": "models/kokoro/voices-v1.1-zh.bin"
+          },
+          {
+            "file": "kokoro-config",
+            "to": "models/kokoro/config.json"
+          }
+        ],
+        "linux-x64": [
+          {
+            "file": "python-linux-x64",
+            "unpack": "tar.gz",
+            "strip": 1,
+            "to": "engines/asr-python"
+          },
+          {
+            "pip": "speech",
+            "to": "engines/asr-python"
+          },
+          {
+            "file": "jieba",
+            "unpack": "tar.gz",
+            "strip": 1,
+            "to": "engines/asr-python/lib/python3.12/site-packages",
+            "keep": "jieba"
+          },
+          {
+            "file": "sense-voice-model",
+            "to": "models/sense-voice/model.int8.onnx"
+          },
+          {
+            "file": "sense-voice-tokens",
+            "to": "models/sense-voice/tokens.txt"
+          },
+          {
+            "file": "kokoro-model",
+            "to": "models/kokoro/kokoro-v1.1-zh.onnx"
+          },
+          {
+            "file": "kokoro-voices",
+            "to": "models/kokoro/voices-v1.1-zh.bin"
+          },
+          {
+            "file": "kokoro-config",
+            "to": "models/kokoro/config.json"
+          }
+        ],
+        "linux-arm64": [
+          {
+            "file": "python-linux-arm64",
+            "unpack": "tar.gz",
+            "strip": 1,
+            "to": "engines/asr-python"
+          },
+          {
+            "pip": "speech",
+            "to": "engines/asr-python"
+          },
+          {
+            "file": "jieba",
+            "unpack": "tar.gz",
+            "strip": 1,
+            "to": "engines/asr-python/lib/python3.12/site-packages",
+            "keep": "jieba"
+          },
+          {
+            "file": "sense-voice-model",
+            "to": "models/sense-voice/model.int8.onnx"
+          },
+          {
+            "file": "sense-voice-tokens",
+            "to": "models/sense-voice/tokens.txt"
+          },
+          {
+            "file": "kokoro-model",
+            "to": "models/kokoro/kokoro-v1.1-zh.onnx"
+          },
+          {
+            "file": "kokoro-voices",
+            "to": "models/kokoro/voices-v1.1-zh.bin"
+          },
+          {
+            "file": "kokoro-config",
+            "to": "models/kokoro/config.json"
+          }
+        ]
+      },
+      "need": [
+        "engines/asr-python/bin/python3",
+        "models/sense-voice/model.int8.onnx",
+        "models/sense-voice/tokens.txt",
+        "models/kokoro/kokoro-v1.1-zh.onnx",
+        "models/kokoro/voices-v1.1-zh.bin",
+        "models/kokoro/config.json"
+      ],
+      "try": [
+        [
+          "engines/asr-python/bin/python3",
+          "-I",
+          "-c",
+          "import fastapi, uvicorn, numpy, onnxruntime, sherpa_onnx, espeakng_loader, jieba; from kokoro_onnx import Kokoro; from misaki import zh; print(sherpa_onnx.__version__)"
+        ]
+      ]
+    },
+    "chat": {
+      "version": "b13678",
+      "license": "MIT（llama.cpp）、Apache-2.0（Qwen2.5-1.5B-Instruct）",
+      "unpackedBytes": 1200000000,
+      "minimum": {
+        "linux-x64": {
+          "glibc": "2.34"
+        },
+        "linux-arm64": {
+          "glibc": "2.38"
+        }
+      },
+      "places": [
+        "engines/local-chat"
+      ],
+      "steps": {
+        "darwin-arm64": [
+          {
+            "file": "llama-darwin-arm64",
+            "unpack": "tar.gz",
+            "strip": 1,
+            "to": "engines/local-chat/runtime"
+          },
+          {
+            "file": "chat-model",
+            "to": "engines/local-chat/qwen2.5-1.5b-instruct-q4_k_m.gguf"
+          }
+        ],
+        "linux-x64": [
+          {
+            "file": "llama-linux-x64",
+            "unpack": "tar.gz",
+            "strip": 1,
+            "to": "engines/local-chat/runtime"
+          },
+          {
+            "file": "chat-model",
+            "to": "engines/local-chat/qwen2.5-1.5b-instruct-q4_k_m.gguf"
+          }
+        ],
+        "linux-arm64": [
+          {
+            "file": "llama-linux-arm64",
+            "unpack": "tar.gz",
+            "strip": 1,
+            "to": "engines/local-chat/runtime"
+          },
+          {
+            "file": "chat-model",
+            "to": "engines/local-chat/qwen2.5-1.5b-instruct-q4_k_m.gguf"
+          }
+        ]
+      },
+      "unsupported": {
+        "darwin-x64": "上游已经不再发布 Intel 芯片的 Mac 版。可以自己安装 llama-server（brew install llama.cpp），程序会自动找到；装在别处的用环境变量 OWLAGENT_LLAMA_SERVER 指定"
+      },
+      "need": [
+        "engines/local-chat/runtime/llama-server",
+        "engines/local-chat/qwen2.5-1.5b-instruct-q4_k_m.gguf"
+      ],
+      "try": [
+        [
+          "engines/local-chat/runtime/llama-server",
+          "--version"
+        ]
+      ]
+    }
+  },
+  "pip": {
+    "speech": {
+      "_说明": "语音服务的依赖锁：四个平台同一组版本，摘要取自 PyPI。只装现成的轮子，不在用户机器上编译。jieba 只有源码包，是纯 Python，单独解开放进去。",
+      "downloadBytes": 99000000,
+      "requirements": [
+        "addict==2.4.0 --hash=sha256:249bb56bbfd3cdc2a004ea0ff4c2b6ddc84d53bc2194761636eb314d5cfa5dfc",
+        "annotated-doc==0.0.7 --hash=sha256:6bc31bbbec6dfaaedc1676dbc11dbda96fe22a2b5c400e9ebad113fec44a9dc6",
+        "annotated-types==0.8.0 --hash=sha256:f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0",
+        "anyio==4.16.0 --hash=sha256:c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026",
+        "attrs==26.1.0 --hash=sha256:c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309",
+        "click==8.5.1 --hash=sha256:8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37",
+        "cloudpickle==3.1.3 --hash=sha256:1654f4f18e416447210a63c5c25a135d65a292156aa5fa519dfa4baf7726dddb",
+        "cn2an==0.5.24 --hash=sha256:3d57d862a56133070ba6a737b8095bfc94716b41b7684e7a98d2d5b049495db7",
+        "coloredlogs==15.0.1 --hash=sha256:612ee75c546f53e92e70049c9dbfcc18c935a2b9a53b66085ce9ef6a6e5c0934",
+        "dlinfo==2.0.0 --hash=sha256:b32cc18e3ea67c0ca9ca409e5b41eed863bd1363dbc9dd3de90fedf11b61e7bc",
+        "espeakng-loader==0.2.4 --hash=sha256:08721baf27d13d461f6be6eed9a65277e70d68234ff484fd8b9897b222cdcb6d --hash=sha256:b77477ae2ddf62a748e04e49714eabb2f3a24f344166200b00539083bd669904 --hash=sha256:d1e798141b46a050cdb75fcf3c17db969bb2c40394f3f4a48910655d547508b9 --hash=sha256:d27cdca31112226e7299d8562e889d3e38a1e48055c9ee381b45d669072ee59f",
+        "fastapi==0.168.3 --hash=sha256:8e53f25ff06f116f30b2478938bce798b8456b2c0ae0d3ef91939ae423226fcb",
+        "flatbuffers==26.12.11 --hash=sha256:d66fbef33012bcb895eed8254f91ced8c3d5ef4ed6019ae3fe96195edd53e6b3",
+        "h11==0.16.0 --hash=sha256:63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86",
+        "humanfriendly==10.1 --hash=sha256:4b81ab6caae69668d04ba85f5446bf193a96e98ecc585ed211043892e912ac87",
+        "idna==3.22 --hash=sha256:31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4",
+        "joblib==1.6.0 --hash=sha256:3dbbf9f6e4b592a2357b854608e980fe6390d131d7a82f011a377ef2ebef7aba",
+        "kokoro-onnx==0.6.1 --hash=sha256:50c8de4950d601df41428ee5462a48c8a78bef441bf671f2492e070ef44d8a32",
+        "misaki==0.9.4 --hash=sha256:90e2eeb169786c014c429e5058d2ea6bcd02d651f2a24450ba6c9ffc0f8da15a",
+        "mpmath==1.3.0 --hash=sha256:a0b2b9fe80bbcd81a6647ff13108738cfb482d481d826cc0e02f5b35e5c88d2c",
+        "numpy==2.5.5 --hash=sha256:704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507 --hash=sha256:7da9a248f149cfbb220c6da964a59c8d051d516704f7758acfb81eb382a05d97 --hash=sha256:a0750f2156d53446caca85663d0b65d67214e1664b9050454a731ea1418d176a --hash=sha256:a3856a97e48ed8371c680fb04120b99fbcc29f2076ebe6dc3deb34f77947c5ca --hash=sha256:b96e9ee49ccbdb5676359f852a4497f7a9c5df6c377d8877f5330d6fd3ff42e4 --hash=sha256:f5e8603f0892d1b848e12124863b5b29af72383ee9b25ddc6fe4967d4c1ee6ef",
+        "onnxruntime==1.23.2 --hash=sha256:0f9b4ae77f8e3c9bee50c27bc1beede83f786fe1d52e99ac85aa8d65a01e9b77 --hash=sha256:218295a8acae83905f6f1aed8cacb8e3eb3bd7513a13fe4ba3b2664a19fc4a6b --hash=sha256:76ff670550dc23e58ea9bc53b5149b99a44e63b34b524f7b8547469aaa0dcb8c --hash=sha256:b8f029a6b98d3cf5be564d52802bb50a8489ab73409fa9db0bf583eabb7c2321",
+        "opentelemetry-api==1.46.2 --hash=sha256:fabde235081afc2c5a5203d5df75e15297720295c423a6258ac729b60d6ac15e",
+        "ordered-set==4.1.0 --hash=sha256:046e1132c71fcf3330438a539928932caf51ddbc582496833e23de611de14562",
+        "packaging==26.4 --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2",
+        "phonemizer==3.6.0 --hash=sha256:efb0703d3204f334756cafc9c97390c588446469c69214af4092836ca128cbab",
+        "proces==0.1.7 --hash=sha256:308325bbc96877263f06e57e5e9c760c4b42cc722887ad60be6b18fc37d68762",
+        "protobuf==7.37.1 --hash=sha256:4bd055200f6efc2ce1a7bdfc73c9849092b2c12b3a3f6be4d39cc1d1c4a7331d --hash=sha256:bd78ca54d30a0569dafd4230d20891906145c06a98343e83bf71b186fca81417 --hash=sha256:c494ba8431716cae99d878cf5c7bacb778e4037b0da3c9b060e93e799705801b --hash=sha256:e68478a816f168492354ee05fea56fd114ecf3d19014a9e8bd2afb15ecb82713",
+        "pydantic==2.14.4 --hash=sha256:653a2ad9f6d8858529c77c72717d0ea991d6c6837fe683246b2f4b2bbfc3fadc",
+        "pydantic-core==2.50.5 --hash=sha256:07a62d44515d674d750cfd86b7ce1dd93111be870f378d7c27b37aeb78d0cb4a --hash=sha256:24d23de96195ff9637e5940a7fbde3bea6a355b26fb5f491737dd803aa5d5a93 --hash=sha256:470bbc2495367f60d3ca849a8039e4c164701d10637e7743f4427d92651bdb6d --hash=sha256:a9bcf23628860d5a90cacdc188ee3b7d0547a38eb985214f03e7002a6ca0e558",
+        "pypinyin==0.55.0 --hash=sha256:d53b1e8ad2cdb815fb2cb604ed3123372f5a28c6f447571244aca36fc62a286f",
+        "pypinyin-dict==0.9.0 --hash=sha256:10cfbe40af87d704b867533177be8cd72837da9e224755dd275798e88097067a",
+        "regex==2026.12.19 --hash=sha256:41373e7c1eb89d2a3e1447cd6e0825231892f1b93e45c0e8147a3ba85a24a671 --hash=sha256:8720ddeef8f3565e3d65b56f02c4d880d561160c3af0e33ca4d0243cf4170365 --hash=sha256:9b2c14356473e044153e9ace989b9c10f64e0dce26bd6b919f2e799727e51ba7 --hash=sha256:de0634dd758ebf554ba93c73c9e1a2759987be0ef59fb7822a04636ac33100d2 --hash=sha256:fcf58c8eaaa38451e9152c1d1a5a627393b58ac863bffcda207fb07474af4dea",
+        "sherpa-onnx==2.0.4 --hash=sha256:78749e5e696ab34ba624890faa74c675f5d665aab4c74cc9f0edd0d17d8185f4 --hash=sha256:7b36dccf08068325026bd5424213c531620a2439b0e3486d8846e21a024d7210 --hash=sha256:8ec2a24f41c9a7d2f0d46ceb063d2d79e001bd395b1268f748b47f3bafa1589a --hash=sha256:c1925192e4407892b842a92e0a720f6700d6fb282122c08a74ad119ee3a960c4 --hash=sha256:dbb49c69ee015104d1369d0a420e0b67d3b62b8ce450ac796f48af7f3662216f",
+        "sherpa-onnx-core==2.0.4 --hash=sha256:085a997fd0d12f1b0dcc98c72dfeed8127be31d88399fb28122c524cb4585698 --hash=sha256:a3660eb06de68740740877fc9362ef871f2ea37f9bc4b9daf1b6309f5ede54a0 --hash=sha256:aa987e6d3bc75b09608cb15b77d6310f5ca68e20c0ed0fd47cf973b1b3f852ca --hash=sha256:c2bbef7dd49e07cdab01de489a6e983c83bf49b70078474c65107f2b27361625 --hash=sha256:e5ee190b0ec1ffb00b8bacb1b4b3aed1ad6ae4d4d16b9a4f245244cfe9c18e4a",
+        "starlette==1.11.2 --hash=sha256:90b90d0111f9dee1411d613b4a57efb31e6cd8c3f506efddd5f7b15dd32e1aa1",
+        "sympy==1.14.0 --hash=sha256:e091cc3e99d2141a0ba2847328f5479b05d94a6635cb96148ccb3f34671bd8f5",
+        "typing-extensions==4.16.0 --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+        "typing-inspection==0.4.5 --hash=sha256:bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39",
+        "uvicorn==0.58.0 --hash=sha256:438461e63406d4d7688c70cfe5b83ac9bbb3dae0554e653fe4d154c64665603e"
+      ]
+    }
+  }
+}

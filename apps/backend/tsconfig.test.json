@@ -1,0 +1,22 @@
+{
+  // 测试目录类型检查（C26·2026-09-06）：主档 tsconfig.json 只 include src/**，
+  // 七万多行测试代码从没进过类型检查。本档是**另加一趟**，主档一个字不动（严格档照跑）。
+  // 与主档的差异只许有下面这几项，且每项都写了理由——scripts/typecheck-test.mjs 会拿
+  // `tsc --showConfig` 的解析结果逐键比对主档，白名单以外任何一处**编译选项**不同当场红。
+  // 这一条只管 compilerOptions；**输入集另有一条判据**（2026-09-07 返工补：光盯编译选项挡不住
+  // 「把 include 收窄 / 加一条 exclude」——实测那样能让 234 条诊断只剩 10 条而零违例）。
+  // 输入集那条拿 `tsc --listFiles` 的实际输入文件跟台账对账，且 include / exclude 两个键
+  // 也钉进台账：改了要跑 `node scripts/typecheck-test.mjs --write` 立新账，改动在 diff 里看得见。
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    // rootDir 放宽到 apps/：回归测试用 await import('../../frontend/src/utils/*.js') 真调前端纯函数，
+    // 那些文件在 apps/frontend 下；rootDir 留 src 或 . 都会把它们判成 TS6059「不在 rootDir 内」。
+    // noEmit 下 rootDir 不影响任何产物布局，只影响这条检查——放宽它不放宽任何类型规则。
+    "rootDir": "..",
+    // 测试里留个未用变量是常态；开着＝为过 typecheck 去改测试语义（那是拿门禁逼人删断言）。
+    "noUnusedLocals": false,
+    "noUnusedParameters": false
+  },
+  "include": ["src/**/*", "test/**/*.ts", "_*_test.ts"]
+}

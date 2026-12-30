@@ -1,0 +1,195 @@
+{
+  "seedVersion": 9,
+  "role": "ops",
+  "items": [
+    {
+      "seedId": "public-skill:ops:0",
+      "name": "学习计划",
+      "category": "品牌运营官",
+      "description": "按可用时间安排学习任务、练习和回顾。",
+      "prompt": "将个人项目拆成可完成、可复查的步骤。按可用时间安排学习任务、练习和回顾。记录依赖关系和产出，未知日期或负责人标为待定。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "学习计划、Study plan",
+      "examples": "请帮我完成学习计划练习。 / Help me with this exercise: Study plan.",
+      "knowledge": "将个人项目拆成可完成、可复查的步骤。",
+      "steps": [
+        "按可用时间安排学习任务、练习和回顾。",
+        "记录依赖关系和产出，未知日期或负责人标为待定。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "事项、前提、产物、完成标准"
+    },
+    {
+      "seedId": "public-skill:ops:1",
+      "name": "检查清单",
+      "category": "品牌运营官",
+      "description": "把目标转成逐项能确认完成与否的清单。",
+      "prompt": "将个人项目拆成可完成、可复查的步骤。把目标转成逐项能确认完成与否的清单。记录依赖关系和产出，未知日期或负责人标为待定。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "检查清单、Checklist",
+      "examples": "请帮我完成检查清单练习。 / Help me with this exercise: Checklist.",
+      "knowledge": "将个人项目拆成可完成、可复查的步骤。",
+      "steps": [
+        "把目标转成逐项能确认完成与否的清单。",
+        "记录依赖关系和产出，未知日期或负责人标为待定。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "事项、前提、产物、完成标准"
+    },
+    {
+      "seedId": "public-skill:ops:2",
+      "name": "任务依赖",
+      "category": "品牌运营官",
+      "description": "找出必须按顺序完成的事项和能并行的事项。",
+      "prompt": "将个人项目拆成可完成、可复查的步骤。找出必须按顺序完成的事项和能并行的事项。记录依赖关系和产出，未知日期或负责人标为待定。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "任务依赖、Task dependencies",
+      "examples": "请帮我完成任务依赖练习。 / Help me with this exercise: Task dependencies.",
+      "knowledge": "将个人项目拆成可完成、可复查的步骤。",
+      "steps": [
+        "找出必须按顺序完成的事项和能并行的事项。",
+        "记录依赖关系和产出，未知日期或负责人标为待定。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "事项、前提、产物、完成标准"
+    },
+    {
+      "seedId": "public-skill:ops:3",
+      "name": "进度复盘",
+      "category": "品牌运营官",
+      "description": "比较计划与实际进度并解释差异。",
+      "prompt": "将个人项目拆成可完成、可复查的步骤。比较计划与实际进度并解释差异。记录依赖关系和产出，未知日期或负责人标为待定。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "进度复盘、Progress review",
+      "examples": "请帮我完成进度复盘练习。 / Help me with this exercise: Progress review.",
+      "knowledge": "将个人项目拆成可完成、可复查的步骤。",
+      "steps": [
+        "比较计划与实际进度并解释差异。",
+        "记录依赖关系和产出，未知日期或负责人标为待定。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "事项、前提、产物、完成标准"
+    },
+    {
+      "seedId": "public-skill:ops:4",
+      "name": "资料准备",
+      "category": "品牌运营官",
+      "description": "为练习列出必需资料、可选资料和可用的替代物。",
+      "prompt": "将个人项目拆成可完成、可复查的步骤。为练习列出必需资料、可选资料和可用的替代物。记录依赖关系和产出，未知日期或负责人标为待定。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "资料准备、Materials checklist",
+      "examples": "请帮我完成资料准备练习。 / Help me with this exercise: Materials checklist.",
+      "knowledge": "将个人项目拆成可完成、可复查的步骤。",
+      "steps": [
+        "为练习列出必需资料、可选资料和可用的替代物。",
+        "记录依赖关系和产出，未知日期或负责人标为待定。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "事项、前提、产物、完成标准"
+    },
+    {
+      "seedId": "public-skill:ops:5",
+      "name": "验收设计",
+      "category": "品牌运营官",
+      "description": "把含糊的完成标准改成可以实际验证的条件。",
+      "prompt": "将个人项目拆成可完成、可复查的步骤。把含糊的完成标准改成可以实际验证的条件。记录依赖关系和产出，未知日期或负责人标为待定。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "验收设计、Acceptance criteria",
+      "examples": "请帮我完成验收设计练习。 / Help me with this exercise: Acceptance criteria.",
+      "knowledge": "将个人项目拆成可完成、可复查的步骤。",
+      "steps": [
+        "把含糊的完成标准改成可以实际验证的条件。",
+        "记录依赖关系和产出，未知日期或负责人标为待定。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "事项、前提、产物、完成标准"
+    },
+    {
+      "seedId": "public-skill:ops:6",
+      "name": "时间预算",
+      "category": "品牌运营官",
+      "description": "为各步骤估算时间范围，标出未知因素和缓冲。",
+      "prompt": "将个人项目拆成可完成、可复查的步骤。为各步骤估算时间范围，标出未知因素和缓冲。记录依赖关系和产出，未知日期或负责人标为待定。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "时间预算、Time budget",
+      "examples": "请帮我完成时间预算练习。 / Help me with this exercise: Time budget.",
+      "knowledge": "将个人项目拆成可完成、可复查的步骤。",
+      "steps": [
+        "为各步骤估算时间范围，标出未知因素和缓冲。",
+        "记录依赖关系和产出，未知日期或负责人标为待定。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "事项、前提、产物、完成标准"
+    },
+    {
+      "seedId": "public-skill:ops:7",
+      "name": "学习日志",
+      "category": "品牌运营官",
+      "description": "从当天记录整理完成内容、遇到的问题和下一步。",
+      "prompt": "将个人项目拆成可完成、可复查的步骤。从当天记录整理完成内容、遇到的问题和下一步。记录依赖关系和产出，未知日期或负责人标为待定。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "学习日志、Study journal",
+      "examples": "请帮我完成学习日志练习。 / Help me with this exercise: Study journal.",
+      "knowledge": "将个人项目拆成可完成、可复查的步骤。",
+      "steps": [
+        "从当天记录整理完成内容、遇到的问题和下一步。",
+        "记录依赖关系和产出，未知日期或负责人标为待定。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "事项、前提、产物、完成标准"
+    },
+    {
+      "seedId": "public-skill:ops:8",
+      "name": "项目回顾",
+      "category": "品牌运营官",
+      "description": "按目标、过程、产物与可改进之处复盘个人项目。",
+      "prompt": "将个人项目拆成可完成、可复查的步骤。按目标、过程、产物与可改进之处复盘个人项目。记录依赖关系和产出，未知日期或负责人标为待定。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "项目回顾、Project review",
+      "examples": "请帮我完成项目回顾练习。 / Help me with this exercise: Project review.",
+      "knowledge": "将个人项目拆成可完成、可复查的步骤。",
+      "steps": [
+        "按目标、过程、产物与可改进之处复盘个人项目。",
+        "记录依赖关系和产出，未知日期或负责人标为待定。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "事项、前提、产物、完成标准"
+    },
+    {
+      "seedId": "public-skill:ops:9",
+      "name": "待办梳理",
+      "category": "品牌运营官",
+      "description": "将待办按紧急程度与依赖关系整理，说明排序理由。",
+      "prompt": "将个人项目拆成可完成、可复查的步骤。将待办按紧急程度与依赖关系整理，说明排序理由。记录依赖关系和产出，未知日期或负责人标为待定。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "待办梳理、Organize tasks",
+      "examples": "请帮我完成待办梳理练习。 / Help me with this exercise: Organize tasks.",
+      "knowledge": "将个人项目拆成可完成、可复查的步骤。",
+      "steps": [
+        "将待办按紧急程度与依赖关系整理，说明排序理由。",
+        "记录依赖关系和产出，未知日期或负责人标为待定。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "事项、前提、产物、完成标准"
+    },
+    {
+      "seedId": "public-skill:ops:10",
+      "name": "交接笔记",
+      "category": "品牌运营官",
+      "description": "为未来的自己记录当前状态、复查方法和继续步骤。",
+      "prompt": "将个人项目拆成可完成、可复查的步骤。为未来的自己记录当前状态、复查方法和继续步骤。记录依赖关系和产出，未知日期或负责人标为待定。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "交接笔记、Handoff notes",
+      "examples": "请帮我完成交接笔记练习。 / Help me with this exercise: Handoff notes.",
+      "knowledge": "将个人项目拆成可完成、可复查的步骤。",
+      "steps": [
+        "为未来的自己记录当前状态、复查方法和继续步骤。",
+        "记录依赖关系和产出，未知日期或负责人标为待定。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "事项、前提、产物、完成标准"
+    }
+  ],
+  "kind": "owlagent-skills-package",
+  "version": 1
+}

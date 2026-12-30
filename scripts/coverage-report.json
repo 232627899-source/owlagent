@@ -1,0 +1,530 @@
+{
+  "generatedAt": "2026-12-28T18:24:50.432Z",
+  "measurementVersion": 3,
+  "tool": "node-v8-innermost-range-line-coverage（真实插桩·source map 还原·最内层 range·行级近似）",
+  "rules": {
+    "coreModules": {
+      "pattern": "apps/backend/src/{runtime,storage}/**",
+      "linePctMin": 90,
+      "active": true,
+      "tolerancePp": 0
+    },
+    "repoTotal": {
+      "policy": "monotonic-non-decreasing",
+      "current": 98
+    },
+    "byDir": {
+      "pattern": "apps/backend/src/**",
+      "policy": "monotonic-non-decreasing",
+      "tolerancePp": 0.5,
+      "newDirLinePctMin": 90
+    }
+  },
+  "files": [
+    {
+      "file": "src/runtime/autostart-nudge.ts",
+      "covered": 41,
+      "lines": 41,
+      "pct": 100
+    },
+    {
+      "file": "src/runtime/autostart-probe.ts",
+      "covered": 7,
+      "lines": 7,
+      "pct": 100
+    },
+    {
+      "file": "src/runtime/capability-permit.ts",
+      "covered": 46,
+      "lines": 46,
+      "pct": 100
+    },
+    {
+      "file": "src/runtime/engine-pids.ts",
+      "covered": 202,
+      "lines": 207,
+      "pct": 97.6
+    },
+    {
+      "file": "src/runtime/execution-attempt.ts",
+      "covered": 138,
+      "lines": 138,
+      "pct": 100
+    },
+    {
+      "file": "src/runtime/inflight.ts",
+      "covered": 61,
+      "lines": 61,
+      "pct": 100
+    },
+    {
+      "file": "src/runtime/ingress-ticket.ts",
+      "covered": 102,
+      "lines": 102,
+      "pct": 100
+    },
+    {
+      "file": "src/runtime/install-guard.ts",
+      "covered": 54,
+      "lines": 55,
+      "pct": 98.2
+    },
+    {
+      "file": "src/runtime/job-workspace.ts",
+      "covered": 29,
+      "lines": 29,
+      "pct": 100
+    },
+    {
+      "file": "src/runtime/journal-record.ts",
+      "covered": 100,
+      "lines": 105,
+      "pct": 95.2
+    },
+    {
+      "file": "src/runtime/last-exit.ts",
+      "covered": 46,
+      "lines": 46,
+      "pct": 100
+    },
+    {
+      "file": "src/runtime/loop-watchdog-worker.ts",
+      "covered": 18,
+      "lines": 18,
+      "pct": 100
+    },
+    {
+      "file": "src/runtime/loop-watchdog.ts",
+      "covered": 310,
+      "lines": 331,
+      "pct": 93.7
+    },
+    {
+      "file": "src/runtime/posix-process.ts",
+      "covered": 313,
+      "lines": 313,
+      "pct": 100
+    },
+    {
+      "file": "src/runtime/process-guard.ts",
+      "covered": 388,
+      "lines": 388,
+      "pct": 100
+    },
+    {
+      "file": "src/runtime/resource-owner.ts",
+      "covered": 43,
+      "lines": 43,
+      "pct": 100
+    },
+    {
+      "file": "src/runtime/run-journal.ts",
+      "covered": 119,
+      "lines": 124,
+      "pct": 96
+    },
+    {
+      "file": "src/runtime/tool-authorization-store.ts",
+      "covered": 138,
+      "lines": 148,
+      "pct": 93.2
+    },
+    {
+      "file": "src/runtime/ts-worker.ts",
+      "covered": 146,
+      "lines": 151,
+      "pct": 96.7
+    },
+    {
+      "file": "src/storage/dispatch-queue-store.ts",
+      "covered": 93,
+      "lines": 93,
+      "pct": 100
+    },
+    {
+      "file": "src/storage/invalidate.ts",
+      "covered": 86,
+      "lines": 86,
+      "pct": 100
+    },
+    {
+      "file": "src/storage/revision-store.ts",
+      "covered": 133,
+      "lines": 133,
+      "pct": 100
+    }
+  ],
+  "total": {
+    "covered": 2613,
+    "lines": 2665,
+    "pct": 98
+  },
+  "byDir": {
+    "src": {
+      "covered": 102,
+      "lines": 243,
+      "pct": 42
+    },
+    "src/admin": {
+      "covered": 1968,
+      "lines": 2122,
+      "pct": 92.7
+    },
+    "src/apiservice": {
+      "covered": 465,
+      "lines": 619,
+      "pct": 75.1
+    },
+    "src/auth": {
+      "covered": 1087,
+      "lines": 1130,
+      "pct": 96.2
+    },
+    "src/bigdata": {
+      "covered": 959,
+      "lines": 971,
+      "pct": 98.8
+    },
+    "src/browser": {
+      "covered": 1336,
+      "lines": 3196,
+      "pct": 41.8
+    },
+    "src/channels": {
+      "covered": 6024,
+      "lines": 9215,
+      "pct": 65.4
+    },
+    "src/chat": {
+      "covered": 8681,
+      "lines": 11103,
+      "pct": 78.2
+    },
+    "src/chatlog": {
+      "covered": 468,
+      "lines": 562,
+      "pct": 83.3
+    },
+    "src/cleanup": {
+      "covered": 894,
+      "lines": 918,
+      "pct": 97.4
+    },
+    "src/config": {
+      "covered": 165,
+      "lines": 165,
+      "pct": 100
+    },
+    "src/context": {
+      "covered": 247,
+      "lines": 258,
+      "pct": 95.7
+    },
+    "src/core": {
+      "covered": 6856,
+      "lines": 7548,
+      "pct": 90.8
+    },
+    "src/customers": {
+      "covered": 634,
+      "lines": 659,
+      "pct": 96.2
+    },
+    "src/gateways": {
+      "covered": 427,
+      "lines": 430,
+      "pct": 99.3
+    },
+    "src/groupchat": {
+      "covered": 725,
+      "lines": 988,
+      "pct": 73.4
+    },
+    "src/harness": {
+      "covered": 223,
+      "lines": 228,
+      "pct": 97.8
+    },
+    "src/home": {
+      "covered": 50,
+      "lines": 50,
+      "pct": 100
+    },
+    "src/jobs": {
+      "covered": 2351,
+      "lines": 2648,
+      "pct": 88.8
+    },
+    "src/kbcompile": {
+      "covered": 564,
+      "lines": 672,
+      "pct": 83.9
+    },
+    "src/kbtask": {
+      "covered": 1049,
+      "lines": 1153,
+      "pct": 91
+    },
+    "src/knowledge": {
+      "covered": 4566,
+      "lines": 4871,
+      "pct": 93.7
+    },
+    "src/logs": {
+      "covered": 163,
+      "lines": 174,
+      "pct": 93.7
+    },
+    "src/materials": {
+      "covered": 421,
+      "lines": 471,
+      "pct": 89.4
+    },
+    "src/mcp": {
+      "covered": 1105,
+      "lines": 1176,
+      "pct": 94
+    },
+    "src/media": {
+      "covered": 2331,
+      "lines": 2877,
+      "pct": 81
+    },
+    "src/memory": {
+      "covered": 3109,
+      "lines": 3379,
+      "pct": 92
+    },
+    "src/models": {
+      "covered": 2725,
+      "lines": 3093,
+      "pct": 88.1
+    },
+    "src/net": {
+      "covered": 1681,
+      "lines": 1790,
+      "pct": 93.9
+    },
+    "src/personas": {
+      "covered": 216,
+      "lines": 257,
+      "pct": 84
+    },
+    "src/plugins": {
+      "covered": 538,
+      "lines": 596,
+      "pct": 90.3
+    },
+    "src/prefs": {
+      "covered": 69,
+      "lines": 69,
+      "pct": 100
+    },
+    "src/roles": {
+      "covered": 23,
+      "lines": 23,
+      "pct": 100
+    },
+    "src/rpa": {
+      "covered": 1309,
+      "lines": 1702,
+      "pct": 76.9
+    },
+    "src/runtime": {
+      "covered": 2301,
+      "lines": 2353,
+      "pct": 97.8
+    },
+    "src/seed": {
+      "covered": 795,
+      "lines": 822,
+      "pct": 96.7
+    },
+    "src/selfcheck": {
+      "covered": 751,
+      "lines": 760,
+      "pct": 98.8
+    },
+    "src/server": {
+      "covered": 1268,
+      "lines": 1640,
+      "pct": 77.3
+    },
+    "src/skills": {
+      "covered": 4208,
+      "lines": 4359,
+      "pct": 96.5
+    },
+    "src/storage": {
+      "covered": 312,
+      "lines": 312,
+      "pct": 100
+    },
+    "src/studio": {
+      "covered": 1366,
+      "lines": 2623,
+      "pct": 52.1
+    },
+    "src/tools": {
+      "covered": 816,
+      "lines": 821,
+      "pct": 99.4
+    },
+    "src/uploads": {
+      "covered": 293,
+      "lines": 302,
+      "pct": 97
+    },
+    "src/usage": {
+      "covered": 385,
+      "lines": 400,
+      "pct": 96.3
+    },
+    "src/users": {
+      "covered": 584,
+      "lines": 609,
+      "pct": 95.9
+    }
+  },
+  "baselineByDir": {
+    "src": {
+      "pct": 42
+    },
+    "src/admin": {
+      "pct": 92.7
+    },
+    "src/apiservice": {
+      "pct": 75.1
+    },
+    "src/auth": {
+      "pct": 96.2
+    },
+    "src/bigdata": {
+      "pct": 98.8
+    },
+    "src/browser": {
+      "pct": 41.8
+    },
+    "src/channels": {
+      "pct": 65.4
+    },
+    "src/chat": {
+      "pct": 78.2
+    },
+    "src/chatlog": {
+      "pct": 83.3
+    },
+    "src/cleanup": {
+      "pct": 97.4
+    },
+    "src/config": {
+      "pct": 100
+    },
+    "src/context": {
+      "pct": 95.7
+    },
+    "src/core": {
+      "pct": 90.8
+    },
+    "src/customers": {
+      "pct": 96.2
+    },
+    "src/gateways": {
+      "pct": 99.3
+    },
+    "src/groupchat": {
+      "pct": 73.4
+    },
+    "src/harness": {
+      "pct": 97.8
+    },
+    "src/home": {
+      "pct": 100
+    },
+    "src/jobs": {
+      "pct": 88.8
+    },
+    "src/kbcompile": {
+      "pct": 83.9
+    },
+    "src/kbtask": {
+      "pct": 91
+    },
+    "src/knowledge": {
+      "pct": 93.7
+    },
+    "src/logs": {
+      "pct": 93.7
+    },
+    "src/materials": {
+      "pct": 89.4
+    },
+    "src/mcp": {
+      "pct": 94.1
+    },
+    "src/media": {
+      "pct": 81
+    },
+    "src/memory": {
+      "pct": 92
+    },
+    "src/models": {
+      "pct": 88.1
+    },
+    "src/net": {
+      "pct": 93.9
+    },
+    "src/personas": {
+      "pct": 84
+    },
+    "src/plugins": {
+      "pct": 90.3
+    },
+    "src/prefs": {
+      "pct": 100
+    },
+    "src/roles": {
+      "pct": 100
+    },
+    "src/rpa": {
+      "pct": 76.9
+    },
+    "src/runtime": {
+      "pct": 97.8
+    },
+    "src/seed": {
+      "pct": 96.8
+    },
+    "src/selfcheck": {
+      "pct": 98.8
+    },
+    "src/server": {
+      "pct": 77.3
+    },
+    "src/skills": {
+      "pct": 96.5
+    },
+    "src/storage": {
+      "pct": 100
+    },
+    "src/studio": {
+      "pct": 52.1
+    },
+    "src/tools": {
+      "pct": 99.4
+    },
+    "src/uploads": {
+      "pct": 97
+    },
+    "src/usage": {
+      "pct": 96.3
+    },
+    "src/users": {
+      "pct": 95.9
+    }
+  },
+  "coverageShards": {
+    "directory": "<temp>/oa-covgate",
+    "retained": false
+  }
+}

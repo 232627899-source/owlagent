@@ -1,0 +1,23 @@
+{
+  "name": "training-deck-generator",
+  "version": "2.39.0",
+  "private": true,
+  "description": "通用培训课件生成程序：按大纲和图片自动生成培训 PPT",
+  "scripts": {
+    "ui": "node app.js",
+    "example": "node generate.js 示例/示例代理商培训 && node generate.js 示例/仓库安全培训",
+    "template": "node generate.js 模板"
+  },
+  "dependencies": {
+    "pdfjs-dist": "6.5.438",
+    "pptxgenjs": "4.0.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-icons": "5.7.0",
+    "sharp": "0.35.6"
+  },
+  "overrides": {
+    "image-size": "2.0.4",
+    "semver": "7.8.6"
+  }
+}

@@ -1,0 +1,61 @@
+OwlAgent 使用说明（Linux）
+==========================
+
+一、需要什么
+  · 64 位 Linux，glibc 2.28 以上。例如 Debian 10、Ubuntu 20.04、Fedora、RHEL 8，或更新的版本。
+    Alpine 这类使用 musl 的系统不能运行。
+  · 磁盘可用空间 3 GB 以上。不需要管理员权限，也不需要另装 Node.js 或 Python。
+
+二、安装和启动
+  解压到你想放的位置，再安装：
+    tar -xzf OwlAgent-public-linux-x64.tar.gz
+    cd OwlAgent
+    ./install.sh
+  想先检查系统和文件是否完整，可单独运行 ./install.sh --check。检查通过后再运行安装命令。
+  要安装云服务器版，先写 --server，再写访问方式和安装目录。每个选项只写一次。
+  要复制到另一个目录，可运行 ./install.sh --dir "$HOME/OwlAgent"。请选解压目录以外的空目录。
+  程序挪到一半中断时，用同一份安装包重试。脚本会先检查两个位置的文件是否完整。
+  如果提示无法确认上次的文件，请保留原目录，备份 data 和 cert，再换一个空目录安装。
+  之后可以从应用程序菜单打开，也可以在终端运行：
+    ./owlagent.sh start
+  浏览器会自动打开。没有桌面的机器会显示访问地址。
+
+三、常用命令
+  装成云服务器上的系统服务（install.sh --server）时，下面这些命令不能用，请改用 sudo owlagentctl，
+  见 app/deploy/linux/云服务器部署说明.txt。
+    ./owlagent.sh start            启动并打开页面
+    ./owlagent.sh stop             停止
+    ./owlagent.sh restart          重新启动
+    ./owlagent.sh status           查看状态
+    ./owlagent.sh logs             查看日志
+    ./owlagent.sh autostart on     登录后自动启动，关闭用 off
+    ./owlagent.sh components       查看可选组件（音视频、文档转换、浏览器、语音、离线对话）
+    ./owlagent.sh components media 安装其中一个，装好后不用重启
+    ./owlagent.sh run              在前台运行，给你自己写的系统服务或容器用
+
+  在容器里运行：把程序放进镜像，数据放在挂载的目录里，用 run 启动。例如：
+    docker run -p 8787:8787 -v /home/me/owl-data:/data \
+      -e OWLAGENT_APP_DATA=/data/app -e OWLAGENT_AGENT_DATA=/data/agent -e OWLAGENT_PUBLIC_MODE=1 \
+      <你的镜像> /opt/OwlAgent/owlagent.sh run
+  容器外面要能访问，必须开公开模式（OWLAGENT_PUBLIC_MODE=1），访问时要登录。
+
+  不要用管理员身份（sudo 或 root）启动：数据目录属于别的账号时会拒绝，免得留下那个账号读不了的文件。
+  容器会自动认出来，里面可以用管理员身份运行。没有认出来、又确实只能用管理员身份时，设环境变量
+  OWLAGENT_ALLOW_ROOT=1 再启动。
+
+四、更新版本
+    ./owlagent.sh upgrade /path/to/OwlAgent-public-linux-x64.tar.gz
+  会先核对新安装包，再停止旧版、换上新版并检查能不能启动。新版起不来时自动换回旧版。
+  旧程序留在 _upgrade-prev 文件夹，确认新版没问题后可以删掉。
+  在容器里运行时不要用这条命令：请用新安装包重新做镜像，再启动容器，数据目录不用动。
+
+五、数据在哪里
+  对话、配置和文件都在 data 文件夹，更新和卸载都不会动它。备份这个文件夹即可。
+  里面有账号和密钥，不要发给别人。
+
+六、装到云服务器
+  看 app/deploy/linux/云服务器部署说明.txt。
+
+七、卸载
+    ./uninstall.sh
+  只删程序，数据会保留。

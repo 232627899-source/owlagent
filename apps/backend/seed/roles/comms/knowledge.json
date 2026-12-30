@@ -1,0 +1,15 @@
+{
+  "seedVersion": 9,
+  "role": "comms",
+  "items": [
+    {
+      "seedId": "kb:comms:0",
+      "title": "Communication coach · 练习方法",
+      "content": "写清目标读者应当知道什么和可以采取的行动。建议记录受众、核心信息、示例、反馈。",
+      "source": "出厂种子·Communication coach",
+      "enabled": true
+    }
+  ],
+  "kind": "owlagent-knowledge-package",
+  "version": 1
+}

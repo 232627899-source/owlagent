@@ -1,0 +1,15 @@
+{
+  "seedVersion": 9,
+  "role": "strategy",
+  "items": [
+    {
+      "seedId": "kb:strategy:0",
+      "title": "Research planner · 练习方法",
+      "content": "按同一判断标准比较选项，说明判断成立的前提。建议记录目标、已知、假设、验证方式。",
+      "source": "出厂种子·Research planner",
+      "enabled": true
+    }
+  ],
+  "kind": "owlagent-knowledge-package",
+  "version": 1
+}

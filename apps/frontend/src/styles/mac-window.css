@@ -1,0 +1,40 @@
+/*
+ * 在 OwlAgent 自己的 Mac 窗口里打开时用（<html data-shell="mac">，由 index.html 按浏览器标识写上）。
+ * 只管三件事：标题栏让位、侧栏透出系统的半透明材质、鼠标和选字的习惯。
+ * 颜色、按钮、弹窗、菜单三个系统共用，写在 theme.css 和 surfaces.css。
+ */
+:root[data-shell='mac'] { --titlebar: 52px; --traffic: 82px; }
+/* 窗口底下垫着系统的半透明材质，侧栏透出来；正文区域自己铺底色。 */
+:root[data-shell='mac'] :is(body, .home, .home.chatting) { background: transparent; }
+:root[data-shell='mac'] .home:not(.chatting) { background: var(--page-bg); }
+:root[data-shell='mac'] .home.chatting::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 var(--rail);
+  background: var(--page-bg);
+}
+:root[data-shell='mac'] .cs-panel:not(.drawer) { background: transparent; }
+/* 左上角三个圆按钮的位置让出来。全屏时系统把它们收走，不用让。 */
+:root[data-shell='mac']:not([data-fullscreen]) .cs-panel .cs-brand { height: var(--titlebar); padding-left: calc(var(--traffic) - 10px); }
+:root[data-shell='mac']:not([data-fullscreen]) .cs-brand-name { display: none; } /* 只藏起来仍会占宽，把收起按钮挤到边上 */
+:root[data-shell='mac']:not([data-fullscreen]) .home:not(:has(.cs-panel:not(.drawer))) .topbar { padding-left: calc(var(--traffic) + 4px); }
+/* 选择器里的 .home 不能省：少了它就压不过上一条，对话标题会叠在展开侧栏的按钮下面。 */
+:root[data-shell='mac']:not([data-fullscreen]) .home.chatting:has(.cs-handle) .topbar { padding-left: calc(var(--traffic) + 46px); }
+:root[data-shell='mac']:not([data-fullscreen]) .cs-handle { left: var(--traffic); top: calc((var(--titlebar) - 40px) / 2); } /* 与圆按钮同一条中线，页面放大后也是 */
+/* 顶部提示放在标题栏下面，不挡边栏按钮，也不挡拖动窗口的地方。 */
+:root[data-shell='mac'] .notices { top: calc(var(--titlebar) + 8px); }
+:root[data-shell='mac'] .home:not(.chatting) .topbar { box-sizing: border-box; min-height: var(--titlebar); padding-block: 0; } /* 首页的标识也与圆按钮对齐，对话页在 ChatHome.vue 里已对齐 */
+/* 窗口拖窄后弹窗几乎和窗口一样宽，左上角会顶到三个圆按钮，关闭键就在它们正下方，容易点错。整张往下让。 */
+@media (max-width: 1080px) {
+  :root[data-shell='mac']:not([data-fullscreen]) :is(.overlay, .sub-overlay) { padding-top: var(--titlebar); }
+  :root[data-shell='mac']:not([data-fullscreen]) :is([data-sheet], .sub-card) { max-height: calc(100dvh - var(--titlebar) - 22px); }
+}
+/* 页面放大到一倍半以上，会用上矮窗口的排法：侧栏第一行就是「新对话」，要让到圆按钮下面，不然点它会点成关窗口。 */
+@media (max-height: 450px) {
+  :root[data-shell='mac']:not([data-fullscreen]) .cs-panel { padding-top: var(--titlebar); }
+}
+/* 本机应用里，按钮、菜单、侧栏和标题栏上的字选不中，鼠标不变小手。
+   别处照常能选能复制：报错、文件位置、流程记录、译文都常要复制给别人看。 */
+:root[data-shell='mac'] :is(button, summary, [role='button'], [role='menuitem'], .cs-panel, [data-drag]) { -webkit-user-select: none; user-select: none; }
+:root[data-shell='mac'] :is(.bubble, .md, pre, code, input, textarea, [contenteditable], .err, [role='alert'], .selectable) { -webkit-user-select: text; user-select: text; }
+:root[data-shell='mac'] :is(button, summary, label, select, [role='button'], [role='menuitem'], .cs-item) { cursor: default !important; }

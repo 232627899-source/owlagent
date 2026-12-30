@@ -1,0 +1,30 @@
+{
+  "id": "showcase_animation",
+  "name": "Animation adapter · requires an external runtime",
+  "version": "1.0.0",
+  "type": "owlagent_builtin_plugin",
+  "entrypoint": "owlagent_engine.animation3d.tool_showcase_animation",
+  "self_contained": false,
+  "capabilities": [
+    "guide",
+    "check",
+    "list",
+    "show",
+    "status",
+    "read",
+    "write",
+    "new_film",
+    "new_pack",
+    "build",
+    "qa",
+    "preview",
+    "render",
+    "compose",
+    "voice",
+    "deliver",
+    "frames_check",
+    "pack"
+  ],
+  "runtime_directory": "<product root>/本地多模态/engines/animation3d",
+  "data_directory": "<app data>/showcase_animation"
+}

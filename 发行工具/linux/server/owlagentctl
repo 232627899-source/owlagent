@@ -1,0 +1,87 @@
+#!/bin/sh
+# OwlAgent 云服务器的日常操作。由 install-server.sh 装到 /usr/local/bin/owlagentctl。
+set -eu
+ROOT='@@ROOT@@'
+ACCOUNT='@@USER@@'
+FLAG=$ROOT/data/app/backend.stop
+# 数据目录归服务账号，动里面的文件一律换成它的身份，不用管理员身份去写。
+as_service() { runuser -u "$ACCOUNT" -- "$@"; }
+say() { printf '%s\n' "$*"; }
+usage() {
+  say "用法：sudo owlagentctl <命令>"
+  say "  start      启动，并等到可以访问"
+  say "  stop       停止。重启机器后也保持停止，直到再次 start"
+  say "  restart    重新启动，改过 /etc/owlagent/server.env 之后用"
+  say "  status     查看状态"
+  say "  logs       持续显示日志，按 Ctrl+C 结束"
+  say "  upgrade <新安装包>   更新版本，失败会自动换回旧版，数据和证书不动"
+  exit "$1"
+}
+[ $# -ge 1 ] || usage 2
+[ "$1" = -h ] || [ "$1" = --help ] || [ "$1" = help ] || [ "$(id -u)" = 0 ] || { say "请在前面加 sudo。" >&2; exit 1; }
+
+port() { sed -n 's/^OWLAGENT_PORT=\([0-9][0-9]*\).*/\1/p' /etc/owlagent/server.env | tail -n 1; }
+ready() {
+  # 先看端口上应答的是不是这里装的这一份，别的 OwlAgent 占着端口时不能当成自己启动成功。
+  OWLAGENT_APP_DATA=$ROOT/data/app OWLAGENT_PORT=$(port) "$ROOT/runtime/node/bin/node" "$ROOT/app/scripts/launcher-state.mjs" 2>/dev/null | grep -q '^HOT ' || return 1
+  "$ROOT/runtime/node/bin/node" -e '
+    fetch(`http://127.0.0.1:${process.argv[1]}/api/health`, { signal: AbortSignal.timeout(3000) })
+      .then((r) => r.json()).then((h) => process.exit(h.product === "OwlAgent" && h.ready ? 0 : 1), () => process.exit(1))' "$(port)"
+}
+start() {
+  as_service rm -f "$FLAG" || { say "停止标记删不掉（${FLAG}），服务不会启动。请检查数据盘是不是变成了只读。" >&2; return 1; }
+  systemctl reset-failed owlagent.service owlagent-https.service 2>/dev/null || :
+  systemctl start owlagent.service
+  # 主服务本来就在运行时，start 不会带起停掉的 HTTPS 入口。
+  if systemctl is-enabled --quiet owlagent-https.service 2>/dev/null; then systemctl start owlagent-https.service; fi
+  say "正在启动……"
+  i=0
+  while [ $i -lt 90 ]; do
+    if ready; then say "已启动。"; return 0; fi
+    systemctl is-failed --quiet owlagent.service && break
+    i=$((i + 1)); sleep 1
+  done
+  say "没有启动成功。最近的日志：" >&2
+  journalctl -u owlagent.service -u owlagent-https.service -n 30 --no-pager >&2 || :
+  tail -n 20 "$ROOT/data/app/logs/backend-boot.out" >&2 2>/dev/null || :
+  # 203＝systemd 没能运行程序文件。日志里只有一句英文，看不出和安装位置有关。
+  if [ "$(systemctl show -p ExecMainStatus owlagent.service 2>/dev/null)" = ExecMainStatus=203 ]; then
+    case "$(getenforce 2>/dev/null || cat /sys/fs/selinux/enforce 2>/dev/null || :)" in
+      Enforcing|1)
+        say "这台机器开着 SELinux，可能是它不让系统服务运行 $ROOT 里的程序。请先卸载（数据会保留），再用安装包重新安装，安装时会登记好这个位置；也可以装到 /opt 下面。" >&2
+        say "卸载：sudo $ROOT/app/deploy/linux/uninstall-server.sh" >&2 ;;
+    esac
+  fi
+  return 1
+}
+# 上次升级换到一半断了电时，程序可能还在 _upgrade-prev 里：哪里有就用哪里的，空文件不算。升级脚本会先恢复再往下做。
+# 账本停在 swapped＝刚换上的那一版还没确认能用，这时旧版一定是完整的，先用它。
+pick() {
+  first=$ROOT second=$ROOT/_upgrade-prev
+  [ ! -e "$ROOT/.owlagent-upgrade/journal-swapped.json" ] || { first=$second; second=$ROOT; }
+  for d in "$first" "$second" "$ROOT/.owlagent-upgrade/new"; do if [ -s "$d/$1" ]; then printf '%s' "$d/$1"; return; fi; done
+}
+stop() {
+  # 先落停止标记再停：看护程序见到它就不会再拉起，重启机器也保持停止。
+  # 数据盘写不进去时落不下来，照样要能停；文件已经在就算落下了（各处只看它在不在）。
+  unmarked=''
+  as_service touch "$FLAG" 2>/dev/null || [ -e "$FLAG" ] || unmarked=1
+  systemctl stop owlagent.service
+  say "已停止。"
+  [ -z "$unmarked" ] || say "没能记下停止标记（${FLAG} 写不进去，多半是数据盘满了或变成了只读），重启机器后会自动启动。处理好之后请再运行一次 sudo owlagentctl stop。"
+}
+
+case "$1" in
+  start) start ;;
+  stop) stop ;;
+  restart) systemctl stop owlagent.service; say "已停止。"; start ;; # 马上就要启动，不需要停止标记
+  status)
+    systemctl --no-pager --lines=5 status owlagent.service owlagent-https.service 2>/dev/null || :
+    if ready; then say "可以访问，后台端口 $(port)。"; else say "现在访问不到后台服务。"; exit 1; fi ;;
+  logs) exec journalctl -u owlagent.service -u owlagent-https.service -f -n 100 ;;
+  # 系统服务每次启动前自己会跑这一条（见 owlagent.service），不用手动运行：上次升级没换完就断了电，先把程序恢复完整。
+  recover) [ ! -e "$ROOT/.owlagent-upgrade" ] || exec "$(pick runtime/node/bin/node)" "$(pick app/scripts/posix-upgrade.mjs)" --starting --root "$ROOT" ;;
+  upgrade) shift; [ $# -ge 1 ] || usage 2; exec "$(pick runtime/node/bin/node)" "$(pick app/scripts/posix-upgrade.mjs)" --root "$ROOT" "$@" ;;
+  -h|--help|help) usage 0 ;;
+  *) printf '认不出的命令：%s\n' "$1" >&2; usage 2 ;;
+esac

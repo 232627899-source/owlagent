@@ -1,0 +1,290 @@
+{
+  "version": 2,
+  "note": "三面清单的棘轮基线（P3·2026-09-07 首建 / 2026-09-08 返工重立，判据在 scripts/three-face.mjs 的规则 h）。四条棘轮：① capabilityIds 里记过的每条能力今天必须还在（只许加不许减）；② presentIn 逐条记「这条能力在哪几面在场」，面集合只许增不许减——首建时只记 id 与 todo 条数，实测「把 jobs/executor.ts 的 arbitrateContextBudget( 改名、再把清单里 ctx-budget 的 job 面挪进 absentIn」全绿：id 集合没变、todos 没变、基线一个字不用动；③ todos 与 decided 两个条数都只许降——只卡 todos 时，把 17 条 todo 一律改写成 decided（代码一行不动）反而更绿（17→0），实测如此；④ registries 是六张准许清单的条数（2026-09-08 第二轮返工新增 sourceOfTruth 与 nameCollisions 两张例外表，它们分别是规则 j 与规则 l 唯一的放行口），也只许降：加一条豁免必须同时改基线，一次代码改动配两次看得见的编辑。基线刻意放在**另一份文件**里：与被管的清单同一份文件时，一次编辑就能同时改掉清单和它自己的上限。2026-09-08 重立的原因：发现闸从行级正则换成 TS AST 之后，三条真事件（thinking / end / worker_ready）第一次入账、六条能力的在场面按实测修正，旧基线的数字已经量的不是同一件事了。 2026-09-09 第 10 轮（收官）：typeUseWaivers 24 → 33。第 10 轮把规则 m 的判据形状改成「认得出就落进一本读得回来的账，认不出就报违例」，没有第三条路——收据从此只在 landingIsReadable 说「这本账读得回来」时才发（此前 `this[k]=` / `grid[i][j]=` / 解构赋值式非裸名字目标 / 匿名类表达式字段 / `o.__proto__=` 都是「收据照发、账读不回来」＝静默放行），另把「算出来就扔」收窄成「非调用形状才算没交给谁」（此前整族 forEach 回调形参从这道口走掉）。本仓因此新冒出 19 处要交代（9 条登记，含 count），逐条读了代码写了理由：全是「.type 指的是模型服务商种类 / HTTP Content-Type / 行差异块种类」或「同名局部把污点账带过来」，没有一处是真的按引擎事件名分支。这一涨是判据收严的一次性代价，不是放宽。 2026-09-11：新增 event-turn_reset（Z-01 快通道升级重跑的「作废半截」事件，只在 chat 面在场——其余面不下发 fastLane、该事件不可能出现）；decided 71→72 是这条真新能力的合法增量，非放水。 2026-09-15（优化盘点第二批）：①定时任务面补上过程回看（jobs/run-steps.ts 消费 status / tool / tool_result），这三条能力的 job 面移入在场；②结清 5 组「事件在这一面根本不可能出现」的待办——mcp_status@job/api、kbtask_start@job、bigdata_call@job/api（payload 不带 mcp / bigdata / allow_fs_read，逐条写了 文件:行），todos 17→12、decided 72→77。 2026-09-16（优化盘点第三批·用户拍板）：①定时任务的记忆 / 画像 / 遗忘 / 待办四条事件定为「保持只读」、自建定时任务定为「不许」——5 组待办写成已定并逐条写了 文件:行；②群聊补齐技能 / 品牌风格 / 预算仲裁，这三条能力的群聊面移入在场。todos 12→4、decided 77→82。 2026-09-16（三面清单核实·定时任务三条）：skill@job 结为已定——定时任务 payload 不带 allow_skill_creation，沉淀技能的工具根本不暴露、事件不可能出现（清单原写「技能丢掉」不属实），todos 4→3、decided 82→83；coding_plan@job 仍待办（事件照常出现、这一面不接快照，理由已改写）；knowledge@job 仍待办、等用户拍板（这一面的「存入知识库」今天是假回执）；核实中顺带修掉定时任务与接口服务共用一份引擎工作区的串档（各用私有目录）。 2026-09-16（用户拍板「定时任务里存入知识库＝真入库、和对话窗口一致」）：jobs/executor.ts 接上 knowledge 事件（只随成功收尾交出、经统一知识网关以 job 渠道落库），event-knowledge 的 job 面移入在场，todos 3→2。 2026-09-16（用户拍板「只给重活排队、交互操作永远立刻跑」）：共用底座唯一的长活——创作台引擎调用（runEngineStudio·转码/拼接/字幕/导出，超时上限 30 分钟）纳入公平名额池，fair-gate 的 shared 面移入在场、todos 2→1；语音/翻译/群聊出稿/技能匹配/编程预检与短平快工具子进程仍刻意不纳入（理由写在 core/fair-gate.ts 头注：前者是用户等着看反应的路径，后者纳入会与对话作业已持的名额嵌套自锁）。 2026-09-16（清单收官）：定时任务的过程回看接上 coding_plan 快照（jobs/run-steps.ts 每份快照只留「那句话 + 状态」、20 步封顶、超了如实报数；记号不在后端定，由前端 utils/chatfmt 的 stepIcon 统一给——与对话面任务工作台同一份真源），event-coding_plan 的 job 面移入在场、todos 1→0——四面清单的待办至此清零，余下的缺席全部有署名理由与 文件:行。 2026-09-18（部署本地模型的登记补齐四面）：清单原写「本机模型部署入口只在网页端，其余各面没有这个动作」不属实——引擎对 deploy_local_model 不设开关，外部通道 / 定时任务 / 对外接口的 AI 都拿得到它：模型照拉、却不登记，工具还回「正在登记进模型列表」（假回执）；网页对话也只在「转发给页面」那一步登记（页面关了不登、登进账号默认角色）。现各面在自己收事件处认出它、登记统一交 models/local-deploy.ts（网页对话挪进作业本身·chat/jobs.ts handleLine），event-local_model_deploy 的在场面 chat → chat/channel/job/api；decided 条数不变（83）。 2026-09-18（假回执清理）：对外接口与群聊两面此前照样把写记忆 / 画像 / 遗忘 / 待办 / 存知识库 / 中止整理 / 方案卡（群聊另有出文件、部署本地模型）这些工具开给模型，却接不住它们的结果——模型回「已记住 / 方案卡已发给你 / 文档已生成」而什么都没发生；中止整理任务在外部通道 / 定时任务同病。各面「接不住结果的工具」收成一处（tools/face-tools.ts），经各面的 disabled_tools 下发（群聊顺带补上插件页按角色关掉的工具）；受影响的十一条缺席理由改写成真实机制并附 文件:行，条目与分组不变，decided 条数不变（83）。 2026-09-18（用户「你决定」+「外部通道也都是用户自己链接的外部通道」之后）：①中止整理任务在外部通道做成真的（kbtask/cancel-active.ts 与网页对话同一处），event-kbtask_cancel 在场面 chat → chat/channel；②群聊成员回复改在房间私有工作区里跑（core/engine-run.ts groupchatWorkspaceRoot·不走全机共用的常驻工位——此前云端多用户会串步骤计划 / 草稿），并真交付文档 / 图片 / 本地模型登记（经共用底座 runEngineChatText 收下、groupchat/deliver.ts 落到房主名下），event-local_model_deploy 在场面加上 shared；群聊的减法名单只剩写回与方案卡。decided 条数不变（83）。 2026-09-18（外部通道接快通道）：通道轻问答也走快通道（chat/fastlane.ts classifyChannelFastLane·与网页对话同一套判据），通道认 turn_reset（作废已收正文 + 清网页端直播），event-turn_reset 在场面 chat → chat/channel；decided 条数不变（83）。 2026-09-18（群聊成员回复接快通道）：共用底座 core/engine-run.ts 两条路认 turn_reset，event-turn_reset 的 shared 面移入在场（只增）；已定缺席条数不变。 2026-09-18（对外接口接快通道·只限非流式调用）：apiservice/routes.ts 认 turn_reset，event-turn_reset 的 api 面移入在场（只增）；已定缺席条数不变。 2026-09-21（干活中途查知识库·优化清单第 1 条）：新增 knowledge/internal-routes.ts——引擎凭内部令牌 + 检索票回调、跑与四面轮前预取同一处 gatewayAssemble；它不是面、是各面拉起的引擎回头查库的入口，登记进 helperFiles（13→14，有意识抬基线：这是一条真新入口的合法增量，非放水）。 2026-09-26（套话清理的自查说明在外部通道只进网页端记录）：新增 event-selfcheck——只有外部通道的负载带 selfcheck_note:'aside'，引擎见到才把「已清掉几种套话」那半句单独发成这条事件，在场面 channel；其余六面不带开关、照旧写在回答里，记一条署名缺席（有意识抬基线 decided 83→84：一条真新事件的合法增量，非放水）。 2026-10-24（P0-SEC-03 文件属主收口）：新增 event-files_changed-authorization，仅在 shared 的统一授权 helper 消费留痕；其余六面不新增任意路径读取能力，decided 84→85 为真新事件的合法增量，非放宽。 2026-11-23：一条已下线的接入路径连同它独占的那一面与「回复速度」能力一起从清单撤掉（apps/backend/src/bridge/ 目录不再存在）；每条能力的面集合从七面收成六面，已定缺席条数 85→82、各登记表条数同步按实数重记（models/health.ts 不再读任何事件判别式，面外登记随之撤掉）——这是功能下线带来的减量，不是放宽。",
+  "capabilityIds": [
+    "ctx-brand-style",
+    "ctx-budget",
+    "ctx-gateway-assemble",
+    "ctx-shared-skills",
+    "delivery-calibers",
+    "event-batch_resumable",
+    "event-bigdata_call",
+    "event-coding_plan",
+    "event-files_changed-authorization",
+    "event-confirm",
+    "event-delta",
+    "event-end",
+    "event-error",
+    "event-file",
+    "event-heartbeat",
+    "event-image",
+    "event-job_done",
+    "event-kb_resumable",
+    "event-kbtask_cancel",
+    "event-kbtask_start",
+    "event-knowledge",
+    "event-local_model_deploy",
+    "event-mcp_status",
+    "event-memory",
+    "event-memory_forget",
+    "event-memory_profile",
+    "event-pending3d",
+    "event-plans",
+    "event-recoverable_restart",
+    "event-result",
+    "event-schedule",
+    "event-selfcheck",
+    "event-skill",
+    "event-sources",
+    "event-status",
+    "event-text",
+    "event-thinking",
+    "event-todo",
+    "event-tool",
+    "event-tool_result",
+    "event-turn_reset",
+    "event-usage",
+    "event-video",
+    "event-videoinfo",
+    "event-worker_ready",
+    "fair-gate",
+    "usage-record"
+  ],
+  "presentIn": {
+    "usage-record": [
+      "api",
+      "channel",
+      "chat",
+      "groupchat",
+      "job"
+    ],
+    "delivery-calibers": [
+      "channel",
+      "chat"
+    ],
+    "ctx-shared-skills": [
+      "api",
+      "channel",
+      "chat",
+      "job",
+      "groupchat"
+    ],
+    "ctx-gateway-assemble": [
+      "api",
+      "channel",
+      "chat",
+      "groupchat",
+      "job"
+    ],
+    "ctx-budget": [
+      "api",
+      "channel",
+      "chat",
+      "job",
+      "groupchat"
+    ],
+    "ctx-brand-style": [
+      "api",
+      "channel",
+      "chat",
+      "job",
+      "groupchat"
+    ],
+    "fair-gate": [
+      "api",
+      "channel",
+      "chat",
+      "job",
+      "shared"
+    ],
+    "event-delta": [
+      "api",
+      "channel",
+      "chat",
+      "job",
+      "shared"
+    ],
+    "event-error": [
+      "api",
+      "channel",
+      "chat",
+      "job",
+      "shared"
+    ],
+    "event-file": [
+      "api",
+      "channel",
+      "chat",
+      "job",
+      "shared"
+    ],
+    "event-usage": [
+      "api",
+      "channel",
+      "chat",
+      "job",
+      "shared"
+    ],
+    "event-image": [
+      "api",
+      "channel",
+      "chat",
+      "job",
+      "shared"
+    ],
+    "event-video": [
+      "api",
+      "channel",
+      "chat",
+      "job"
+    ],
+    "event-text": [
+      "chat",
+      "job"
+    ],
+    "event-status": [
+      "channel",
+      "chat",
+      "shared",
+      "job"
+    ],
+    "event-tool": [
+      "channel",
+      "chat",
+      "shared",
+      "job"
+    ],
+    "event-tool_result": [
+      "channel",
+      "chat",
+      "job"
+    ],
+    "event-plans": [
+      "channel",
+      "chat"
+    ],
+    "event-sources": [
+      "channel",
+      "chat"
+    ],
+    "event-recoverable_restart": [
+      "channel",
+      "job"
+    ],
+    "event-job_done": [
+      "chat",
+      "shared"
+    ],
+    "event-result": [
+      "chat",
+      "shared"
+    ],
+    "event-memory": [
+      "channel",
+      "chat"
+    ],
+    "event-memory_profile": [
+      "channel",
+      "chat"
+    ],
+    "event-memory_forget": [
+      "channel",
+      "chat"
+    ],
+    "event-schedule": [
+      "channel",
+      "chat"
+    ],
+    "event-skill": [
+      "channel",
+      "chat"
+    ],
+    "event-knowledge": [
+      "channel",
+      "chat",
+      "job"
+    ],
+    "event-todo": [
+      "channel",
+      "chat"
+    ],
+    "event-mcp_status": [
+      "channel",
+      "chat"
+    ],
+    "event-kbtask_start": [
+      "channel",
+      "chat"
+    ],
+    "event-bigdata_call": [
+      "channel",
+      "chat"
+    ],
+    "event-coding_plan": [
+      "channel",
+      "chat",
+      "job"
+    ],
+    "event-confirm": [
+      "chat"
+    ],
+    "event-heartbeat": [
+      "chat"
+    ],
+    "event-kb_resumable": [
+      "chat"
+    ],
+    "event-batch_resumable": [
+      "chat"
+    ],
+    "event-kbtask_cancel": [
+      "channel",
+      "chat"
+    ],
+    "event-pending3d": [
+      "chat"
+    ],
+    "event-local_model_deploy": [
+      "api",
+      "channel",
+      "chat",
+      "job",
+      "shared"
+    ],
+    "event-videoinfo": [
+      "chat"
+    ],
+    "event-thinking": [
+      "chat"
+    ],
+    "event-end": [
+      "chat"
+    ],
+    "event-worker_ready": [
+      "chat"
+    ],
+    "event-turn_reset": [
+      "api",
+      "channel",
+      "chat",
+      "shared"
+    ],
+    "event-selfcheck": [
+      "channel"
+    ],
+    "event-files_changed-authorization": [
+      "shared"
+    ]
+  },
+  "todos": 0,
+  "decided": 81,
+  "registries": {
+    "notEngineEvent": 4,
+    "eventsIgnored": 0,
+    "unclaimedFaces": 17,
+    "helperFiles": 11,
+    "sourceOfTruth": 1,
+    "nameCollisions": 0,
+    "typeUseWaivers": 25
+  }
+}

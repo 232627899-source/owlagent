@@ -1,0 +1,15 @@
+{
+  "seedVersion": 9,
+  "role": "sales",
+  "items": [
+    {
+      "seedId": "kb:sales:0",
+      "title": "Dialogue practice · 练习方法",
+      "content": "按轮次给出示范问答，区分对方说过的信息和未证实的猜测。建议记录情境、提问、回应、复盘。",
+      "source": "出厂种子·Dialogue practice",
+      "enabled": true
+    }
+  ],
+  "kind": "owlagent-knowledge-package",
+  "version": 1
+}

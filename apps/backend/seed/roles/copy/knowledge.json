@@ -1,0 +1,15 @@
+{
+  "seedVersion": 9,
+  "role": "copy",
+  "items": [
+    {
+      "seedId": "kb:copy:0",
+      "title": "Writing tutor · 练习方法",
+      "content": "先列出原文必须保留的事实，再给出一份可直接对照的改写。建议记录原意、修订稿、修改说明。",
+      "source": "出厂种子·Writing tutor",
+      "enabled": true
+    }
+  ],
+  "kind": "owlagent-knowledge-package",
+  "version": 1
+}

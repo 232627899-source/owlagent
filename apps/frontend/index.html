@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <!-- 样式表加载前就定好主题和界面风格，打开时不会先闪一下别的样子。
+         主题的默认值与 stores/app.ts 一致；是不是苹果设备（决定用不用系统字体）与 utils/platform.ts 一致；test/theme-boot.test.ts 会对账。 -->
+    <script>
+      (function () {
+        var root = document.documentElement, agent = navigator.userAgent || '';
+        var apple = /Mac|iP(hone|ad|od)/.test(navigator.platform || agent), theme = null;
+        try { theme = localStorage.getItem('owlagent.theme'); } catch (e) { /* 浏览器禁用存储时用默认主题 */ }
+        if (theme !== 'dark' && theme !== 'light' && theme !== 'auto') theme = 'light';
+        if (theme === 'auto') theme = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        root.dataset.theme = theme;
+        if (apple) root.dataset.ui = 'apple';
+        if (/OwlAgentMac\//.test(agent)) root.dataset.shell = 'mac'; // 在 OwlAgent 自己的 Mac 窗口里，不是浏览器
+      })();
+    </script>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg?v=20261220-r2" />
+    <!-- 手机 / 桌面「装成应用」（2026-09-22）：浏览器菜单里「添加到主屏幕 / 安装应用」就能像 App 一样一键打开；不做离线壳，功能与网页完全一致 -->
+    <link rel="manifest" href="/manifest.webmanifest?v=20261220i-svg" />
+    <meta name="theme-color" content="#f5f5f7" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="OwlAgent" />
+    <link rel="apple-touch-icon" href="/app-icon-192.png?v=20261220i-svg" />
+    <title>OwlAgent · AI业务助手</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

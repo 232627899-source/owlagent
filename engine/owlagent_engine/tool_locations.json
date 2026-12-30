@@ -1,0 +1,85 @@
+{
+  "_说明": [
+    "macOS / Linux 上可选程序的候选位置。引擎 toolpaths.py 与后端 media/tool-paths.ts 读这同一份，改这里两边同时生效。Windows 不走这张表。",
+    "查找顺序：env（显式环境变量）→ bundled（先可选组件目录，再程序目录里的随包位置）→ 本系统的固定位置 → binDirs 里的 bin → PATH 里的 bin。",
+    "每一步都要求文件存在且可执行。路径里的 * 只匹配一层名字，命中多个时版本号大的排前面；~ 是用户主目录；{exe} 是这一组里具体要找的那个程序。",
+    "bundled 以 engines/ 或 models/ 开头的，在程序目录里对应「本地多模态/」；以 vendor/ 开头的对应程序目录下的 vendor/。",
+    "snap 装的程序跑在沙箱里，读不到 ~/.owlagent 这类隐藏目录，一律排到最后。",
+    "浏览器内核不在这里：它要连沙箱、资料目录一起判断，位置在后端 core/platform/browsers.ts。"
+  ],
+  "binDirs": {
+    "darwin": ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", "~/.local/bin"],
+    "linux": ["/usr/local/bin", "/usr/bin", "~/.local/bin", "/snap/bin"]
+  },
+  "tools": {
+    "ffmpeg": {
+      "module": "media",
+      "env": "OWLAGENT_FFMPEG_BIN",
+      "bundled": ["engines/ffmpeg/ffmpeg"],
+      "darwin": ["/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg", "/usr/local/opt/ffmpeg-full/bin/ffmpeg"],
+      "bin": ["ffmpeg"]
+    },
+    "ffprobe": {
+      "module": "media",
+      "env": "OWLAGENT_FFPROBE_BIN",
+      "bundled": ["engines/ffmpeg/ffprobe"],
+      "darwin": ["/opt/homebrew/opt/ffmpeg-full/bin/ffprobe", "/usr/local/opt/ffmpeg-full/bin/ffprobe"],
+      "bin": ["ffprobe"]
+    },
+    "soffice": {
+      "module": "office",
+      "env": "OWLAGENT_SOFFICE",
+      "bundled": ["vendor/libreoffice/LibreOffice.app/Contents/MacOS/soffice", "vendor/libreoffice/program/soffice"],
+      "darwin": ["/Applications/LibreOffice.app/Contents/MacOS/soffice", "~/Applications/LibreOffice.app/Contents/MacOS/soffice"],
+      "linux": ["/opt/libreoffice*/program/soffice", "/usr/lib/libreoffice/program/soffice", "/usr/lib64/libreoffice/program/soffice"],
+      "bin": ["soffice", "libreoffice"]
+    },
+    "poppler": {
+      "module": "office",
+      "exe": ["pdfinfo", "pdftotext", "pdftoppm"],
+      "env": "OWLAGENT_POPPLER",
+      "bundled": ["vendor/poppler/bin/{exe}", "vendor/poppler/Library/bin/{exe}"],
+      "bin": ["{exe}"]
+    },
+    "blender": {
+      "module": "animation",
+      "env": "OWLAGENT_BLENDER",
+      "bundled": [
+        "engines/animation3d/runtime/blender/Blender.app/Contents/MacOS/Blender",
+        "engines/animation3d/runtime/blender/blender"
+      ],
+      "darwin": ["/Applications/Blender.app/Contents/MacOS/Blender", "~/Applications/Blender.app/Contents/MacOS/Blender"],
+      "linux": ["/opt/blender*/blender"],
+      "bin": ["blender"]
+    },
+    "speech-python": {
+      "module": "voice",
+      "env": "OWLAGENT_SPEECH_PYTHON",
+      "bundled": ["engines/asr-python/bin/python3"]
+    },
+    "llama-server": {
+      "module": "chat",
+      "env": "OWLAGENT_LLAMA_SERVER",
+      "bundled": ["engines/local-chat/runtime/llama-server"],
+      "bin": ["llama-server"]
+    },
+    "node": {
+      "env": "OWLAGENT_NODE",
+      "runtime": ["node/bin/node"],
+      "bin": ["node"]
+    }
+  },
+  "ffmpegNeeds": {
+    "encoders": ["libx264", "aac", "libmp3lame"],
+    "filters": ["subtitles"]
+  },
+  "modules": {
+    "browser": { "name": "浏览器自动化", "darwin": "Google Chrome", "linux": { "apt": "chromium", "dnf": "chromium", "pacman": "chromium", "zypper": "chromium" } },
+    "office": { "name": "文档转换与预览", "darwin": "brew install --cask libreoffice", "linux": { "apt": "libreoffice-writer libreoffice-impress poppler-utils", "dnf": "libreoffice-writer libreoffice-impress poppler-utils", "pacman": "libreoffice-fresh poppler", "zypper": "libreoffice-writer libreoffice-impress poppler-tools" } },
+    "media": { "name": "音视频处理", "darwin": "brew install ffmpeg", "linux": { "apt": "ffmpeg", "dnf": "ffmpeg", "pacman": "ffmpeg", "zypper": "ffmpeg" } },
+    "voice": { "name": "本地语音合成与识别" },
+    "animation": { "name": "三维动画与听写", "manual": "三维动画组件在 macOS / Linux 上还没有可自动安装的完整包。已经有组件文件夹的，把它放到 {components}/engines/animation3d，再自己安装 Blender 5.2（程序会自动找到，也可以用环境变量 OWLAGENT_BLENDER 指定）" },
+    "promo": { "name": "宣传片与视频分析", "manual": "宣传片组件在 macOS / Linux 上还没有可自动安装的完整包" },
+    "chat": { "name": "离线对话小模型" }
+  }
+}

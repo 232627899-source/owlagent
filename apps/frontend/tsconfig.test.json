@@ -1,0 +1,16 @@
+{
+  // 测试目录类型检查（C26·2026-09-06）：主档 tsconfig.json 只 include src/**，
+  // apps/frontend/test 下四十多份检查从没进过类型检查。本档是**另加一趟**，主档一个字不动。
+  // 与主档的差异只许有下面这两项，且每项都写了理由——scripts/typecheck-test.mjs 会拿
+  // `tsc --showConfig` 的解析结果逐键比对主档，白名单以外任何一处**编译选项**不同当场红。
+  // 输入集另有一条判据（见 apps/backend/tsconfig.test.json 同处注释与 scripts/typecheck-test.mjs 的 ③b）：
+  // 拿实际输入文件列表跟台账对账，include / exclude 改了也当场红。
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    // 测试里留个未用变量是常态；开着＝为过 typecheck 去改测试语义（那是拿门禁逼人删断言）。
+    "noUnusedLocals": false,
+    "noUnusedParameters": false
+  },
+  "include": ["src/**/*.ts", "src/**/*.d.ts", "src/**/*.vue", "vite.config.ts", "test/**/*.ts"]
+}

@@ -1,0 +1,144 @@
+{
+  "seedVersion": 9,
+  "role": "strategy",
+  "items": [
+    {
+      "seedId": "public-skill:strategy:0",
+      "name": "研究问题",
+      "category": "品牌策略官",
+      "description": "把宽泛主题限定到一个对象、一个时间范围和一个可验证的目标。",
+      "prompt": "把想法整理成可检验的问题，区分观察和假设。把宽泛主题限定到一个对象、一个时间范围和一个可验证的目标。按同一判断标准比较选项，说明判断成立的前提。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "研究问题、Research question",
+      "examples": "请帮我完成研究问题练习。 / Help me with this exercise: Research question.",
+      "knowledge": "把想法整理成可检验的问题，区分观察和假设。",
+      "steps": [
+        "把宽泛主题限定到一个对象、一个时间范围和一个可验证的目标。",
+        "按同一判断标准比较选项，说明判断成立的前提。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "目标、已知、假设、验证方式"
+    },
+    {
+      "seedId": "public-skill:strategy:1",
+      "name": "资料比较",
+      "category": "品牌策略官",
+      "description": "比较材料的样本、采集方式和限制，解释结论差异。",
+      "prompt": "把想法整理成可检验的问题，区分观察和假设。比较材料的样本、采集方式和限制，解释结论差异。按同一判断标准比较选项，说明判断成立的前提。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "资料比较、Compare sources",
+      "examples": "请帮我完成资料比较练习。 / Help me with this exercise: Compare sources.",
+      "knowledge": "把想法整理成可检验的问题，区分观察和假设。",
+      "steps": [
+        "比较材料的样本、采集方式和限制，解释结论差异。",
+        "按同一判断标准比较选项，说明判断成立的前提。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "目标、已知、假设、验证方式"
+    },
+    {
+      "seedId": "public-skill:strategy:2",
+      "name": "读者画像",
+      "category": "品牌策略官",
+      "description": "根据给出的观察写出读者需求，并明确尚缺少哪些证据。",
+      "prompt": "把想法整理成可检验的问题，区分观察和假设。根据给出的观察写出读者需求，并明确尚缺少哪些证据。按同一判断标准比较选项，说明判断成立的前提。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "读者画像、Reader profile",
+      "examples": "请帮我完成读者画像练习。 / Help me with this exercise: Reader profile.",
+      "knowledge": "把想法整理成可检验的问题，区分观察和假设。",
+      "steps": [
+        "根据给出的观察写出读者需求，并明确尚缺少哪些证据。",
+        "按同一判断标准比较选项，说明判断成立的前提。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "目标、已知、假设、验证方式"
+    },
+    {
+      "seedId": "public-skill:strategy:3",
+      "name": "目标拆解",
+      "category": "品牌策略官",
+      "description": "把目标拆成能在一次学习中完成的小练习。",
+      "prompt": "把想法整理成可检验的问题，区分观察和假设。把目标拆成能在一次学习中完成的小练习。按同一判断标准比较选项，说明判断成立的前提。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "目标拆解、Break down a goal",
+      "examples": "请帮我完成目标拆解练习。 / Help me with this exercise: Break down a goal.",
+      "knowledge": "把想法整理成可检验的问题，区分观察和假设。",
+      "steps": [
+        "把目标拆成能在一次学习中完成的小练习。",
+        "按同一判断标准比较选项，说明判断成立的前提。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "目标、已知、假设、验证方式"
+    },
+    {
+      "seedId": "public-skill:strategy:4",
+      "name": "选项权衡",
+      "category": "品牌策略官",
+      "description": "列出各选项分别适用和不适用的条件。",
+      "prompt": "把想法整理成可检验的问题，区分观察和假设。列出各选项分别适用和不适用的条件。按同一判断标准比较选项，说明判断成立的前提。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "选项权衡、Compare options",
+      "examples": "请帮我完成选项权衡练习。 / Help me with this exercise: Compare options.",
+      "knowledge": "把想法整理成可检验的问题，区分观察和假设。",
+      "steps": [
+        "列出各选项分别适用和不适用的条件。",
+        "按同一判断标准比较选项，说明判断成立的前提。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "目标、已知、假设、验证方式"
+    },
+    {
+      "seedId": "public-skill:strategy:5",
+      "name": "问题树",
+      "category": "品牌策略官",
+      "description": "把主问题拆成互不重复且覆盖目标的子问题。",
+      "prompt": "把想法整理成可检验的问题，区分观察和假设。把主问题拆成互不重复且覆盖目标的子问题。按同一判断标准比较选项，说明判断成立的前提。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "问题树、Issue tree",
+      "examples": "请帮我完成问题树练习。 / Help me with this exercise: Issue tree.",
+      "knowledge": "把想法整理成可检验的问题，区分观察和假设。",
+      "steps": [
+        "把主问题拆成互不重复且覆盖目标的子问题。",
+        "按同一判断标准比较选项，说明判断成立的前提。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "目标、已知、假设、验证方式"
+    },
+    {
+      "seedId": "public-skill:strategy:6",
+      "name": "假设验证",
+      "category": "品牌策略官",
+      "description": "设计一个能够否定当前假设的低成本观察。",
+      "prompt": "把想法整理成可检验的问题，区分观察和假设。设计一个能够否定当前假设的低成本观察。按同一判断标准比较选项，说明判断成立的前提。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "假设验证、Test an assumption",
+      "examples": "请帮我完成假设验证练习。 / Help me with this exercise: Test an assumption.",
+      "knowledge": "把想法整理成可检验的问题，区分观察和假设。",
+      "steps": [
+        "设计一个能够否定当前假设的低成本观察。",
+        "按同一判断标准比较选项，说明判断成立的前提。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "目标、已知、假设、验证方式"
+    },
+    {
+      "seedId": "public-skill:strategy:7",
+      "name": "研究回顾",
+      "category": "品牌策略官",
+      "description": "比较原计划和已取得的证据，列出还值得研究的方向。",
+      "prompt": "把想法整理成可检验的问题，区分观察和假设。比较原计划和已取得的证据，列出还值得研究的方向。按同一判断标准比较选项，说明判断成立的前提。按提问所用的语言作答，用户指定输出语言时遵照其选择。仅依据用户提供或允许查阅的材料，标明待确认的信息。",
+      "enabled": true,
+      "triggers": "研究回顾、Review a study",
+      "examples": "请帮我完成研究回顾练习。 / Help me with this exercise: Review a study.",
+      "knowledge": "把想法整理成可检验的问题，区分观察和假设。",
+      "steps": [
+        "比较原计划和已取得的证据，列出还值得研究的方向。",
+        "按同一判断标准比较选项，说明判断成立的前提。",
+        "检查回答中的事实与给定材料是否一致。"
+      ],
+      "templates": "目标、已知、假设、验证方式"
+    }
+  ],
+  "kind": "owlagent-skills-package",
+  "version": 1
+}

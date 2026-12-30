@@ -1,0 +1,4 @@
+#!/bin/sh
+# T151 · 推送前底线（纯壳，逻辑全在 pre-push.mjs——Windows 与类 Unix 共用同一份判定）。
+node "$(dirname "$0")/pre-push.mjs" "$@" || exit $?
+git lfs pre-push "$@"

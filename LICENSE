@@ -1,0 +1,88 @@
+OwlAgent 非商业使用许可 1.0
+OwlAgent Noncommercial Use License 1.0
+
+版权归 OwlAgent 相应著作权人所有。保留一切未明确授予的权利。
+
+1. 适用范围
+本许可适用于随本许可提供的 OwlAgent 原创源代码、文档和相应的构建产物，
+仅涵盖许可人有权许可的部分。许可人是相应的 OwlAgent 著作权人。
+
+2. 允许的用途
+在遵守本许可的前提下，许可人授予你一项全球、免许可费、非独占、不可转让且
+不可再许可的权利，允许你仅为非商业学习、非商业研究或非商业个人使用，
+查阅、下载、复制、在自有或受控环境中构建、安装、运行和私下修改这些材料。
+请在副本中保留本许可、版权声明及第三方声明。
+
+3. 需要事先书面授权的用途
+任何其他用途都须先取得许可人的书面授权。这包括直接或间接的商业使用、
+公司或组织的日常业务和生产使用、对外提供托管或代运营服务、收费或免费
+向他人部署、销售、转售、捆绑、商业产品集成、再许可、公开发布修改版本、
+镜像分发或其他再分发。免费提供服务本身并不使该用途获得许可。
+请通过 gggtakqqq@foxmail.com 联系许可人，说明使用者、用途和部署范围。
+发出申请、没有收到答复或能够访问源代码都不构成授权。
+
+4. 例外和保留
+本许可不限制适用法律规定不可排除的权利，也不限制项目托管平台的服务条款
+为使用该平台明确授予的权利，包括按 GitHub 条款查看公开仓库和在平台内派生
+仓库。该例外不会另外授予商业利用或站外分发的权利。
+第三方代码、模型、字体、工具和素材分别受其原有许可约束。旧版本已授予的
+权利仍按相应版本的许可执行。本许可不自动到期或转换为其他许可。
+你保留对自己数据和内容的权利。本许可不授予任何商标权或以许可人名义背书的权利。
+
+5. 终止和责任
+违反本许可时，本许可授予的权利即终止。除非另有合法依据，应停止使用并
+删除相应副本。在适用法律允许的范围内，材料按现状提供，不附任何明示或
+默示保证，许可人不对因使用或无法使用这些材料造成的损失承担责任。
+
+英文译文供参考。两种文本如有差异，以中文文本为准。
+
+---
+
+Copyright belongs to the respective OwlAgent copyright holders. All rights
+not expressly granted are reserved.
+
+1. Scope
+This license covers original OwlAgent source code, documentation and
+corresponding builds supplied with it, to the extent that the respective
+OwlAgent copyright holders (the Licensor) have the right to license them.
+
+2. Permitted uses
+Subject to these terms, you receive a worldwide, royalty-free, nonexclusive,
+nontransferable and nonsublicensable license to inspect, download, copy,
+build, install, run and privately modify these materials in environments
+you own or control solely for noncommercial study, noncommercial research
+or noncommercial personal use. Keep this license and all copyright and
+third-party notices in your copies.
+
+3. Prior written authorization
+All other uses require prior written authorization from the Licensor.
+These include direct or indirect commercial use, routine business or
+production use by an organization, hosting or operating services for
+others, deploying for others with or without a fee, selling, reselling,
+bundling, integration into commercial products, sublicensing, publishing
+modified versions, mirroring and other redistribution. Offering a service
+free of charge does not by itself make it permitted.
+Contact gggtakqqq@foxmail.com with the intended user, purpose and deployment
+scope. A request, silence or access to the source does not grant permission.
+
+4. Exceptions and reservations
+This license does not limit nonwaivable rights under applicable law or
+rights expressly granted by the hosting platform's terms for use of that
+platform, including viewing and forking a public repository on GitHub
+under its terms. This exception confers no additional commercial or
+off-platform redistribution rights.
+Third-party software, models, fonts, tools and assets retain their own
+licenses. Earlier grants remain subject to the license for the corresponding
+version. This license has no automatic expiry or conversion to another license.
+You retain your rights to your own data and content. No trademark rights or
+right to claim endorsement by the Licensor are granted.
+
+5. Termination and liability
+Rights under this license terminate upon breach. Cease use and remove copies
+unless you have another lawful basis to retain them. To the extent permitted
+by law, the materials are provided as is, without express or implied warranties,
+and the Licensor is not liable for loss arising from use or inability to use
+the materials.
+
+This English translation is for convenience. The Chinese text governs in
+the event of a discrepancy.

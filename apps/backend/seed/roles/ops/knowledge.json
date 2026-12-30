@@ -1,0 +1,15 @@
+{
+  "seedVersion": 9,
+  "role": "ops",
+  "items": [
+    {
+      "seedId": "kb:ops:0",
+      "title": "Project organizer · 练习方法",
+      "content": "记录依赖关系和产出，未知日期或负责人标为待定。建议记录事项、前提、产物、完成标准。",
+      "source": "出厂种子·Project organizer",
+      "enabled": true
+    }
+  ],
+  "kind": "owlagent-knowledge-package",
+  "version": 1
+}

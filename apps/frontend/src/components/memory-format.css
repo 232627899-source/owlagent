@@ -1,0 +1,67 @@
+/* 品牌风格、PPT、文档、视频、三维动画五个页签共用：卡片、开关、设置行、按钮。
+   改一处五页一起变，各页自己的排版写在各自文件里。 */
+.hint, .err { margin: 0; }
+.hint b { color: var(--fg); font-weight: 600; }
+.flash { margin-left: 8px; color: var(--action-ink); }
+.card { padding: 14px 16px; border-radius: var(--ui-radius); background: var(--tile-bg); }
+.switch-card { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.sw-text { flex: 1; min-width: 0; }
+.sw-title, .sub { color: var(--fg); font-size: var(--font-control); font-weight: 600; }
+.sub { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin-bottom: 12px; }
+.sw-sub, .tag { color: var(--fg-dim); font-size: var(--font-caption); font-weight: var(--ui-weight); line-height: 1.6; }
+.sw-sub { margin-top: 3px; }
+.empty.sm { padding: 0 0 8px; font-size: var(--font-caption); text-align: left; }
+
+/* 开关。勾选框铺满整个开关但看不见，点哪里都算数，键盘也能停上去。 */
+.toggle {
+  position: relative; display: inline-flex; flex: none; align-items: center;
+  padding: 0; border: 0; background: none; cursor: pointer;
+}
+.toggle input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
+.track {
+  display: inline-flex; align-items: center; width: 42px; height: 24px; padding: 2px;
+  border-radius: 999px; background: var(--switch-off); transition: background .18s;
+}
+.thumb { width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px #0000003d; transition: transform .18s; }
+:is(.toggle input:checked + .track, .toggle[aria-checked='true'] .track) { background: var(--switch-on); }
+:is(.toggle input:checked + .track, .toggle[aria-checked='true'] .track) .thumb { transform: translateX(18px); }
+.toggle.sm .track { width: 38px; height: 22px; }
+.toggle.sm .thumb { width: 18px; height: 18px; }
+.toggle.sm input:checked + .track .thumb { transform: translateX(16px); }
+.toggle:disabled, .toggle input:disabled + .track { opacity: .5; }
+.toggle input:focus-visible + .track { outline: 3px solid color-mix(in srgb, var(--primary-fill) 62%, transparent); outline-offset: 1px; }
+/* Windows 高对比度模式会抹掉底色，补上边框和系统色，才看得见开关是开是关。 */
+@media (forced-colors: active) {
+  .track { padding: 1px; border: 1px solid ButtonText; }
+  :is(.toggle input:checked + .track, .toggle[aria-checked='true'] .track) { background: Highlight; }
+  .thumb { background: ButtonText; }
+}
+
+/* 左边名称、右边输入框的设置行。 */
+.kv { display: flex; flex-direction: column; gap: 10px; }
+.kv-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.kv-label { flex: 0 0 84px; min-width: 0; color: var(--fg); font-size: var(--font-control); overflow-wrap: anywhere; }
+.in { flex: 1; width: 100%; min-width: 0; text-overflow: ellipsis; }
+input[type='number'] {
+  min-height: 36px; padding: 6px 11px; border: 1px solid var(--glass-border); border-radius: var(--control-radius);
+  color: var(--fg); background: var(--input-bg); font-size: var(--font-control); line-height: 1.5;
+}
+input[type='number']:focus-visible { border-color: color-mix(in srgb, var(--primary-fill) 70%, transparent); }
+/* 不能写成所有 input：开关里那个看不见的勾选框会跟着显形。 */
+:is(.in, select, input[type='text'], input[type='number']):disabled { opacity: .6; }
+.file-hidden { display: none; }
+
+.btn {
+  flex: none; min-height: 32px; padding: 5px 14px; border: 0; border-radius: var(--button-radius);
+  color: var(--fg); background: var(--chip-bg); font-size: var(--font-caption); font-weight: 500; cursor: pointer;
+}
+.btn:hover:not(:disabled) { background: var(--chip-hover); }
+:is(.btn, .mini):disabled { opacity: .5; cursor: default; }
+.foot {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding-top: 14px;
+  border-top: 1px solid var(--line-soft); color: var(--fg-dim); font-size: var(--font-caption);
+}
+@media (hover: none) {
+  :is(.switch-card, .sub-row, .sw-line) > .toggle { min-height: 40px; }
+  .btn { min-height: 40px; }
+}

@@ -1,0 +1,201 @@
+{
+  "$comment": "C25 飞书 im.message.receive_v1 入站消息样本（v1）。★首轮全部是「官方文档形态」——真机采样样本尚未采到（要用户在飞书里各发一条各类型消息才采得到），采到后由 src/channels/sample-capture.ts 保形脱敏输出，往 valid 里追加、version 不变。★source 三种取值，含义各不同，别混：「官方文档形态」＝照官方文档手搓；「已见逆向形态·多字段兜底」＝真机上见过、靠逆向补的兜底分支；「合成帧·经真脱敏器」＝帧是合成的、但**整条是 scrubChannelFrame 真跑出来的产物**（预置它是为了让契约⓪b 那把严尺从第一天起就量在真脱敏产物上，而不是等真机样本采回来才第一次被量——上一轮的严尺就是因为没被真产物量过，漏抄了三条豁免，真样本一追进来会当场假红）；真机采到的样本请标「真机采样·已脱敏」，与前者受同一把严尺约束。样本里绝无真实 open_id / 手机号 / 密钥：所有标识都是同长同字符类的假值。",
+  "version": 1,
+  "valid": [
+    {
+      "name": "纯文本",
+      "source": "官方文档形态",
+      "message": {
+        "chat_id": "oc_0000000000000000000000000000001",
+        "message_id": "om_00000000000000000000000000000001",
+        "message_type": "text",
+        "content": "{\"text\":\"帮我把这份报表整理一下\"}"
+      },
+      "expect": {
+        "chatId": "oc_0000000000000000000000000000001",
+        "messageId": "om_00000000000000000000000000000001",
+        "msgType": "text",
+        "text": "帮我把这份报表整理一下"
+      }
+    },
+    {
+      "name": "群里 @机器人 的文本（占位符必须剥掉、空白归一）",
+      "source": "官方文档形态",
+      "message": {
+        "chat_id": "oc_0000000000000000000000000000002",
+        "message_id": "om_00000000000000000000000000000002",
+        "message_type": "text",
+        "content": "{\"text\":\"@_user_1   帮大家   订个会议室 @_all\"}"
+      },
+      "expect": {
+        "chatId": "oc_0000000000000000000000000000002",
+        "messageId": "om_00000000000000000000000000000002",
+        "msgType": "text",
+        "text": "帮大家 订个会议室"
+      }
+    },
+    {
+      "name": "图片",
+      "source": "官方文档形态",
+      "message": {
+        "chat_id": "oc_0000000000000000000000000000001",
+        "message_id": "om_00000000000000000000000000000003",
+        "message_type": "image",
+        "content": "{\"image_key\":\"img_v0_0000-0000-0000-0000-000000000001\"}"
+      },
+      "expect": { "chatId": "oc_0000000000000000000000000000001", "messageId": "om_00000000000000000000000000000003", "msgType": "image", "text": ""  }
+    },
+    {
+      "name": "图片 + 指令文字（图文配对合并后的形态：指令塞在 content.text）",
+      "source": "官方文档形态",
+      "message": {
+        "chat_id": "oc_0000000000000000000000000000001",
+        "message_id": "om_00000000000000000000000000000004",
+        "message_type": "image",
+        "content": "{\"image_key\":\"img_v0_0000-0000-0000-0000-000000000002\",\"text\":\"  看看这张图里的数字对不对  \"}"
+      },
+      "expect": { "chatId": "oc_0000000000000000000000000000001", "messageId": "om_00000000000000000000000000000004", "msgType": "image", "text": "看看这张图里的数字对不对"  }
+    },
+    {
+      "name": "语音",
+      "source": "官方文档形态",
+      "message": {
+        "chat_id": "oc_0000000000000000000000000000001",
+        "message_id": "om_00000000000000000000000000000005",
+        "message_type": "audio",
+        "content": "{\"file_key\":\"file_v0_0000-0000-0000-0000-000000000001\",\"duration\":3200}"
+      },
+      "expect": { "chatId": "oc_0000000000000000000000000000001", "messageId": "om_00000000000000000000000000000005", "msgType": "audio", "text": "", "fileKey": "file_v0_0000-0000-0000-0000-000000000001", "fileName": ""  }
+    },
+    {
+      "name": "文件",
+      "source": "官方文档形态",
+      "message": {
+        "chat_id": "oc_0000000000000000000000000000001",
+        "message_id": "om_00000000000000000000000000000006",
+        "message_type": "file",
+        "content": "{\"file_key\":\"file_v0_0000-0000-0000-0000-000000000002\",\"file_name\":\"季度报表.xlsx\"}"
+      },
+      "expect": { "chatId": "oc_0000000000000000000000000000001", "messageId": "om_00000000000000000000000000000006", "msgType": "file", "text": "", "fileKey": "file_v0_0000-0000-0000-0000-000000000002", "fileName": "季度报表.xlsx"  }
+    },
+    {
+      "name": "富文本 post（标题 + 文字段 + 两张图 + @占位符）",
+      "source": "官方文档形态",
+      "message": {
+        "chat_id": "oc_0000000000000000000000000000001",
+        "message_id": "om_00000000000000000000000000000007",
+        "message_type": "post",
+        "content": "{\"title\":\"本周复盘\",\"content\":[[{\"tag\":\"text\",\"text\":\"@_user_1 先看这两张图\"}],[{\"tag\":\"img\",\"image_key\":\"img_v0_0000-0000-0000-0000-000000000003\"},{\"tag\":\"img\",\"image_key\":\"img_v0_0000-0000-0000-0000-000000000004\"}],[{\"tag\":\"text\",\"text\":\"然后给个结论\"}]]}"
+      },
+      "$note": "postText 里第二行开头那个空格是实况、不是笔误：post 段的空白归一用的是 [ \\t]+（逐段），只在整串末尾 trim，故 @_user_1 剥掉后留下的行首空格会保留一个。与 text 分支的 \\s+ 归一略有出入，纯观感、不影响语义，本卡只如实钉住现状不改行为。",
+      "expect": {
+        "chatId": "oc_0000000000000000000000000000001",
+        "messageId": "om_00000000000000000000000000000007",
+        "msgType": "post",
+        "text": "",
+        "postText": "本周复盘\n 先看这两张图\n然后给个结论",
+        "postImageKeys": ["img_v0_0000-0000-0000-0000-000000000003", "img_v0_0000-0000-0000-0000-000000000004"]
+      }
+    },
+    {
+      "name": "视频/媒体（media）",
+      "source": "官方文档形态",
+      "message": {
+        "chat_id": "oc_0000000000000000000000000000001",
+        "message_id": "om_00000000000000000000000000000008",
+        "message_type": "media",
+        "content": "{\"file_key\":\"file_v0_0000-0000-0000-0000-000000000003\",\"image_key\":\"img_v0_0000-0000-0000-0000-000000000005\",\"file_name\":\"演示.mp4\"}"
+      },
+      "expect": { "chatId": "oc_0000000000000000000000000000001", "messageId": "om_00000000000000000000000000000008", "msgType": "media", "text": "", "fileKey": "file_v0_0000-0000-0000-0000-000000000003", "fileName": "演示.mp4"  }
+    },
+    {
+      "name": "★脱敏器产物·群里 @机器人 的文本消息",
+      "source": "合成帧·经真脱敏器",
+      "message": {
+        "chat_id": "xx_0Xx00xX00xX00xX00xX00xX00xX00xX",
+        "message_id": "xx_0Xx00xX00xX00xX00xX00xX00xX0",
+        "message_type": "text",
+        "content": "{\"text\":\"@_user_0 样样样样样样样样样样样样样样样\"}",
+        "mentions": [
+          {
+            "key": "@_user_0",
+            "id": {
+              "open_id": "xx_0Xx00xX00xX00xX00xX00xX00"
+            },
+            "name": "样样",
+            "tenant_key": "000000x0000x000x"
+          }
+        ]
+      },
+      "expect": { "chatId": "xx_0Xx00xX00xX00xX00xX00xX00xX00xX", "messageId": "xx_0Xx00xX00xX00xX00xX00xX00xX0", "msgType": "text", "text": "样样样样样样样样样样样样样样样" }
+    },
+    {
+      "name": "★脱敏器产物·富文本（两张图）",
+      "source": "合成帧·经真脱敏器",
+      "message": {
+        "chat_id": "xx_0Xx00xX00xX00xX00xX00xX00xX00xX",
+        "message_id": "xx_0Xx00xX00xX00xX00xX00xX0",
+        "message_type": "post",
+        "content": "{\"title\":\"样样样样\",\"content\":[[{\"tag\":\"text\",\"text\":\"样样样样样样\"}],[{\"tag\":\"img\",\"image_key\":\"xxx_x0_0x00xx00xx\"},{\"tag\":\"img\",\"image_key\":\"xxx_x0_0x00xx00xx0x\"}]]}"
+      },
+      "expect": { "chatId": "xx_0Xx00xX00xX00xX00xX00xX00xX00xX", "messageId": "xx_0Xx00xX00xX00xX00xX00xX0", "msgType": "post", "text": "", "postText": "样样样样\n样样样样样样", "postImageKeys": ["xxx_x0_0x00xx00xx", "xxx_x0_0x00xx00xx0x"] }
+    }
+  ],
+  "invalid": [
+    { "reason": "缺 chat_id（这条事件没法回，必须丢）", "message": { "message_id": "om_00000000000000000000000000000009", "message_type": "text", "content": "{\"text\":\"没有会话 id\"}" } },
+    { "reason": "chat_id 不是字符串", "message": { "chat_id": 12345, "message_id": "om_00000000000000000000000000000010", "message_type": "text", "content": "{\"text\":\"x\"}" } },
+    { "reason": "message 是 null", "message": null },
+    { "reason": "message 是空对象", "message": {} }
+  ],
+  "malformedContent": [
+    { "reason": "content 是坏 JSON（半截）", "message": { "chat_id": "oc_0000000000000000000000000000001", "message_id": "om_00000000000000000000000000000011", "message_type": "text", "content": "{\"text\":" } },
+    { "reason": "content 不是字符串", "message": { "chat_id": "oc_0000000000000000000000000000001", "message_id": "om_00000000000000000000000000000012", "message_type": "text", "content": { "text": "对象而不是串" } } },
+    { "reason": "content 里没有 text 字段", "message": { "chat_id": "oc_0000000000000000000000000000001", "message_id": "om_00000000000000000000000000000013", "message_type": "text", "content": "{\"other\":\"x\"}" } }
+  ],
+  "$missingOptionalNote": "下面这些字段缺了**不该丢掉整条事件**：message_id 群里偶见缺失（缺了就按正文去重）、message_type 缺了当空串走兜底分支。这两条与 malformedContent 是两回事，故分开列。",
+  "missingOptional": [
+    {
+      "reason": "缺 message_id（群里偶见，按正文去重）",
+      "message": { "chat_id": "oc_0000000000000000000000000000001", "message_type": "text", "content": "{\"text\":\"没有消息 id\"}" },
+      "expect": { "chatId": "oc_0000000000000000000000000000001", "messageId": "", "msgType": "text", "text": "没有消息 id"  }
+    },
+    {
+      "reason": "缺 message_type（协议漂了也不该整条丢）",
+      "message": { "chat_id": "oc_0000000000000000000000000000001", "message_id": "om_00000000000000000000000000000014", "content": "{\"text\":\"没有类型\"}" },
+      "expect": { "chatId": "oc_0000000000000000000000000000001", "messageId": "om_00000000000000000000000000000014", "msgType": "", "text": "没有类型"  }
+    }
+  ],
+  "$privacyNegativesNote": "★隐私闸的**负样本**（2026-09-06 收口轮新增）：这一组里的 raw 是**没脱敏的**入站正文，专门喂给 scrubChannelFrame 去打——所以它不受契约⓪b 那把「必须已脱敏」的严尺约束，也不在 ⓪b 的分组清单里。每条钉两件事：mustNotContain 里的片段脱完一个都不许在产物里逐字出现；mustKeep 里的记号必须原样活下来（收紧不许把真占位符也误伤掉）。病因：@ 占位符白名单原先写成 @_user_\\d+ 不限位数，于是 @_user_ 成了万能通行证——19 位卡号、18 位证件号跟在它后面一个字符都没换就落了盘，脱敏器与严尺两把尺同时放行。现在白名单只认「@_user_ 后至多 3 位数字」与 @_all，后面还跟着数字的整个记号都不算占位符、照常按正文脱敏。★2026-09-06 第 6 轮又收一次：上一轮只堵了「一个记号里塞长号码」，没堵「多个记号首尾相接」（复核走真 captureInbound 落盘验过：@_user_138@_user_000@_user_111@_user_1 里的数字逐字保留，而手机号原文 grep 与「≥7 位连号」两条体检都因为数字被记号隔开而漏）。现在按真机实情再加两条：占位符必须被空白或串首尾夹着（绝不与另一个记号相邻），且一条消息里靠占位符带出的数字总数封顶 8 位（低于手机号 11 位、证件号 18 位、卡号 16/19 位）。★2026-09-06 第 7 轮改成完备写法：上一轮那份「数字预算」是**按字符串**发的，而飞书富文本正文本来就是多段 text、企微 mixed 是多条 msg_item，每段各拿一份预算——复核走真落盘验过：分两段写拼出 11 位手机号、三段拼出 18 位证件号，而两把尺全静默。现在占位符里的数字**一律换成同长的 0**：与「分几段写」无关，而且它是纯函数（处处同一结果、标准幂等），所以正文与 mentions[].key 照旧对得上，严尺（脱敏器的不动点）也自动接住手搞的带真数字的串。",
+  "privacyNegatives": [
+    {
+      "reason": "@ 占位符当万能通行证：@_user_ 后跟 19 位银行卡号形态",
+      "raw": { "chat_id": "oc_0000000000000000000000000000001", "message_id": "om_00000000000000000000000000000015", "message_type": "text", "content": "{\"text\":\"@_user_6222021234567890123 帮我核对这张卡\"}" },
+      "mustNotContain": ["6222021234567890123", "622202", "帮我核对"],
+      "mustKeep": []
+    },
+    {
+      "reason": "@ 占位符当万能通行证：@_user_ 后跟 18 位证件号形态",
+      "raw": { "chat_id": "oc_0000000000000000000000000000001", "message_id": "om_00000000000000000000000000000016", "message_type": "text", "content": "{\"text\":\"@_user_320102200001019876 这是我的证件号\"}" },
+      "mustNotContain": ["320102200001019876", "320102", "证件号"],
+      "mustKeep": []
+    },
+    {
+      "reason": "@ 占位符首尾相接：把手机号拆成 3 位一段骑着白名单出来（第 6 轮复核走真落盘打穿的就是这条）",
+      "raw": { "chat_id": "oc_0000000000000000000000000000001", "message_id": "om_00000000000000000000000000000018", "message_type": "text", "content": "{\"text\":\"我的号 @_user_138@_user_000@_user_111@_user_1 记一下\"}" },
+      "mustNotContain": ["@_user_138", "@_user_000", "@_user_111", "我的号", "记一下"],
+      "mustKeep": []
+    },
+    {
+      "reason": "@ 占位符拿分隔符串起来：一样不算占位符（拦不拦不能全看分隔符怎么打）",
+      "raw": { "chat_id": "oc_0000000000000000000000000000001", "message_id": "om_00000000000000000000000000000019", "message_type": "text", "content": "{\"text\":\"@_user_110-@_user_101-@_user_199-@_user_003 这是证件号前半段\"}" },
+      "mustNotContain": ["@_user_110", "@_user_101", "@_user_199", "证件号"],
+      "mustKeep": []
+    },
+    {
+      "reason": "★反过来也得成立：真占位符的**形状**不许被误伤（数字归零、同长，下游那条「@ 占位符要剥干净」的契约靠它在真样本上还测得到）",
+      "raw": { "chat_id": "oc_0000000000000000000000000000001", "message_id": "om_00000000000000000000000000000017", "message_type": "text", "content": "{\"text\":\"@_user_1 @_user_12 @_user_123 @_all 一起看下这份报表\"}" },
+      "mustNotContain": ["一起看下", "报表"],
+      "mustKeep": ["@_user_0", "@_user_00", "@_user_000", "@_all"]
+    }
+  ]
+}

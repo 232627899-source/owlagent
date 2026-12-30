@@ -1,0 +1,3 @@
+#!/bin/sh
+# T151 · 提交说明门禁（纯壳，逻辑全在 commit-msg.mjs——Windows 与类 Unix 共用同一份判定）。
+exec node "$(dirname "$0")/commit-msg.mjs" "$@"
