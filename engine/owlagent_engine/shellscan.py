@@ -2986,8 +2986,7 @@ class _PowerShell(_Removals):
             if k and self.budget[0] < 4000:
                 value, values[k + 1:] = _items([_HOLE]), []        # 名单太长：剩下的合在一起，当算不出来的再走一遍
             self.i, self.vars[name] = start, value
-            # 同一循环体在不同组合里又碰到同一个值。只在状态不变且预算充足时复用拆词。
-            # 预算只剩 4000 步时，下面的循环可能要提前收尾，仍逐个处理。
+            # 仅在循环值和状态相同且预算充足时复用拆词。剩余 4000 步时可能提前结束，仍逐项处理。
             state = _ps_state(self) if self.blocks is not None and self.budget[0] > 4000 else None
             if state is None:
                 got = self.block("}")
@@ -3014,7 +3013,6 @@ class _PowerShell(_Removals):
             self.vars[name] = old
         return out
 
-    # —— 一个值 ——
     def value(self, leads=False):
         """从当前位置读一个参数：连着写的几截拼在一起，逗号隔开的是几个。leads＝在一条语句的开头，$HOME+"\\x" 的加号是拼接。"""
         if (literal := _PS_BARE.match(self.s, self.i)) and not _PS_COMMA.match(self.s, literal.end()):
@@ -3190,7 +3188,6 @@ class _PowerShell(_Removals):
             return _items([])
         return _items([_HOLE])
 
-    # —— 一条命令 ——
     def bind(self, args):
         """参数 → (按位置给的，每个是一组, {开关: 值})。开关写全名、写开头几个字母、-名字:值 都认。"""
         pos, opt, k = [], {}, 0
@@ -3368,8 +3365,7 @@ def _removals_inside(seg, around, memo=None):
     out, words = [], [w.marked or w.text for w in seg.args]
     program = seg.program
     windows = around.host or program == "cmd" or seg.words[seg.at].text.lower().endswith(".exe") or bool(_DRIVE.match(seg.cwd or ""))
-    # sh 反复传入完全相同的单个 PowerShell 文件操作。只缓存当前解析中的词和路径写法。
-    # 环境、所在目录、参数或外壳不同、共享步数或带有容器时，各自解析。
+    # 仅在当前解析内复用同一 sh 调用的 PowerShell 词和路径。环境、目录、参数、外壳变化或共享步数、容器内均重算。
     key = None
     if memo is not None and not seg.box and program != "cmd" and around.steps is None and len(words) <= 24:
         candidate = seg.cwd, windows, program, tuple(words)
@@ -3439,8 +3435,7 @@ def parse(command, cwd=None, windows=None, _around=None, _depth=0, *, _readonly=
             # 内层外壳展开为空时没有词、目录变动或预算消耗。外层调用仍保留。
             if _readonly and type(inner) is str and not inner and not inherited.windows:
                 continue
-            # 程序、原始参数和目录都相同、上下文也没有引入额外输入，直接重建这一段。
-            # 不合并重复段，后续每段的权限、路径和执行风险仍需独立检查。
+            # 程序、原始参数、目录和输入相同时重建原段。保留每个重复段，逐段检查权限、路径和执行风险。
             if (literal and inner == literal.text and type(here) is type(literal.cwd) and here == literal.cwd
                     and not inherited.windows
                     and not inherited.fed and not inherited.fetched and not inherited.marks and inherited.items is None
