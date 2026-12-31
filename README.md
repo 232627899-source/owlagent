@@ -1,6 +1,6 @@
 # OwlAgent
 
-[中文版](#使用前必读) · [English](#english) · [下载与更新](https://github.com/232627899-source/owlagent/releases) · [License](./LICENSE)
+[中文版](#使用前必读) · [English](#english) · [更新记录](CHANGELOG.md) · [Changelog](CHANGELOG.en.md) · [下载与更新](https://github.com/232627899-source/owlagent/releases) · [License](./LICENSE)
 
 OwlAgent 是一款自托管 AI 助手，支持 Windows、macOS 和 Linux。你可以在工作区里对话、处理文件、整理知识库、切换模型、编写代码和运行定时任务。
 
@@ -42,11 +42,11 @@ npm start
 
 ## 更新记录
 
-安装包版本对照请查看发布页上的版本标签、提交号和 SHA-256 文件。应用设置里的构建信息可用于核对来源。
+[逐日更新与安装包版本对照](CHANGELOG.md)从 2026 年 6 月 10 日开始，收录了 QA22 之前的 61 条发布记录，其中 7 条为预发布。可按月份浏览，或搜索完整版本标签。
 
 ### 2026-12-31 · QA22
 
-首个公开源码快照，对应发布标签 `pkg-2026.12.31`。
+首个公开源码快照，对应发布标签 [`pkg-2026.12.31`](https://github.com/232627899-source/owlagent/releases/tag/pkg-2026.12.31)。下载前可对照发布页的提交号、SHA-256 文件和应用设置中的构建信息。
 
 - **中英文界面** 在设置中选择语言，保留对话、文件名和模型标识。
 - **零词元模型目录** 核对公开型号，并按密钥实际可用的模型配置用途。
@@ -64,6 +64,8 @@ npm start
 - 中英文切换改变应用界面。聊天正文、用户添加的名称、原始资料和外部服务返回的内容保留原语言。示例内容可以在自己的工作区修改。
 
 ## English
+
+[Browse the changelog by month or version](CHANGELOG.en.md). It begins on June 10, 2026 and covers 54 releases and 7 prereleases before QA22.
 
 OwlAgent is a self-hosted AI assistant for Windows, macOS and Linux. It supports conversations, files, knowledge bases, multiple model providers, coding tools and scheduled tasks. Use the language selector to switch between Chinese and English. The setting is remembered on this device. Your messages, custom names, files and third-party responses stay in their original language.
 
