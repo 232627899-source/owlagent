@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import zlib from 'node:zlib';
 import http from 'node:http';
+import { once } from 'node:events';
 import { gzipApiMiddleware, shouldGzip, isLoopback } from '../../src/core/gzip.js';
 
 test('shouldGzip：文本/够大/要 gzip 才压，其余一律不压', () => {
@@ -26,10 +27,13 @@ test('中间件真跑：大 JSON 被压缩且可解开；不接受 gzip 时原�
   app.use('/api', gzipApiMiddleware({ loopbackFn: () => false }));
   app.get('/api/big', (_req, res) => { res.json({ text: '汉'.repeat(2000) }); });
   app.get('/api/stream', (_req, res) => { res.setHeader('content-type', 'text/event-stream'); res.end('data: ' + 'x'.repeat(2000)); });
-  const srv = app.listen(0);
-  await new Promise((r) => srv.once('listening', r));
-  const port = (srv.address() as { port: number }).port;
+  // 仅在本机做 HTTP 回归，避免临时 Node 进程在所有网卡上监听。
+  const srv = app.listen(0, '127.0.0.1');
   try {
+    await once(srv, 'listening');
+    const address = srv.address();
+    assert.ok(address && typeof address === 'object' && address.address === '127.0.0.1');
+    const { port } = address;
     // 必须用 node:http 看原始字节：fetch/undici 会自动解压，量到的是解压后的长度（会误判成「没压」）。
     const raw = await new Promise<{ headers: http.IncomingHttpHeaders; body: Buffer }>((resolve, reject) => {
       http.get({ host: '127.0.0.1', port, path: '/api/big', headers: { 'accept-encoding': 'gzip' } }, (res) => {
@@ -61,10 +65,13 @@ test('中间件真跑：本机回环默认不压（压了更慢），响应原�
   const app = express();
   app.use('/api', gzipApiMiddleware());
   app.get('/api/big', (_req, res) => { res.json({ text: '汉'.repeat(2000) }); });
-  const srv = app.listen(0);
-  await new Promise((r) => srv.once('listening', r));
-  const port = (srv.address() as { port: number }).port;
+  // 仅在本机做 HTTP 回归，避免临时 Node 进程在所有网卡上监听。
+  const srv = app.listen(0, '127.0.0.1');
   try {
+    await once(srv, 'listening');
+    const address = srv.address();
+    assert.ok(address && typeof address === 'object' && address.address === '127.0.0.1');
+    const { port } = address;
     const res = await fetch('http://127.0.0.1:' + port + '/api/big', { headers: { 'accept-encoding': 'gzip' } });
     assert.equal(res.headers.get('content-encoding'), null, '回环不压');
     const loopBody = (await res.json()) as { text: string };

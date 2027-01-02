@@ -61,8 +61,14 @@ watch([workbenchOpen, () => props.menuOpen], async ([open, menu], _, clear) => {
     if (document.activeElement !== document.body && !drawer?.contains(document.activeElement)) return;
     const target = previous?.isConnected && previous !== document.body ? previous
       : document.querySelector<HTMLElement>('.cs-handle, .workspace-trigger, .composer-input');
-    if (target?.classList.contains('show-workbench')) nextTick(() => target.focus({ preventScroll: true }));
-    else target?.focus({ preventScroll: true });
+    if (target?.classList.contains('show-workbench')) {
+      // 窄屏先关闭抽屉再聚焦消息。等待入口恢复显示后，不能抢走定位原文或确认卡已设置的焦点。
+      nextTick(() => {
+        if (workbenchOpen.value || !target.isConnected) return;
+        if (document.activeElement !== document.body && !drawer?.contains(document.activeElement)) return;
+        target.focus({ preventScroll: true });
+      });
+    } else target?.focus({ preventScroll: true });
   });
 });
 function keepDrawerFocus(event: KeyboardEvent) {

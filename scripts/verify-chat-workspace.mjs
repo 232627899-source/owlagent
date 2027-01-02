@@ -102,6 +102,11 @@ function history(mode) {
         ] } },
     ]
   }
+  if (mode === 'downloads') return [request, { ...task, docs: [
+    { name: '本机交接表.pdf', ext: 'pdf', url: 'data:application/pdf;base64,TE9DQUw=' },
+    { name: '异站交接表.pdf', ext: 'pdf', url: 'https://files.example.invalid/report.pdf' },
+    { name: '到期附件.pdf', ext: 'pdf', url: 'https://files.example.invalid/expired.pdf' },
+  ] }]
   if (mode === 'long') return [request, { role: 'assistant', content: ('## 设备交接\n\n' + memo + '\n\n').repeat(18) + '最后一项' }]
   return [request, task]
 }
@@ -355,6 +360,7 @@ async function check(browser, width, height, mode) {
     assert.equal(await row.getAttribute('aria-controls'), await detail.getAttribute('id'))
     assert.equal(await detail.locator('.file-download').getAttribute('href'), href)
     assert.equal(await detail.locator('.file-download').getAttribute('download'), name)
+    assert.equal(await detail.locator('.file-download').getAttribute('target'), null)
   }
   const selectHistory = async (state = '已结束', index = 0, count = 1) => {
     const group = dockRow(tasks, state === '含失败项' ? '含失败项' : '已结束')
@@ -639,6 +645,49 @@ async function check(browser, width, height, mode) {
     await page.evaluate(() => document.fonts.ready)
     assert.equal(await loc('.chat-title').innerText(), title)
     assert.equal(await loc('.wb-panel').isVisible(), width >= 1280)
+    if (mode === 'downloads') {
+      const before = page.url()
+      const tabs = page.context().pages().length
+      const remote = []
+      await page.route('https://files.example.invalid/**', async route => {
+        const request = route.request()
+        remote.push(await request.allHeaders())
+        await route.fulfill({ status: request.url().endsWith('/expired.pdf') ? 403 : 200,
+          body: 'REMOTE', contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' } })
+      })
+      if (width < 1280) await click('.show-workbench')
+      await openPanel()
+      const row = output.locator('.wb-file')
+      const save = output.locator('.file-download')
+      for (const [index, name, bytes] of [[0, '本机交接表.pdf', 'LOCAL'], [1, '异站交接表.pdf', 'REMOTE']]) {
+        await row.nth(index).click()
+        assert.equal(await save.getAttribute('target'), null)
+        const [file] = await Promise.all([page.waitForEvent('download', { timeout: 8000 }), save.click()])
+        assert.equal(file.suggestedFilename(), name)
+        assert.equal(await file.failure(), null)
+        const stream = await file.createReadStream()
+        let data = ''
+        for await (const chunk of stream) data += chunk.toString()
+        assert.equal(data, bytes)
+        await file.delete()
+        assert.equal(remote.length, index)
+      }
+      await row.nth(2).click()
+      await save.click()
+      await output.locator('.download-error button').waitFor()
+      assert.equal(remote.length, 2)
+      for (const headers of remote) {
+        assert.equal(headers.cookie, undefined)
+        assert.equal(headers.referer, undefined)
+      }
+      assert.equal(page.context().pages().length, tabs)
+      assert.equal(page.url(), before)
+      // 窄屏从顶部按钮打开，定位后即使抽屉已收起也不能把焦点抢回顶部。
+      await locate('.file-locate', 1)
+      assert.deepEqual(errors, [])
+      console.log(JSON.stringify({ name, ok: true }))
+      return
+    }
     if (mode === 'longNames') {
       const readable = async selector => {
         const item = loc(selector).first()
@@ -2560,6 +2609,7 @@ const browser = await chromium.launch({ executablePath: process.env.OWLAGENT_TES
 try {
   console.log('Chromium', browser.version())
   for (const [w, h, mode] of [
+    [1440,900,'downloads'], [390,844,'downloads'], [320,568,'downloads'],
     [1366,840,'references'], [390,844,'references'], [320,640,'references'],
     [1366,638,'longNames'], [640,300,'longNames'], [568,320,'longNames'], [390,844,'longNames'], [320,540,'longNames'],
     [1440,900,'settingsUpdate'], [390,844,'settingsUpdate'], [1440,900,'settingsNetwork'], [320,640,'settingsNetwork'],

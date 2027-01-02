@@ -1,7 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dockOutputs, requestTitle, safeOutputUrl } from '../src/utils/dockOutputs';
+import { dockOutputs, directOutputUrl, requestTitle, safeOutputUrl } from '../src/utils/dockOutputs';
 import type { ViewMessage } from '../src/utils/conversation';
+
+test('本地文件直接下载，异站链接不能透过下载操作把当前页导航走', () => {
+  const origin = 'https://app.example:8080';
+  for (const url of ['/file.zip', origin + '/a', 'blob:' + origin + '/id', 'data:image/png;base64,QQ==']) {
+    assert.equal(directOutputUrl(url, origin), true, url);
+  }
+  for (const url of ['https://app.example/a', 'https://app.example.evil.com:8080/a', 'blob:https://else.example/id',
+    'http://app.example:8080/a', '//else.example/', 'https://user@app.example:8080/', 'javascript:alert(1)', 'data:text/html;base64,QQ==']) {
+    assert.equal(directOutputUrl(url, origin), false, url);
+  }
+});
 
 test('按最近的回复聚合交付物，重名可追溯，同地址只显示一次，用户附件不混进来', () => {
   const turns: ViewMessage[] = [

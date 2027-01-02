@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { createPinia, setActivePinia } from 'pinia';
 import { createRenderer, h, nextTick, ref } from 'vue';
 import { createSchedPreview, type SchedPreview } from '../src/utils/chatSched';
-import type { ViewMessage } from '../src/utils/conversation';
+import { createDeliveries } from '../src/utils/chatDeliveries';
+import type { Conversation, ViewMessage } from '../src/utils/conversation';
 
 const { render } = createRenderer<object, object>({
   createElement: () => ({}), createText: () => ({}), createComment: () => ({}),
@@ -187,6 +188,95 @@ test('同会话的新作业不会被旧作业的迟到工具、待刷正文、�
   assert.equal(s.painted()?.text, '新内容继续');
   await s.send('new', end);
   assert.equal(s.timers.size, 0);
+});
+
+function deliveryFixture(s: ReturnType<typeof mountPreview>, load: () => Promise<Conversation | null> = async () => null) {
+  const conversations = ref<Conversation[]>([]);
+  const persisted: string[] = [];
+  let scrolls = 0;
+  const { injectScheduledDelivery } = createDeliveries({
+    messages: s.messages, conversations, currentId: s.currentId, scheduledPreviews: s.api.scheduledPreviews,
+    persistConv: id => { persisted.push(id); }, saveConversations: async () => {}, ensureConvLoaded: load,
+    scrollToBottom: () => { scrolls++; }, showToast: () => {}, MAX_CONVERSATIONS: 50,
+    backendDown: ref(false), supervisorMissing: ref(false), mediaUnavailable: ref(false),
+    systemAlerts: ref([]), diskLow: ref(null), lastExit: ref(null), issueUnread: ref(0),
+  });
+  function deliver(jobId: string, at: number, kind?: string, convId = 'a') {
+    return injectScheduledDelivery({ jobId, convId, at, kind, isNew: false, jobName: '例行检查', title: '报告', content: '结果' + at });
+  }
+  return { deliver, persisted, conversations, scrolls: () => scrolls };
+}
+
+test('同对话的旧结果、不同编号的任务和 3D 送达不撤下本轮预览，无法关联时靠原订阅收尾', async t => {
+  const s = mountPreview(t);
+  const inbox = deliveryFixture(s);
+  await s.attach('old');
+  await s.attach('new');
+  await s.send('new', delta('仍在'));
+  await s.frame();
+  assert.equal(await inbox.deliver('old', 1), true);
+  await s.send('old', end);
+  assert.equal(await inbox.deliver('scheduler-id', 2, 'scheduled'), true);
+  assert.equal(await inbox.deliver('new', 3, 'threed'), true);
+  assert.equal(await inbox.deliver('new', 4, 'alert'), false);
+  assert.equal(await inbox.deliver('new', 5, undefined, 'b'), true);
+  assert.deepEqual(s.messages.value.map(m => m.content), [original.content, '结果1', '结果2', '结果3']);
+  assert.deepEqual(inbox.persisted, ['a', 'a', 'a']);
+  await s.attach('new');
+  await s.send('new', delta('运行'));
+  await s.frame();
+  assert.deepEqual(s.requests, ['/api/chat/jobs/old', '/api/chat/jobs/new']);
+  assert.equal(s.painted()?.text, '仍在运行');
+  await s.send('new', end);
+  assert.equal(s.painted(), null);
+  assert.equal(s.api.scheduledWatching.size, 0);
+  assert.equal(s.timers.size, 0);
+});
+
+test('明确关联的定时结果可提前撤下预览，重复送达不重复写入，原连接收尾不影响下一轮', async t => {
+  const s = mountPreview(t);
+  const inbox = deliveryFixture(s);
+  await s.attach('one');
+  await s.send('one', delta('尚未刷出的预览'));
+  assert.equal(await inbox.deliver('one', 1), true);
+  assert.equal(await inbox.deliver('one', 1), false);
+  await s.frame();
+  assert.equal(s.painted(), null);
+  assert.equal(s.scrolls(), 0);
+  assert.deepEqual(inbox.persisted, ['a']);
+  assert.ok(s.api.scheduledWatching.has('one'));
+  await s.attach('one');
+  await s.attach('two');
+  await s.send('one', end);
+  assert.equal(s.painted()?.jobId, 'two');
+  assert.deepEqual(s.requests, ['/api/chat/jobs/one', '/api/chat/jobs/two']);
+  assert.equal(await inbox.deliver('two', 2, 'scheduled'), true);
+  assert.equal(s.api.currentScheduledPreview.value, null);
+  await s.send('two', end);
+  assert.equal(s.api.scheduledAborters.size, 0);
+});
+
+test('送达等待正文时切到另一对话，不覆盖当前屏幕，已删除的旧目录项不复活', async t => {
+  const s = mountPreview(t);
+  const old: Conversation = { id: 'a', title: '旧对话', updatedAt: 1 };
+  let finish!: (conv: Conversation | null) => void;
+  const inbox = deliveryFixture(s, () => new Promise(resolve => { finish = resolve; }));
+  inbox.conversations.value = [old];
+  const incoming = inbox.deliver('first', 2);
+  s.currentId.value = 'b';
+  old.messages = [{ role: 'assistant', content: '旧对话正文' }];
+  finish(old);
+  assert.equal(await incoming, true);
+  assert.deepEqual(inbox.conversations.value[0].messages?.map(m => m.content), ['旧对话正文', '结果2']);
+  assert.deepEqual(s.messages.value, [original]);
+  assert.deepEqual(inbox.persisted, []);
+  assert.equal(inbox.scrolls(), 0);
+  inbox.conversations.value = [{ id: 'a', title: '待删除', updatedAt: 2 }];
+  const late = inbox.deliver('second', 3);
+  inbox.conversations.value = [];
+  finish(null);
+  assert.equal(await late, false);
+  assert.deepEqual(inbox.conversations.value, []);
 });
 
 test('error 先于 end 到达时，下一轮旁观同一作业不会发起第二条 GET', async t => {

@@ -157,8 +157,11 @@ async function injectScheduledDelivery(d: ScheduledDelivery): Promise<boolean> {
     return false; // 返回 false＝不计进「N 个定时任务已完成」的提示计数（别把告警说成任务完成）
   }
   if (!d?.convId || !d.content) return false;
-  // 权威结果到位 → 撤下这条对话上残留的「AI 正在处理…」瞬态预览（正常情况下镜像收尾已撤，这里兜底防两者短暂并存）。
-  if (scheduledPreviews[d.convId]) delete scheduledPreviews[d.convId];
+  // 同一对话可能先收到其他定时任务或 3D 的结果。收件箱通常给的是任务 ID，
+  // 预览则用本次镜像 ID。只有明确对应时才提前撤下，无法关联时由各自的订阅收尾。
+  if ((d.kind == null || d.kind === 'scheduled') && d.jobId && scheduledPreviews[d.convId]?.jobId === d.jobId) {
+    delete scheduledPreviews[d.convId];
+  }
   const isCurrent = d.convId === currentId.value;
   const msg: ViewMessage = {
     role: 'assistant',
@@ -180,7 +183,11 @@ async function injectScheduledDelivery(d: ScheduledDelivery): Promise<boolean> {
     return true;
   }
   if (conv) {
-    if (!Array.isArray(conv.messages)) await ensureConvLoaded(d.convId); // T55：往未加载的会话投递结果，先拉体（防丢：绝不往桩上盲推）
+    if (!Array.isArray(conv.messages)) {
+      await ensureConvLoaded(d.convId); // T55：往未加载的会话投递结果，先拉体（防丢：绝不往桩上盲推）
+      // 等待全文期间可能删除或替换了目录项，不能把旧对象重新写回。
+      if (!conversations.value.includes(conv)) return false;
+    }
     if (!Array.isArray(conv.messages)) {
       // 还是没取到（服务端这会儿连不上）：结果服务端已权威落库，这里只把它顶到最前、更新时间，点开时整段从服务端取——
       //   绝不拿这一条造出一份不全的正文（2026-09-25：那份会被当全文存下，接着聊就把服务端原有历史冲掉）
@@ -189,7 +196,7 @@ async function injectScheduledDelivery(d: ScheduledDelivery): Promise<boolean> {
       void saveConversations();
       return true;
     }
-    if (isCurrent) {
+    if (isCurrent && d.convId === currentId.value) {
       // 眼前这条刚取到全文（服务端那份已带着这条结果）：换上屏幕、停到底部
       messages.value = cloneMessages(conv.messages);
       if (!messages.value.some((m) => m.at === d.at)) {

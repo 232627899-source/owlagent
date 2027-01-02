@@ -1,10 +1,10 @@
 # OwlAgent · 安装与更新 / Install and update
 
-> QA24 本地改进版请使用配套的 01 至 04 目录及本地校验清单。下方 QA22 下载链接对应公开版，不能与本地安装入口混用。
+> 这里介绍 GitHub 公开版。使用完整离线套件时，请按套件中的 01 至 04 目录及本地校验清单安装。两个渠道的脚本和文件名不同，需分别配套使用。
 >
-> For the local QA24 build, use the supplied folders and checksums. The public QA22 downloads below belong to a separate release.
+> This guide covers the GitHub release. For a full offline kit, use its own folders 01 through 04 and its local checksums. Keep the scripts and packages from each channel together.
 
-[下载 QA22](https://github.com/232627899-source/owlagent/releases/tag/pkg-2026.12.31) · [English](#english) · [零词元配置](zero-token-models.md) · [许可 / License](../LICENSE)
+[下载 QA24](https://github.com/232627899-source/owlagent/releases/tag/pkg-2027.01.02) · [English](#english) · [零词元配置](zero-token-models.md) · [许可 / License](../LICENSE)
 
 本版本仅允许非商业学习、研究和个人使用。其他用途需事先取得书面授权。第三方软件按各自许可使用。
 

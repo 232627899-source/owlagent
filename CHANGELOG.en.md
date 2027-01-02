@@ -794,9 +794,13 @@ The archive before QA22 summarizes development logs for 115 distinct dates and n
 
 ### 2027-01-02 · QA24
 
+[QA24 downloads](https://github.com/232627899-source/owlagent/releases/tag/pkg-2027.01.02) · [Installation guide](docs/install.md#english)
+
 - The conversation sidebar groups environment details, outputs, server status and background tasks. Inspect citations, locate generated files and jump from a subtask to its original message.
 - Review and remove individual queued requests. Checks on the current conversation prevent stale confirmations from affecting a different job.
 - File comparisons explain read-only access. Older entries cannot overwrite newer changes to the same file.
+- Files from another site now download without navigating away from the chat. If that site blocks the download, you can copy the link.
+- A late scheduled result stays with its original conversation when you switch chats. Local compression tests bind only to the loopback interface.
 
 ## Release index
 

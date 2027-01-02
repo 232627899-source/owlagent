@@ -124,6 +124,8 @@ export default {
   "下载 Word 文档": "Download Word document",
   "下载/保存图片": "Download or save image",
   "下载中 {0}/{1}…": "Downloading {0}/{1}…",
+  "复制链接": "Copy link",
+  "无法直接下载，可复制文件链接。": "Direct download failed. You can copy the file link.",
   "下载中…": "Downloading…",
   "下载文件": "Download file",
   "下载模型": "Download model",

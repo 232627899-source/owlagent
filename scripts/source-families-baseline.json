@@ -397,6 +397,26 @@
     ],
     "chatHome": [
       {
+        "file": "apps/frontend/src/components/chat/DockDirectory.vue",
+        "why": "2027-01-02 工作台目录只负责过滤和定位本会话的提问。单独在浏览器核验长标题和原文跳转，避免把目录点击当成消息流接线。"
+      },
+      {
+        "file": "apps/frontend/src/components/chat/DockEnvironment.vue",
+        "why": "2027-01-02 工作台环境独立展开角色、路径和本轮引用。单独核验引用详情及设置入口，避免用面板渲染补齐正文引用的检查。"
+      },
+      {
+        "file": "apps/frontend/src/components/chat/DockOutputs.vue",
+        "why": "2027-01-02 工作台输出文件列表独立维护搜索、展开和下载。下载门禁逐文件读取该组件及数据聚合器，避免把正文卡片当作工作台下载按钮。"
+      },
+      {
+        "file": "apps/frontend/src/components/chat/DockServers.vue",
+        "why": "2027-01-02 工作台服务器面板按需查询运行状态，独立处理刷新和页面预览。通过离线和云端界面回归核验，避免混入对话重连的源码断言。"
+      },
+      {
+        "file": "apps/frontend/src/components/chat/DockTasks.vue",
+        "why": "2027-01-02 工作台任务分组独立展示排队、运行及结束状态。单独验证操作归属和历史只读限制，不能用展示层的关键字替代会话投递检查。"
+      },
+      {
         "file": "apps/frontend/src/components/chat/ModelPreview.vue",
         "why": "2026-12-23 对话附件新增本地 GLB 预览。弹窗负责载入模型、选择轮位和释放画布，用户打开附件时才加载，避免将三维渲染库带入对话首页。"
       },
@@ -431,6 +451,10 @@
       {
         "file": "apps/frontend/src/utils/drafts.ts",
         "why": "「按对话分表的未发草稿」纯逻辑（110 行·只管这张表怎么读写修剪，localStorage 存取与输入区联动仍留在 ChatHome.vue）。入边 ChatHome.vue / utils/chatConvs.ts / utils/draftManage.ts 都是本族成员，但它是被调用的纯函数；apps/frontend/test/utils-core.test.ts 与 regression-chat.test.ts 单独钉着它。并进合并读会让钉族长本体的正向闸 assert.ok(src.includes(X)) 判定面变大，本该红的可能变绿——所以只报不并。"
+      },
+      {
+        "file": "apps/frontend/src/utils/fileRestoreGuard.ts",
+        "why": "2027-01-02 文件恢复守卫是独立判定函数，检测更新记录、重名路径与备份可用性。单测分别覆盖，保持消息流的恢复入口检查只看实际接线。"
       },
       {
         "file": "apps/frontend/src/utils/idb.ts",

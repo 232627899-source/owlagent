@@ -27,6 +27,16 @@ export function safeOutputUrl(url: string): boolean {
   return /^blob:https?:\/\//i.test(url);
 }
 
+/** 跨站链接的 download 属性会被忽略，不能拿它导航走当前会话。 */
+export function directOutputUrl(url: string, origin: string): boolean {
+  if (!safeOutputUrl(url)) return false;
+  if (url.startsWith('/') || /^data:/i.test(url)) return true;
+  try {
+    const from = new URL(url).origin;
+    return from !== 'null' && from === origin;
+  } catch { return false; }
+}
+
 function fileKind(doc: GenDoc): OutputKind {
   if (isAudioDoc(doc)) return 'audio';
   if (isModelDoc(doc) || /\.(glb|gltf)$/i.test(documentName(doc))) return 'model';

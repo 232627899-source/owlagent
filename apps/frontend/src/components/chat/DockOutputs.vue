@@ -2,12 +2,13 @@
 import { computed, inject, nextTick, ref, useId, watch } from 'vue';
 import { ui as uiText } from '../../i18n/ui';
 import { formatFullTimeMin } from '../../utils/datetime';
-import { dockOutputs, type DockOutput } from '../../utils/dockOutputs';
+import { dockOutputs, directOutputUrl, type DockOutput } from '../../utils/dockOutputs';
 import { isModelDoc } from '../../utils/mediaDoc';
 import { ICONS } from '../../utils/icons';
 import { CHAT_THREAD_CTX, WORKBENCH_DOCK_CTX } from './ctx';
 import DockSection from './DockSection.vue';
 import ModelPreview from './ModelPreview.vue';
+import RemoteOutputDownload from './RemoteOutputDownload.vue';
 
 const emit = defineEmits<{ locate: [index: number]; image: [url: string] }>();
 const { messages, currentId } = inject(WORKBENCH_DOCK_CTX)!;
@@ -15,6 +16,7 @@ const { reduceMotionActive } = inject(CHAT_THREAD_CTX)!;
 const files = computed(() => dockOutputs(messages.value));
 const icons = { file: ICONS.files, audio: ICONS.audio, video: ICONS.video, image: ICONS.image, model: ICONS.cube };
 const id = useId();
+const origin = location.origin;
 const search = ref<HTMLInputElement>();
 const findButton = ref<HTMLButtonElement>();
 const query = ref('');
@@ -86,10 +88,10 @@ watch(query, () => {
             <div v-if="f.savedPath"><dt>{{ uiText('保存位置') }}</dt><dd dir="auto">{{ f.savedPath }}</dd></div>
           </dl>
           <div class="output-actions">
-            <a class="dock-action file-download" :href="f.url" :download="f.name" :aria-label="uiText('下载 {0}', [f.name])"
-              target="_blank" rel="noopener noreferrer">
+            <a v-if="directOutputUrl(f.url, origin)" class="dock-action file-download" :href="f.url" :download="f.name" :aria-label="uiText('下载 {0}', [f.name])">
               <span aria-hidden="true" v-html="ICONS.download"></span>{{ uiText('下载') }}
             </a>
+            <RemoteOutputDownload v-else :url="f.url" :name="f.name" />
             <ModelPreview v-if="isModelDoc(f)" :url="f.url" :name="f.name" :reduce-motion="reduceMotionActive" />
             <button type="button" class="dock-action file-locate" @click="emit('locate', f.turn)">{{ uiText('定位原文') }}</button>
           </div>
