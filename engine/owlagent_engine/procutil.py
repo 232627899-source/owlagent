@@ -36,6 +36,7 @@ INTERNAL_SECRET_ENV = ("OWLAGENT_INTERNAL_TOKEN",)
 ENGINE_ONLY_NOUSERSITE = "OWLAGENT_ENGINE_NOUSERSITE"
 # 后端拉起引擎时带的「自成一个进程组」标记（只在 macOS / Linux 用，见 own_process_group）；同样只给引擎自己。
 ENGINE_ONLY_PGROUP = "OWLAGENT_ENGINE_PGROUP"
+ENGINE_ONLY_BLAS = "OWLAGENT_ENGINE_OPENBLAS"
 
 
 def own_process_group():
@@ -101,6 +102,9 @@ def engine_env():
 def public_env(base=None):
     """给「模型写的命令 / 第三方插件」用的环境副本：剥掉系统内部令牌；只给引擎自己加的「不读用户目录里的库」也摘掉；其余原样。"""
     env = dict(os.environ if base is None else base)
+    # 工作进程的并发预算不应改变用户命令和第三方插件的线程设置。
+    if env.pop(ENGINE_ONLY_BLAS, None) == "1" and env.get("OPENBLAS_NUM_THREADS") == "1":
+        del env["OPENBLAS_NUM_THREADS"]
     mark = False
     for k in list(env):
         if k.upper() in INTERNAL_SECRET_ENV:
@@ -217,8 +221,15 @@ def merged_path(path=None):
     return os.pathsep.join(parts + [d for d in tool_dirs() if d not in parts])
 
 
-def prepare_process_env():
-    """引擎启动时把查找路径与语言环境补齐一次（macOS / Linux）：命令、插件、找 ffmpeg / node 都跟着受益。Windows 不动。"""
+def prepare_process_env(command=None):
+    """在导入重型工具前设置对话进程的线程预算，macOS / Linux 另补齐路径与语言环境。"""
+    # 每个用户都有独立进程。文档校验首次导入 NumPy 时，OpenBLAS 默认按整机
+    # 核数在每个进程里各建一套线程池。只为未指定预算的对话进程设置默认值。
+    if command in ("chat", "chat-serve") and not any(
+        name in os.environ for name in ("OPENBLAS_NUM_THREADS", "OPENBLAS_DEFAULT_NUM_THREADS", "GOTO_NUM_THREADS", "OMP_NUM_THREADS")
+    ):
+        os.environ["OPENBLAS_NUM_THREADS"] = "1"
+        os.environ[ENGINE_ONLY_BLAS] = "1"
     if os.name == "nt":
         return
     os.environ["PATH"] = merged_path()

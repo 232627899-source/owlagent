@@ -500,10 +500,10 @@ def main(argv: list[str] | None = None) -> None:
 
     seal_internal_secrets()  # 必须最先：令牌在进程环境里多留一刻，别的程序就多一刻读得到
     own_process_group()
-    prepare_process_env()
+    raw = sys.argv[1:] if argv is None else list(argv)
+    prepare_process_env(raw[0] if raw else None)
     arm_exit_cleanup()
     _force_utf8()
-    raw = sys.argv[1:] if argv is None else list(argv)
     # 高频直通快路：chat-serve / chat / version 无附加参数时跳过 61 子命令 parser 构建与其余子模块导入
     if len(raw) == 1 and raw[0] in ("chat-serve", "chat", "version"):
         if raw[0] == "version":
