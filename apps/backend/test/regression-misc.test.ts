@@ -382,43 +382,21 @@ test('串接管道铁律·交付类型链(前端腿)：下载卡渲染必须类�
   assert.ok(chatSrc.length > 300 && fe.length > 2000, '应读到 api/chat.ts 与 ChatHome.vue 的真实源码（非空）——读空了说明路径错位，本闸形同虚设');
 });
 
-test('任务工作台下载：文件链接必须直接下载，不能用新标签导航冒充下载', () => {
-  const rd = (p: string) => fs.readFileSync(new URL('../../frontend/src/' + p, import.meta.url), 'utf8')
-    .replace(/<!--[\s\S]*?-->/g, '').replace(/^\s*\/\/.*$/gm, '');
-  const dock = rd('components/chat/WorkbenchDock.vue');
-  const outputs = rd('components/chat/DockOutputs.vue');
-  const files = rd('utils/dockOutputs.ts');
-  assert.match(dock, /import DockOutputs from '\.\/DockOutputs\.vue'/);
-  assert.match(dock, /<DockOutputs\b/, '工作台必须挂载输出分组');
-  assert.match(outputs, /import \{\s*dockOutputs\b[^}]*\} from '\.\.\/\.\.\/utils\/dockOutputs'/);
-  assert.match(outputs, /const files = computed\(\(\) => dockOutputs\(messages\.value\)\)/, '列表必须来自当前对话');
-  assert.match(files, /import \{\s*displayDocs,\s*documentName\s*\} from '\.\/chatfmt'/, '与消息气泡共用文件筛选和下载名');
-  assert.match(files, /for \(const doc of displayDocs\(m\)\) add\(fileKind\(doc\), doc\)/, '可下载文档按原条目进入列表，不设文件后缀白名单');
-  const add = files.match(/const add = \([^)]*\) => \{([\s\S]*?)\n\s*\};/)?.[1] || '';
-  assert.match(add, /if \(!safeOutputUrl\(doc\.url\) \|\| seen\.has\(doc\.url\)\) return;/, '地址先校验并按 URL 去重');
-  assert.match(add, /const name = documentName\(doc\)\s*(?:\|\|[^;]+)?;[\s\S]*?const file = \{ \.\.\.doc, name, kind, turn,[^}]*\};[\s\S]*?files\.push\(file\)/, '保留文档原地址，以共用规则拼下载名');
-  assert.doesNotMatch(add, /\burl\s*[:=]/, '列表不能把文档地址改成第三方预览地址');
-
-  // wb-file 是展开详情的按钮。只验同一个真实下载锚点，避免从按钮、预览或相邻链接拼出假绿。
-  assert.match(outputs, /v-for="\(f, i\) in filtered\.slice\(0, limit\)"[\s\S]*?@click="toggleFile\(f\)"[\s\S]*?v-if="open && selected === f\.url"[\s\S]*?class="output-actions"/, '点击文件行能展开对应地址的下载操作');
-  const actions = outputs.match(/<div class="output-actions">([\s\S]*?)<\/div>/)?.[1] || '';
-  const links = (actions.match(/<a\b[^>]*>/g) || []).filter(tag => /\bclass="[^"]*\bfile-download\b/.test(tag));
-  assert.equal(links.length, 1, '每项详情必须提供一个可见的原生下载链接');
-  assert.match(links[0]!, /\s:href="f\.url"/, '直接指向当前条目的原地址');
-  assert.match(links[0]!, /\s:download="f\.name"/, '下载时保留含中文和后缀的文件名');
-  assert.doesNotMatch(links[0]!, /\s(?:(?::|v-bind:)?target|@click(?:\.\w+)*|v-on:click(?:\.\w+)*|v-bind|hidden)(?:\s|=|>)/i, '下载不得另开标签、拦截点击或改走预览页面');
-
-  // 跨站地址的 download 属性可能被浏览器忽略，必须经用户点击后读取实际文件，失败保留当前页面。
-  assert.match(links[0]!, /\sv-if="directOutputUrl\(f\.url, origin\)"/);
-  assert.match(outputs, /const origin = location\.origin/);
-  assert.match(files, /function directOutputUrl\([^)]*\)[^{]*\{\s*if \(!safeOutputUrl\(url\)\) return false;[\s\S]*?const from = new URL\(url\)\.origin;\s*return from !== 'null' && from === origin;/);
-  assert.match(actions, /<RemoteOutputDownload v-else :url="f\.url" :name="f\.name"/);
-  const remote = rd('components/chat/RemoteOutputDownload.vue');
-  assert.match(remote, /<button\b[^>]*@click="download"/);
-  assert.match(remote, /async function download\(\)[\s\S]*?await fetch\(url, \{ credentials: 'omit', referrerPolicy: 'no-referrer', signal: op\.signal \}\);[\s\S]*?if \(!response\.ok\) throw[\s\S]*?const blob = await response\.blob\(\);\s*if \(active\.value === op && props\.url === url\) saveBlob\(blob, name\)/, '外链不得发送账号凭据或会话来源，只能保存当前请求成功返回的文件');
-  assert.doesNotMatch(remote, /<a\b|window\.open\s*\(|\blocation(?:\.href\s*=|\.(?:assign|replace)\s*\()/, '下载失败也不得导航到外站');
-  const save = rd('utils/textfile.ts').match(/export function saveBlob\([\s\S]*?\n\}/)?.[0] || '';
-  assert.match(save, /const url = urls\.create\(blob\);[\s\S]*?a\.href = url;\s*a\.download = filename;[\s\S]*?a\.click\(\)/, '最终把文件保存到浏览器，并保留用户看到的原文件名');
+// 工作台 Vue 下载、失败提示和切换会话的交互在前端 dock-download.test.ts 实际挂载验证。
+test('任务工作台下载：交付保留中文名、任意后缀和原始文件地址，公开文字应答不泄露地址', async t => {
+  const { saveProducedFile } = await import('../src/chat/file-delivery.js');
+  const media = new MediaStore(os.tmpdir());
+  const b64 = Buffer.from('交付内容').toString('base64');
+  const storage = t.mock.method(media, 'saveFileB64', (_user: string, _body: string, ext: string) => '/files/me/原件.' + ext + '?v=2');
+  for (const [name, ext] of [['验收报告', 'docx'], ['完整输出.log', 'log'], ['设备数据', 'custom']]) {
+    const [raw] = producedFilesFromEvent({ type: 'file', name, ext, b64 });
+    const file = saveProducedFile(media, 'me', raw, '');
+    const url = '/files/me/原件.' + ext + '?v=2';
+    assert.deepEqual(file, { kind: 'file', name, ext, url });
+    assert.deepEqual(storage.mock.calls.at(-1)!.arguments, ['me', b64, ext, 'application/octet-stream', name]);
+    assert.ok(buildFilesNote([file], 0, false).includes(url));
+    assert.ok(!buildFilesNote([file], 0, true).includes(url));
+  }
 });
 
 test('技能·一键批量导出/导入 round-trip（真走生产路由）：导出剥离实例字段、导入在新工作区批量安装、字段不丢、id 重新生成、工作区隔离', () => {

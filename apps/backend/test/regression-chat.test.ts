@@ -3736,7 +3736,7 @@ test('T171 样式作用域·三条定义各归其位（防 T52 孤儿回潮）',
   const dock = rd('../../frontend/src/components/chat/WorkbenchDock.vue');
   for (const sel of ['.mode-toggle', '.sel-skills', '.sel-skill-chip', '.attach-spin'])
     assert.ok(!new RegExp(esc(sel) + '\\s*[,:{]').test(composer), `ChatComposer 已清死样式 ${sel}`);
-  // 工作台已把四个分组和目录拆成独立 SFC。清理范围覆盖子件，活规则则必须在渲染该节点的组件内。
+  // 分组拆开后，检查父组件和每个分组的旧样式。实际步骤、状态与作用域样式由前端组件测试验证。
   const parts = fs.readdirSync(new URL('../../frontend/src/components/chat/', import.meta.url))
     .filter(name => /^Dock\w+\.vue$/.test(name)).map(name => rd('../../frontend/src/components/chat/' + name));
   for (const part of [dock, ...parts]) {
@@ -3745,17 +3745,6 @@ test('T171 样式作用域·三条定义各归其位（防 T52 孤儿回潮）',
   }
   assert.match(dock, /import DockTasks from '\.\/DockTasks\.vue'/);
   assert.match(dock.replace(/<!--[\s\S]*?-->/g, ''), /<DockTasks\b/, '工作台必须挂载任务分组');
-  const tasks = rd('../../frontend/src/components/chat/DockTasks.vue').replace(/<!--[\s\S]*?-->/g, '');
-  const css = tasks.match(/<style\s+scoped[^>]*>([\s\S]*?)<\/style>/)?.[1].replace(/\/\*[\s\S]*?\*\//g, '') || '';
-  assert.match(tasks, /<DockSection\b[\s\S]*?class="dock-detail task-detail"[\s\S]*?v-for="track in tracks"[\s\S]*?<ol class="steps">[\s\S]*?in track\.steps\b/, '步骤列表要渲染在任务详情内');
-  assert.match(tasks, /:class="\{\s*issue:\s*step\.status === 'failed'\s*\}"\s*>\s*\{\{\s*stepLabel\(effectivePlanStatus\(step\.status,\s*row\.state === 'running'\)\)/, '运行状态由当前任务决定，失败步骤绑定 issue');
-  assert.match(css, /\.task-detail\s+\.steps\s*\{/, '列表样式归 DockTasks 自己的 scoped 样式表');
-  assert.match(css, /\.task-detail\s+\.issue\s*,\s*\.dock-meta\.issue\s*\{[^}]*\bcolor\s*:/, '保留步骤和任务状态共用的失败提示样式');
-  assert.match(tasks, /class="dock-meta"\s+:class="\{\s*issue:\s*taskBucket\(row\) === 'failed'\s*\}"/, '任务行实际使用失败状态样式');
-  // 进行中已从 .wb-step.doing 改为可读状态文字，结束后未完成的步骤必须回落为待核对。
-  const fmt = rd('../../frontend/src/utils/chatfmt.ts');
-  assert.match(fmt, /get doing\(\)\s*\{\s*return uiText\('进行中'\)/, '保留进行中标签');
-  assert.match(fmt, /function effectivePlanStatus\([^)]*\)[^{]*\{\s*if \(!generating && \(status === 'doing' \|\| status === 'pending'\)\) return 'unchecked';\s*return status;/, '运行时仍显示原状态，收尾后不再假装进行中');
 });
 
 // ════════════════════════════════════════════════════════════════════════════

@@ -1,10 +1,36 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { ref } from 'vue';
+import { compileStyle, parse } from 'vue/compiler-sfc';
 import type { ViewMessage } from '../src/utils/conversation';
 import {
   canStopDockTask, collectDockTasks, confirmationTurn, isCurrentDockTask, taskBucket, taskProgress, type DockScope,
 } from '../src/utils/dockTasks';
+
+test('任务列表的缩进和错误颜色经 Vue 编译后仍只作用在本组件', () => {
+  const filename = 'DockTasks.vue';
+  const file = new URL('../src/components/chat/DockTasks.vue', import.meta.url);
+  const { descriptor, errors } = parse(readFileSync(file, 'utf8'), { filename });
+  if (errors.length) throw new AggregateError(errors, 'Vue 组件解析失败');
+  const rules = new Map<string, Set<string>>();
+  for (const style of descriptor.styles) {
+    const compiled = compileStyle({ source: style.content, scoped: style.scoped, filename, id: 'data-v-task' });
+    if (!compiled.rawResult || compiled.errors.length) throw new AggregateError(compiled.errors, '任务样式编译失败');
+    compiled.rawResult.root.walkRules(rule => {
+      for (const selector of rule.selectors) {
+        const props = rules.get(selector) ?? new Set<string>();
+        rule.walkDecls(decl => { if (decl.value) props.add(decl.prop); });
+        rules.set(selector, props);
+      }
+    });
+  }
+  assert.ok(rules.get('.task-detail .steps[data-v-task]')?.has('padding-inline-start'));
+  for (const selector of ['.task-detail .issue', '.dock-meta.issue']) {
+    assert.ok(rules.get(selector + '[data-v-task]')?.has('color'), selector);
+    assert.equal(rules.has(selector), false, '不能影响对话区的同名元素');
+  }
+});
 
 const scope: DockScope = { convId: 'one', sessionTitle: '演示', sending: false, confirmation: false };
 const running: DockScope = { ...scope, sending: true, activeJobId: 'job' };

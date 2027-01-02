@@ -1092,9 +1092,8 @@ test('定时任务瞬态旁观 selectScheduledPreviews：只挑 scheduled·在�
   assert.deepEqual(noSchedInWatch.map((j) => j.jobId), ['j2'], 'selectWatchableJobs 只接 chat、绝不吞 scheduled 镜像（防重连盖真答案）');
 });
 
-// —— 定时任务瞬态旁观·前端接线门禁：ChatHome/api 必须真把「另起瞬态浮层·绝不重连·干完撤下」这套接上（源码接线校验）——
-//   纯逻辑写得再对、视图不照它接线也白搭；这条钉死几处极易被顺手改回的红线：①一次问清两类作业(kinds=chat,scheduled)
-//   ②镜像走 selectScheduledPreviews 起瞬态预览、绝不进 reconnectJob ③预览只攒内存不入会话数组 ④权威送达/离开页面时撤订阅。
+// ChatHome 的入口接线仍须独立核对。订阅、撤销、送达、消息只读及真实任务行的显示与切换
+// 在前端 chat-scheduled-preview.test.ts 和 dock-tasks-render.test.ts 中用受控流与 Vue 渲染验证。
 test('定时任务瞬态旁观·前端接线门禁：ChatHome 另起瞬态浮层·绝不重连·干完撤下（源码接线校验）', () => {
   // 拆分后单读各自的生产文件，避免从注释或另一条流的实现里误取断言。
   const rd = (p: string) => fs.readFileSync(new URL('../../frontend/src/' + p, import.meta.url), 'utf8')
@@ -1102,41 +1101,19 @@ test('定时任务瞬态旁观·前端接线门禁：ChatHome 另起瞬态浮层
   const home = rd('views/ChatHome.vue');
   const chatApi = rd('api/chat.ts');
   const sched = rd('utils/chatSched.ts');
-  const deliveries = rd('utils/chatDeliveries.ts');
-  const tasks = rd('components/chat/DockTasks.vue');
 
   assert.match(chatApi, /interface JobInfo\s*\{[^}]*kind\?: 'chat' \| 'scheduled'/, 'JobInfo 必须区分普通对话与定时任务镜像');
-  assert.match(chatApi, /function listJobs\([\s\S]*?fetch\([^\n]*\/api\/chat\/jobs\?convIds=[^\n]*&kinds=chat,scheduled/, '轮询一次问清两类作业');
   assert.match(home, /import \{ selectWatchableJobs, selectScheduledPreviews \} from '\.\.\/utils\/coopWatch'/);
   assert.match(home, /import \{ createSchedPreview \} from '\.\.\/utils\/chatSched'/);
   assert.match(home, /\{\s*currentScheduledPreview,[^}]*\battachScheduledPreview,\s*scheduledPreviews,\s*scheduledWatching\s*\} = createSchedPreview\(\{\s*currentId,\s*messages,/, '主视图接入同一套预览状态及订阅');
   assert.match(home, /for \(const (\w+) of selectScheduledPreviews\(running, scheduledWatching\)\) void attachScheduledPreview\(\1\)/, '镜像只起独立旁观订阅');
   assert.match(home, /for \(const (\w+) of running\) \{\s*if \(\1\.kind === 'scheduled'\) continue;\s*const group = byConversation\.get\(\1\.convId\)/, '刷新重连必须跳过定时任务，防止覆盖真答案');
-
-  // 只读旁观。messages 只供共用秒表读取等待状态，不得插入占位、重连或保存。
-  assert.match(sched, /messages\.value\.some\(/);
-  assert.equal(sched.match(/\bmessages\.value\b/g)?.length, 1, '会话数组只允许秒表读取');
-  assert.doesNotMatch(sched, /\b(?:reconnectJob|persistConv|saveConversations|sendChat|watchAttach)\b|messages\.value\.push/, '镜像不得写历史、发起生成或转入普通重连');
-  assert.match(sched, /async function attachScheduledPreview\([^)]*\)[^{]*\{\s*if \(disposed \|\| scheduledWatching\.has\(job\.jobId\)\) return;\s*scheduledWatching\.add\(job\.jobId\)/, '离开页面或已订阅时不再开流');
-  assert.match(sched, /const aborter = new AbortController\(\);\s*scheduledAborters\.set\(job\.jobId, aborter\)/, '各作业独立中止器');
-  assert.equal(sched.match(/\bsubscribeJob\s*\(/g)?.length, 1, '镜像只有一条订阅路径');
-  assert.match(sched, /try\s*\{\s*await subscribeJob\(job\.jobId, handlers, \{ signal: aborter\.signal \}\);\s*\} finally \{\s*cleanup\(\);/, '独立订阅只读原作业，异常退流也收尾');
-  assert.match(sched, /onError:\s*\w+ => \{\s*view\.status = \w+;\s*\},\s*onDone: \(\) => cleanup\(\)/, '报错帧不是流终点，不得提前释放去重标记');
-  assert.match(sched, /scheduledWatching\.delete\(job\.jobId\);\s*scheduledAborters\.delete\(job\.jobId\);\s*if \(scheduledPreviews\[job\.convId\]\?\.jobId === job\.jobId\) delete scheduledPreviews\[job\.convId\]/, '清理本作业，旧流结束绝不能误删同对话的新预览');
-  assert.match(sched, /onBeforeUnmount\(\(\) => \{\s*disposed = true;\s*if \(statusTicker !== undefined\) clearInterval\(statusTicker\);\s*for \(const (\w+) of scheduledAborters\.values\(\)\) \1\.abort\(\)/, '组件卸载要停表并真正中止全部订阅');
-
-  // 正文与工具直接响应流事件，消息流和工作台读取同一份当前对话预览。
-  assert.match(sched, /const view: SchedPreview = reactive\(\{[\s\S]*?stripHarnessTags\(stripThink\(rawText\.value\)\)[\s\S]*?scheduledPreviews\[job\.convId\] = view;/);
-  assert.match(sched, /if \(disposed \|\| scheduledPreviews\[job\.convId\] !== view\) return;\s*rawText\.value \+= chunk;/, '卸载和被替换的预览不能继续刷新');
-  assert.match(sched, /currentScheduledPreview = computed\(\(\) => scheduledPreviews\[currentId\.value\] \|\| null\)/);
   assert.match(home, /provide\(CHAT_THREAD_CTX, \{[^}]*\bcurrentScheduledPreview\b/);
-  assert.match(tasks, /const thread = inject\(CHAT_THREAD_CTX, null\)[\s\S]*?currentId\.value \? thread\?\.currentScheduledPreview\.value : null/);
-  assert.match(tasks, /\{\{\s*scheduled\.text\s*\}\}[\s\S]*?in scheduled\.tools\.slice\(/, '右栏显示同一预览的正文与工具');
-  assert.doesNotMatch(tasks, /\b(?:subscribeJob|reconnectJob|attachScheduledPreview|listJobs)\s*\(/, '工作台绝不另起请求');
-
   assert.match(home, /createDeliveries\(\{[^}]*\bscheduledPreviews\b/, '收件箱与旁观共享同一份内存预览');
-  assert.match(deliveries, /if \(\(d\.kind == null \|\| d\.kind === 'scheduled'\) && d\.jobId && scheduledPreviews\[d\.convId\]\?\.jobId === d\.jobId\) \{\s*delete scheduledPreviews\[d\.convId\];/, '只提前撤下同一对话明确关联的定时预览，来源任务和镜像编号不同则由原订阅收尾');
-  assert.equal(deliveries.match(/delete\s+scheduledPreviews\b/g)?.length, 1, '禁止另一路按对话号无条件撤下预览');
+
+  // 组合函数与普通对话写入路径隔离，即使订阅本身抛出异常也必须释放作业号。
+  assert.doesNotMatch(sched, /\b(?:reconnectJob|persistConv|saveConversations|sendChat|watchAttach)\b|messages\.value\.push/, '镜像不得写历史、发起生成或转入普通重连');
+  assert.match(sched, /try\s*\{\s*await subscribeJob\(job\.jobId, handlers, \{ signal: aborter\.signal \}\);\s*\} finally \{\s*cleanup\(\);/, '独立订阅只读原作业，异常退流也收尾');
 });
 
 test('模块A·播种⑥：版本升级增量补发（新角色/新条目补齐，老用户选择被保留）', () => {
