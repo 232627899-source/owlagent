@@ -7,8 +7,12 @@
  */
 export interface PendingTool { name: string; startedAt: number; }
 
-export function interruptedToolsNote(pending: Map<string, number> | undefined, now: number): string | null {
+export function interruptedToolsNote(pending: ReadonlyMap<string, number | number[]> | undefined, now: number): string | null {
   if (!pending || pending.size === 0) return null;
-  const parts = [...pending.entries()].map(([name, at]) => `${name}（已等 ${Math.max(0, Math.round((now - at) / 1000))} 秒）`);
+  const parts = [...pending.entries()].map(([name, starts]) => {
+    const at = Array.isArray(starts) ? starts[0] : starts;
+    const count = Array.isArray(starts) && starts.length > 1 ? ` × ${starts.length}` : '';
+    return `${name}${count}（已等 ${Math.max(0, Math.round((now - at) / 1000))} 秒）`;
+  });
   return parts.join('、');
 }

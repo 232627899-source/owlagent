@@ -39,8 +39,9 @@ export default defineConfig({
       output: {
         codeSplitting: {
           groups: [
-            // 首次切到英文时并行加载两组词条，不把大面板的翻译合并进主界面或首屏。
+            // 繁体与英文各自按需加载，避免切换到一种语言时连带加载另一种。
             { name: 'ui-editors', test: /[\\/]i18n[\\/]messages[\\/](?:studio|docs|rpa|skills|channels)\.ts$/ },
+            { name: 'ui-tw-editors', test: /[\\/]i18n[\\/]messages-tw[\\/](?:studio|docs|rpa|skills|channels)\.ts$/ },
             // 对话中的 GLB 仅点击预览才加载。渲染器和几何基础库可独立缓存。
             { name: 'model-math', test: /[\\/]node_modules[\\/]three[\\/]build[\\/]three\.core\.js$/ },
             { name: 'model-render', test: /[\\/]node_modules[\\/]three[\\/]build[\\/]three\.module\.js$/ },

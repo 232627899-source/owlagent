@@ -9,6 +9,7 @@ interface AppendedError {
   detail?: string;
   authExpired: boolean;
   noModel: boolean;
+  taskNotice: boolean;
   recovered: boolean;
 }
 
@@ -23,7 +24,7 @@ function createStreamErrorRecovery(message: RecoveryMessage) {
   }
 
   return {
-    trackError(beforeContent: string): void {
+    trackError(beforeContent: string, taskNotice = false): void {
       const content = message.content || '';
       if (!content.startsWith(beforeContent)) return;
       appended.push({
@@ -32,12 +33,16 @@ function createStreamErrorRecovery(message: RecoveryMessage) {
         detail: message.errorDetail,
         authExpired: !!message.authExpired,
         noModel: !!message.noModel,
+        taskNotice,
         recovered: false,
       });
     },
 
     onOutput(): void {
-      for (const error of appended) error.recovered = true;
+      // 任务明确中断后仍可能收到缓存的尾字或附件，不能据此撤销中断通知。
+      for (const error of appended) {
+        if (!error.taskNotice) error.recovered = true;
+      }
     },
 
     onReset(): void {
@@ -95,11 +100,11 @@ export function withStreamErrorRecovery(
           handlers.onFile!(file);
         }
       : undefined,
-    onError: (error, retryable) => {
+    onError: (error, retryable, taskNotice) => {
       textBuffer.flush();
       const beforeContent = message.content || '';
-      handlers.onError(error, retryable);
-      recovery.trackError(beforeContent);
+      handlers.onError(error, retryable, taskNotice);
+      recovery.trackError(beforeContent, taskNotice);
     },
     onDone: () => {
       textBuffer.flush();

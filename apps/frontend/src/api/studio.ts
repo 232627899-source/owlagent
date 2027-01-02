@@ -1168,8 +1168,12 @@ export interface StudioOneclickStep {
 /** 视频创作台·后台任务（4.3 长任务后台化）：发起即回 id、引擎后台真跑、进度落盘，关页/刷新不丢、回来接着看。 */
 export interface StudioJob {
   id: string;
+  requestId?: string;
   kind: string;
-  status: 'running' | 'done' | 'error';
+  status: 'running' | 'done' | 'error' | 'cancelled';
+  title?: string;
+  canStop?: boolean;
+  message?: string;
   stage?: string;
   error?: string;
   url?: string;
@@ -1179,79 +1183,61 @@ export interface StudioJob {
   finishedAt?: number;
 }
 
-/** 发起一个图文成片后台任务（引擎在后台跑，不用守着等）。 */
-export async function studioStartTextVideoJob(
+function requireJob(data: { job?: StudioJob }): StudioJob {
+  const job = data?.job;
+  if (!job?.id || !['running', 'done', 'cancelled', 'error'].includes(job.status)) {
+    throw new Error(uiText('未收到有效的任务状态。'));
+  }
+  return job;
+}
+
+export class UnconfirmedStudioJob extends Error {
+  constructor(readonly requestId: string) {
+    super(uiText('正在核对任务是否已提交…'));
+  }
+}
+
+async function submitJob(body: Record<string, unknown>): Promise<StudioJob> {
+  // 本地局域网 HTTP 页面可能没有 randomUUID，但可用 getRandomValues。
+  const requestId = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+  try {
+    const job = requireJob(await apiPost('/api/studio/jobs', { ...body, requestId }, { timeoutMs: 30_000 }));
+    if (job.kind !== body.kind || (job.requestId && job.requestId !== requestId)) throw new UnconfirmedStudioJob(requestId);
+    return job;
+  } catch (e) {
+    const status = (e as { status?: number })?.status;
+    if (status && status >= 400 && status < 500 && status !== 408) throw e;
+    // 网关报错、断网或回执不完整时只查原单，绝不自动重发生成请求。
+    throw new UnconfirmedStudioJob(requestId);
+  }
+}
+
+export function studioStartTextVideoJob(
   text: string,
   opts: { title?: string; canvas?: { width: number; height: number; fit?: string } } = {},
 ): Promise<StudioJob> {
-  const auth = useAuthStore();
-  const requestToken = auth.token;
-  const headers = new Headers({ 'Content-Type': 'application/json' });
-  if (requestToken) headers.set('Authorization', `Bearer ${requestToken}`);
-  let res: Response;
-  try {
-    res = await fetch('/api/studio/jobs', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ kind: 'text-video', text, title: opts.title, canvas: opts.canvas }),
-    });
-  } catch {
-    throw new Error(NETWORK_ERR);
-  }
-  if (res.status === 401) handleUnauthorized(auth, requestToken);
-  const j = (await res.json().catch(() => ({}))) as { job?: StudioJob; error?: string };
-  if (!res.ok || !j.job) throw new Error(j?.error || friendlyStatus(res.status));
-  return j.job;
+  return submitJob({ kind: 'text-video', text, title: opts.title, canvas: opts.canvas });
 }
 
-/** 发起一个一键成片后台任务（素材先经 studioUploadMaterial 落盘成媒体 URL，引擎在后台编排出片）。 */
-export async function studioStartOneclickJob(
+export function studioStartOneclickJob(
   materialUrls: string[],
   opts: { durations?: number[]; canvas?: { width: number; height: number; fit?: string }; totalMs?: number; alignment?: Array<{ t: number; end?: number; text: string; kind?: string }> } = {},
 ): Promise<StudioJob> {
-  const auth = useAuthStore();
-  const requestToken = auth.token;
-  const headers = new Headers({ 'Content-Type': 'application/json' });
-  if (requestToken) headers.set('Authorization', `Bearer ${requestToken}`);
-  let res: Response;
-  try {
-    res = await fetch('/api/studio/jobs', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ kind: 'oneclick', materialUrls, durations: opts.durations, canvas: opts.canvas, totalMs: opts.totalMs, alignment: opts.alignment }),
-    });
-  } catch {
-    throw new Error(NETWORK_ERR);
-  }
-  if (res.status === 401) handleUnauthorized(auth, requestToken);
-  const j = (await res.json().catch(() => ({}))) as { job?: StudioJob; error?: string };
-  if (!res.ok || !j.job) throw new Error(j?.error || friendlyStatus(res.status));
-  return j.job;
+  return submitJob({ kind: 'oneclick', materialUrls, ...opts });
 }
 
-/** 查某个后台任务的最新状态（轮询用）。 */
-export async function studioGetJob(id: string): Promise<StudioJob> {
-  const auth = useAuthStore();
-  const requestToken = auth.token;
-  const headers = new Headers();
-  if (requestToken) headers.set('Authorization', `Bearer ${requestToken}`);
-  const res = await fetch(`/api/studio/jobs/${encodeURIComponent(id)}`, { headers });
-  if (res.status === 401) handleUnauthorized(auth, requestToken);
-  const j = (await res.json().catch(() => ({}))) as { job?: StudioJob; error?: string };
-  if (!res.ok || !j.job) throw new Error(j?.error || friendlyStatus(res.status));
-  return j.job;
+export async function studioGetJob(id: string, signal?: AbortSignal): Promise<StudioJob> {
+  return requireJob(await apiGet('/api/studio/jobs/' + encodeURIComponent(id), { signal, timeoutMs: 15_000 }));
 }
 
-/** 列出我的全部后台任务（恢复在跑的任务用）。 */
-export async function studioListJobs(): Promise<StudioJob[]> {
-  const auth = useAuthStore();
-  const requestToken = auth.token;
-  const headers = new Headers();
-  if (requestToken) headers.set('Authorization', `Bearer ${requestToken}`);
-  const res = await fetch('/api/studio/jobs', { headers });
-  if (res.status === 401) handleUnauthorized(auth, requestToken);
-  const j = (await res.json().catch(() => ({}))) as { jobs?: StudioJob[] };
-  return Array.isArray(j.jobs) ? j.jobs : [];
+export async function studioCancelJob(id: string, signal: AbortSignal): Promise<StudioJob> {
+  return requireJob(await apiPost('/api/studio/jobs/' + encodeURIComponent(id) + '/cancel', {}, { signal }));
+}
+
+export async function studioListJobs(signal?: AbortSignal): Promise<StudioJob[]> {
+  const data = await apiGet<{ jobs: StudioJob[] }>('/api/studio/jobs', { signal, timeoutMs: 15_000 });
+  if (!Array.isArray(data?.jobs)) throw new Error(uiText('未收到有效的任务状态。'));
+  return data.jobs.map(job => requireJob({ job }));
 }
 
 /** 把一张引擎产出图拼成可直接用于 <img src> / 下载的 data URL（url 优先，否则 b64+mime）。 */
@@ -1360,7 +1346,7 @@ export function warmStudioPreview(url: string): void {
  * 换回能长期打开的同源地址——供工程存档（params.materials）引用，下次打开画面/声音就都能恢复（用户 2026-07-17：画中画/导入/生成素材随工程存下、重开能恢复）。
  * 原始字节以 octet-stream 直传（不进 JSON、不进内存缓冲）；mime＝素材真实 MIME（后端据它归类到 images/audio/video·绝不落进「我的录像」）。返回落盘后的同源 URL + 字节数。
  */
-export async function studioUploadMaterial(blob: Blob, mime: string): Promise<{ url: string; bytes: number }> {
+export async function studioUploadMaterial(blob: Blob, mime: string, signal?: AbortSignal): Promise<{ url: string; bytes: number }> {
   const q = new URLSearchParams();
   if (mime) q.set('mime', mime);
   const qs = q.toString();
@@ -1372,7 +1358,7 @@ export async function studioUploadMaterial(blob: Blob, mime: string): Promise<{ 
 
   let res: Response;
   try {
-    res = await fetch(`/api/studio/materials${qs ? '?' + qs : ''}`, { method: 'POST', body: blob, headers });
+    res = await fetch(`/api/studio/materials${qs ? '?' + qs : ''}`, { method: 'POST', body: blob, headers, signal });
   } catch {
     throw new Error(NETWORK_ERR);
   }

@@ -2,12 +2,65 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compileTemplate, parse } from 'vue/compiler-sfc';
 import { computed, toDisplayString } from 'vue';
-import { formatUi, normalizeLocale, setUiLocale, ui } from '../src/i18n/ui';
+import { formatUi, normalizeLocale, preferredLocale, setUiLocale, ui, uiLocale, loadingLocale, localeIssue } from '../src/i18n/ui';
 import { transformUiTemplate } from '../ui-template';
 import { effectiveJobCron, humanSchedule } from '../src/utils/jobSchedule';
 import { unsavedNoteText } from '../src/utils/pptEditorNav';
 import { conversationLabel } from '../src/utils/conversationHistory';
 import { highlightParts } from '../src/utils/highlight';
+
+test('繁体和英文词典可独立下载，快速切换以最后一次选择为准', async () => {
+  try {
+    const en = setUiLocale('en', false);
+    assert.equal(loadingLocale.value, 'en');
+    const tw1 = setUiLocale('zh-TW', false);
+    const tw2 = setUiLocale('zh-TW', false);
+    assert.equal(loadingLocale.value, 'zh-TW');
+    assert.equal(uiLocale.value, 'zh-CN');
+    await Promise.all([tw1, en, tw2]);
+    assert.equal(uiLocale.value, 'zh-TW');
+    assert.equal(loadingLocale.value, undefined);
+    assert.equal(localeIssue.value, undefined);
+    assert.equal(ui('设置'), '設定');
+    assert.equal(ui('模型配置'), '模型設定');
+    assert.equal(ui('在用模型'), '使用中的模型');
+    assert.equal(ui('搜索对话'), '搜尋對話');
+    assert.equal(ui('语音识别'), '語音辨識');
+    const filename = '用户输入 {0} 设置 $&.docx';
+    assert.equal(ui('下载 {0}', [filename]), '下載 ' + filename);
+    assert.equal(ui('下载 {0}', [null], 'interpolation'), '下載 ');
+    assert.equal(conversationLabel('新对话'), '新对话');
+    assert.equal(conversationLabel(''), '新對話');
+    assert.equal(ui('unknown key{1}'), 'unknown key{1}');
+    await setUiLocale('en', false);
+    assert.equal(ui('设置'), 'Settings');
+  } finally {
+    await setUiLocale('zh-CN', false);
+  }
+  assert.equal(ui('设置'), '设置');
+});
+
+test('繁体与英文固定词条逐项对应，不增减占位符、链接或启动脚本名称', async () => {
+  const [en, traditional] = await Promise.all([import('../src/i18n/ui-text'), import('../src/i18n/ui-text-tw')]);
+  const labels = traditional.default;
+  const tokens = (s: string) => (s.match(/\{[a-zA-Z_$][\w$]*\}|\{\d+\}|https?:\/\/[a-zA-Z0-9_./?#=&%\-]+|(?:启动 OwlAgent|一键升级)\.cmd/g) || []).sort();
+  assert.deepEqual(Object.keys(labels).sort(), Object.keys(en.default).sort());
+  for (const [key, value] of Object.entries(labels)) {
+    assert.ok(value.trim(), key);
+    assert.deepEqual(tokens(value), tokens(key), key);
+  }
+});
+
+test('繁体长任务计划预览保留时区、星期范围、原始不支持的表达式', () => {
+  for (const [cron, expected] of [
+    ['', '僅手動執行'], ['*/5 * * * *', '每 5 分鐘'], ['0 * * * *', '每小時整點'],
+    ['15 * * * *', '每小時第 15 分'], ['5 */3 * * *', '每 3 小時（第 5 分）'],
+    ['0 9 * * 1-5', '每個工作日 09:00'], ['0 9 * * 1-4', '每週一至週四 09:00'],
+    ['0 9 * * 6,0', '每週末 09:00'], ['5 18 * * 7', '每週日 18:05'],
+    ['7 6 15 6 *', '每年 6 月 15 日 06:07'], ['7 6 15 * *', '每月 15 日 06:07'],
+    ['0 8 15 3,5 *', '0 8 15 3,5 *'],
+  ]) assert.equal(humanSchedule(cron, 'zh-TW'), expected);
+});
 
 test('未命名会话的搜索与高亮跟随界面语言，已有标题与用户文本不被翻译', async () => {
   const title = computed(() => conversationLabel(''));
@@ -63,7 +116,7 @@ test('切换语言只改变计划的显示文字，保留原始频率、时间�
 
 test('语言只接受已有选择，未配置或损坏时仍为简体中文', () => {
   assert.equal(normalizeLocale('en'), 'en');
-  assert.equal(normalizeLocale('zh-TW'), 'zh-TW');
+  for (const value of ['zh-TW', 'zh-Hant', 'zh-Hant-TW', 'zh_hant_HK', 'zh-HK', 'zh-MO']) assert.equal(normalizeLocale(value), 'zh-TW');
   for (const value of [undefined, null, '', 'en-US', 'constructor', {}]) assert.equal(normalizeLocale(value), 'zh-CN');
 });
 
@@ -189,5 +242,17 @@ test('关闭演示文稿时区分单数、多处及无法计数的改动', async
     assert.equal(unsavedNoteText(7, ui), '7 changes have not been saved to a copy');
   } finally {
     await setUiLocale('zh-CN', false);
+  }
+});
+
+test('繁体浏览器首访默认显示繁体，页面选择优先于系统区域', () => {
+  for (const lang of ['zh-TW', 'zh-Hant', 'zh-HK', 'zh-Hant-MO']) {
+    assert.equal(preferredLocale(null, lang), 'zh-TW');
+    assert.equal(preferredLocale('zh-CN', lang), 'zh-CN');
+    assert.equal(preferredLocale('en', lang), 'en');
+  }
+  for (const lang of ['zh-Hans', 'zh-CN', 'en', 'en-US', undefined]) {
+    assert.equal(preferredLocale(null, lang), 'zh-CN');
+    assert.equal(preferredLocale('zh-TW', lang), 'zh-TW');
   }
 });

@@ -21,6 +21,8 @@ POST /contents/generations/tasks 建任务 → 轮询 /contents/generations/task
 
 import base64
 import io
+import http.client
+from pathlib import Path
 import json
 import os
 import random
@@ -29,6 +31,7 @@ import urllib.request
 import urllib.error
 import zipfile
 
+from .media_poll import MediaPollWindow
 from .net import build_opener, close_http_error, consuming_http_error, is_safe_url, safe_web_opener
 
 # 3D 产物整段读进内存再 base64 回传——给"读多少字节"封顶，防超大/异常响应把内存撑爆。
@@ -185,7 +188,7 @@ def _finalize_threed_payload(data, url, fmt):
             zf = zipfile.ZipFile(io.BytesIO(raw))
             names = [n for n in zf.namelist() if not n.endswith("/")]
             singles = [n for n in names if n.rsplit(".", 1)[-1].lower() in _THREED_SELF_CONTAINED]
-            if len(names) == 1 and singles:
+            if len(names) == 1 and singles and zf.getinfo(singles[0]).file_size <= _THREED_MAX:
                 inner = zf.read(singles[0])
                 iext = singles[0].rsplit(".", 1)[-1].lower()
                 if inner:
@@ -266,7 +269,7 @@ def _query_tokenhub_3d(base, key, model, task_id, fmt):
     result = _req(base + "/api/3d/query", key, {"model": model, "id": task_id})
     state = result.get("status") if isinstance(result, dict) else None
     if state in ("in_progress", "queued"):
-        return {"status": "running"}
+        return {"status": "queued" if state == "queued" else "running", "progress": result.get("progress")}
     if state != "completed":
         raise RuntimeError("三维模型生成失败或任务状态异常，请检查服务商任务记录。")
     if model.lower() in _TRIPO_MODELS:
@@ -328,7 +331,70 @@ def create_3d_task(
     return {"taskId": tid, "base": base, "model": model, "format": fmt}
 
 
-def poll_3d_task_once(base, api_key, task_id, fileformat="glb", model=""):
+def _copy_model(source, path, expected, on_bytes=None):
+    if expected is not None and expected > _THREED_MAX:
+        raise RuntimeError(f"生成的 3D 文件超过 {_THREED_MAX >> 20} MB 下载上限。")
+    count = 0
+    last = None
+    # HTTPResponse.read1 每次最多做一次底层读取。慢连接不用凑满整块才上报进度。
+    read = getattr(source, "read1", None) or source.read
+    with path.open("xb") as out:
+        while True:
+            chunk = read(min(1 << 20, _THREED_MAX + 1 - count))
+            if not chunk:
+                break
+            count += len(chunk)
+            if count > _THREED_MAX:
+                raise RuntimeError(f"生成的 3D 文件超过 {_THREED_MAX >> 20} MB 下载上限。")
+            out.write(chunk)
+            now = time.monotonic()
+            if on_bytes and (last is None or now - last >= 10):
+                on_bytes(count)
+                last = now
+    if not count or (expected is not None and expected != count):
+        raise OSError("3D 文件下载不完整，稍后从原任务重新查询。")
+    return count
+
+
+def _stage_model(source, dest, url, fmt, on_bytes):
+    """后台走专用临时文件。只向本机服务返回元数据，不用一个超长 JSON 传整个模型。"""
+    path = Path(dest)
+    length = (getattr(source, "headers", None) or {}).get("Content-Length")
+    expected = int(length) if length is not None and str(length).isdigit() and len(str(length)) <= 18 else None
+    try:
+        size = _copy_model(source, path, expected, on_bytes)
+    except http.client.IncompleteRead as exc:
+        raise OSError("3D 文件传输中断，稍后从原任务重新查询。") from exc
+    ext = _url_path_ext(url)
+    with path.open("rb") as f:
+        is_zip = f.read(4) == b"PK\x03\x04" or ext == "zip"
+    if is_zip:
+        # 只提取单个自包含模型。文件名和目录一律由本机决定，不使用压缩包内的路径。
+        ext = "zip"
+        candidate = None
+        try:
+            with zipfile.ZipFile(path) as zf:
+                entries = [entry for entry in zf.infolist() if not entry.is_dir()]
+                if len(entries) == 1:
+                    entry = entries[0]
+                    inner_ext = entry.filename.rsplit(".", 1)[-1].lower()
+                    if inner_ext in _THREED_SELF_CONTAINED and 0 < entry.file_size <= _THREED_MAX:
+                        inner = path.with_suffix(".unpacked")
+                        with zf.open(entry) as source_file:
+                            unpacked_bytes = _copy_model(source_file, inner, entry.file_size)
+                        candidate = (inner, inner_ext, unpacked_bytes)
+        except (OSError, EOFError, ValueError, RuntimeError, zipfile.BadZipFile, NotImplementedError):
+            candidate = None  # 无法拆包时保留原包及配套资源。
+        if candidate is not None:
+            inner, ext, size = candidate
+            inner.replace(path)
+    elif ext not in _THREED_MIME:
+        ext = _norm_format(fmt)
+    mime = "application/zip" if ext == "zip" else _THREED_MIME.get(ext, "application/octet-stream")
+    return {"bytes": size, "ext": ext, "mime": mime}
+
+
+def poll_3d_task_once(base, api_key, task_id, fileformat="glb", model="", *, output_path=None, on_bytes=None):
     """查询**一次** 3D 任务状态（不循环、不 sleep——退避/间隔交给调用方）：
       · 还在跑（queued/running/其它非终态）→ {"status": <原状态或 "running">, "file": None}；
       · 成功 → {"status": "succeeded", "file": {"b64","mime","ext"}}（已下载 + 按真实字节定格式）；
@@ -351,6 +417,8 @@ def poll_3d_task_once(base, api_key, task_id, fileformat="glb", model=""):
             raise RuntimeError("出于安全拒绝下载非公网 3D 地址（生成接口返回了内网/本机地址）。")
         opener = safe_web_opener(murl)
         with opener.open(urllib.request.Request(murl), timeout=300) as mr:
+            if output_path:
+                return {"status": "succeeded", "file": _stage_model(mr, output_path, murl, fmt, on_bytes)}
             data = mr.read(_THREED_MAX + 1)  # 有界读——多读 1 字节用来判超限，绝不把整条无界产物闷头吞进内存
         if len(data) > _THREED_MAX:
             raise RuntimeError("生成的 3D 文件过大（超出 %d MB 下载上限），已停止下载。" % (_THREED_MAX >> 20))
@@ -364,7 +432,10 @@ def poll_3d_task_once(base, api_key, task_id, fileformat="glb", model=""):
         label = {"failed": "失败", "cancelled": "被取消", "expired": "超时过期（平台侧）"}[status]
         raise RuntimeError(f"3D 生成{label}：{reason or status}")
     # 其它一律当"还在跑"（queued/running/未知非终态都继续等，绝不把没跑完误判成失败）。
-    return {"status": status or "running", "file": None}
+    result = {"status": status or "running", "file": None}
+    if st.get("progress") is not None:
+        result["progress"] = st["progress"]
+    return result
 
 
 def generate_3d(
@@ -389,13 +460,13 @@ def generate_3d(
     base, tid, fmt = created["base"], created["taskId"], created["format"]
 
     # 轮询直到出模型（3D 通常数分钟到十数分钟；间隔放缓、窗口拉长，并按需向前端播报「还在生成」）
-    t0 = time.time()
+    window = MediaPollWindow(poll_timeout, time.monotonic)
     last_beat = 0.0
     poll_errs = 0  # 连续查询失败计数：一旦成功读到就清零；连续累计到上限＝不再是瞬时抖动，当场如实报错
     last_poll_err = ""
-    while time.time() - t0 < poll_timeout:
-        time.sleep(max(1, int(poll_interval or 15)))
-        elapsed = time.time() - t0
+    while (remaining := window.remaining()) > 0:
+        time.sleep(min(max(1, int(poll_interval or 15)), remaining))
+        elapsed = time.monotonic() - window.started
         if callable(on_progress) and elapsed - last_beat >= 30:
             last_beat = elapsed
             try:
@@ -426,7 +497,8 @@ def generate_3d(
                 ) from e
             continue
         poll_errs = 0  # 读到了就清零：只有"连续"失败才算真问题
+        window.observe(r.get("status"), r.get("progress"))
         if r.get("status") == "succeeded":
             return r["file"]
     # 走到这里＝在窗口内既没出片也没报终态：如实说明（任务多半仍在后台跑），绝不谎称"失败"或叫用户"重复提交"。
-    raise RuntimeError("3D 生成还没在等待时间内完成（任务多半仍在后台跑），请稍等一会儿再试一次。")
+    raise RuntimeError(f"3D 任务 {tid} 长时间没有新进展，可能仍在后台运行，请先核对服务商记录，避免重复提交。")

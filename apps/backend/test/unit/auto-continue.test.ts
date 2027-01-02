@@ -113,3 +113,23 @@ test('整轮重来判据：退出码 75 或流里出现过 recoverable_restart �
   assert.equal(isRecoverableRestart([JSON.stringify({ type: 'recoverable_restart', error: '挂死' })], null), true, '事件痕迹');
   assert.equal(isRecoverableRestart([], null), false);
 });
+
+test('引擎缩进和字段顺序不影响判断，引用的事件或用户正文不能触发重发', () => {
+  const quote = JSON.stringify({ type: 'delta', text: '接口文档举例：recoverable_restart', example: { type: 'tool' } });
+  const padded = '{ "name": "read_file", "type": "tool" }';
+  assert.equal(countToolCallsSince([padded, quote], 0), 1);
+  assert.equal(countToolCallsSince([quote], 0), 0);
+  assert.equal(countToolCallsSince([padded], 0), 1);
+  assert.equal(isRecoverableRestart([quote], 0), false);
+  assert.equal(isRecoverableRestart(['{"type":"recoverable_restart"'], null), false);
+  assert.equal(isRecoverableRestart(['{"note":"a","type": "recoverable_restart"}'], null), true);
+});
+
+test('繁體的結束要求會阻止下一輪，不誤判引文、示例或繼續要求', () => {
+  for (const text of ['請先到這裡', '先這樣吧', '請先暫停', '終止任務', '請停止執行', '請停止目前的任務']) {
+    assert.equal(userAskedToStop(text), true, text);
+  }
+  for (const text of ['繼續', '把「到此為止」翻譯成英文', '請勿停止', '別停止，繼續工作', '先把工作整理好']) {
+    assert.equal(userAskedToStop(text), false, text);
+  }
+});

@@ -6,7 +6,7 @@ SHA-256 值。若系统无法验证发布者，请停止并核对来源，保留
 
 首次使用
 1. 把对应芯片的 tar.gz 解压到个人目录，保留 OwlAgent 整个文件夹。
-   如选择配套安装脚本，它会把主包校验并安装到 ~/Applications/OwlAgent-QA22。
+   如选择配套安装脚本，它会把主包校验并安装到 ~/Applications/OwlAgent-QA24。
 2. 双击 OwlAgent.command 启动，默认访问 http://127.0.0.1:8787 。
    在登录页或工作区选择中文或 English。用户数据保存在 ~/.owlagent。
    停止时请在此目录打开终端，运行 ./OwlAgent.command stop 。

@@ -126,7 +126,7 @@ def prepare(blob, count, status, settings=None, seconds=None):
     duration = 4 if seconds is None else seconds
     drive_motion._check_seconds(duration)
     try:
-        with media_budget.slot("wheel-rig", min(2,media_budget.video_jobs()), status, timeout=90):
+        with media_budget.slot("wheel-rig", min(2,media_budget.video_jobs()), status, idle_timeout=90):
             existing = _inspect(blob)
             if existing is None:
                 doc,_ = wheel_rig._unpack(blob,allow_meshopt=True)

@@ -24,7 +24,9 @@ import { ui as uiText } from '../i18n/ui.js';
  *   → 已是中文则原样用 → 405 接口地址/方法不对(只兜裸英文码) → 都不沾则给一句通用兜底。
  * detail：原文非空、且与友好提示不同才带上（一样就不重复占地方）。
  */
-export function friendlyError(raw: string): { msg: string; detail?: string } {
+export function friendlyError(raw: string, taskNotice = false): { msg: string; detail?: string } {
+  // 任务进度检查与模型读取超时已有本地化说明，不能把「已停止等待」误判成手动取消。
+  if (taskNotice && raw) return { msg: raw };
   const s = (raw || '').toLowerCase();
   const has = (...ks: string[]) => ks.some((k) => s.includes(k));
   let msg: string;
@@ -37,7 +39,7 @@ export function friendlyError(raw: string): { msg: string; detail?: string } {
   else if (has('failed to fetch', 'fetch failed', 'networkerror', 'err_network', 'econnrefused', 'enotfound', '连接中断', '网络'))
     msg = uiText('网络好像没连上——请检查网络或代理后重试。');
   else if (has('timeout', 'timed out', 'etimedout', '超时'))
-    msg = uiText('这次网络或模型慢了一拍、没接到底——已经写出来的都还在，不会白写；点重试或说声“继续”，就从断点接着来。');
+    msg = uiText('请求超时，暂时无法确认是否完成。请先核对已有结果，再决定是否重试。');
   else if (has('413', 'too large', 'entity too large', 'payload too large', 'request entity', 'body exceeded'))
     msg = uiText('这次发送的内容太大了（多半是附件/图片过大）——请压缩或减少附件后重试。');
   else if (has('429', 'rate limit', 'too many request', 'quota', 'insufficient', 'billing', '欠费', '限流', '额度'))

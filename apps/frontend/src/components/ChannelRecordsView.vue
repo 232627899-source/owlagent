@@ -495,15 +495,16 @@ async function loadChannels() {
 }
 
 async function loadMessages(id: string, generation = channelGate.generation) {
-  if (replyPending.value && id) {
+  if (replyPending.value && id && !receivingProgress()) {
     await channelGate.run(id, generation, (signal) => fetchChannelProgress(id, signal), {
       onSuccess: (p) => {
+        if (receivingProgress()) return;
         liveData.value = p;
         liveProgress.value = p.active && p.text ? p.text : '';
       },
     });
     if (!channelGate.isCurrent(id, generation)) return;
-  } else if (channelGate.isCurrent(id, generation)) {
+  } else if (channelGate.isCurrent(id, generation) && !receivingProgress()) {
     liveProgress.value = '';
   }
   if (!id || !channelGate.isCurrent(id, generation)) return;
@@ -559,27 +560,43 @@ function cancelSettling(): void {
  * 用户在底部才跟随到最新、上滑看历史不被打扰。标签页隐藏时跳过，省资源。
  */
 let pollTimer: number | null = null;
-/** ★快速直播轮询器（1 秒·仅直播会话活跃时跑·让流式内容接近实时·与主对话 SSE 体验差距缩小到 1 秒内） */
+/** 只在实时通道没有持续收包时快速轮询。 */
 let fastPollTimer: number | null = null;
 /** 轮询计数：用于把「各通道有无记录」的整体刷新降频到每 ~5 个周期一次（省请求）。 */
 let presenceTick = 0;
 /** 本地正在变更（删除）中——此时暂停轮询应用，避免在飞的轮询把刚删的那条又刷回来（闪一下）。 */
 const mutating = ref(false);
 
-let fastStopTimer: number | null = null;
+let fastIdleSince: number | undefined;
+let pendingPoll: number | undefined;
+let sseAbort: AbortController | null = null;
+let lastStreamByte = -Infinity;
+function receivingProgress(): boolean {
+  // 三个保活周期未收包才用轮询兜底，仍保留原连接，迟到的轮询结果不得覆盖新进度。
+  return !!sseAbort && !sseAbort.signal.aborted && performance.now() - lastStreamByte < 18_000;
+}
 /** ★快速直播轮询：直播会话活跃时每 500ms 拉一次 progress（比消息 3 秒轮询更快·关掉后停） */
 function startFastPoll(): void {
-  if (fastPollTimer !== null || !channelGate.isCurrent(currentId.value, channelGate.generation)) return;
+  if (receivingProgress() || fastPollTimer !== null || !channelGate.isCurrent(currentId.value, channelGate.generation)) return;
   fastPollTimer = window.setInterval(() => { void runFastPoll(); }, 500);
 }
 async function runFastPoll(): Promise<void> {
   if (document.hidden) return;
   const id = currentId.value;
   const generation = channelGate.generation;
-  if (!id || viewJobs.value || !channelGate.isCurrent(id, generation)) return;
+  if (!id || viewJobs.value || !channelGate.isCurrent(id, generation) || receivingProgress() || pendingPoll === generation) return;
+  pendingPoll = generation;
+  try { await updateFallback(id, generation); }
+  finally { if (pendingPoll === generation) pendingPoll = undefined; }
+}
+async function updateFallback(id: string, generation: number): Promise<void> {
   const wasLive = !!(liveData.value?.active && liveData.value.generating);
   const progress = await channelGate.run(id, generation, (signal) => fetchChannelProgress(id, signal));
-  if (progress.status !== 'ok') return;
+  if (progress.status !== 'ok') {
+    if (progress.status === 'error' && channelGate.isCurrent(id, generation)) stopFastPoll();
+    return;
+  }
+  if (receivingProgress()) return;
   const pr = progress.value;
   liveData.value = pr.active ? pr : null;
   liveProgress.value = pr.active && pr.text ? pr.text : '';
@@ -595,24 +612,26 @@ async function runFastPoll(): Promise<void> {
     }
   }
   if (!channelGate.isCurrent(id, generation)) return;
-  if (!pr.active || !pr.generating) {
-    if (fastStopTimer !== null) clearTimeout(fastStopTimer);
-    fastStopTimer = window.setTimeout(() => {
-      fastStopTimer = null;
-      if (!channelGate.isCurrent(id, generation)) return;
-      if (fastPollTimer !== null && !(liveData.value?.active && liveData.value.generating) && !replyPending.value) stopFastPoll();
-    }, 3000);
+  if (pr.generating || replyPending.value) {
+    fastIdleSince = undefined;
+  } else {
+    fastIdleSince ??= performance.now();
+    if (performance.now() - fastIdleSince >= 3000) stopFastPoll();
   }
 }
-/** SSE real-time streaming (fetch+ReadableStream, supports Authorization header, millisecond level). */
-let sseAbort: AbortController | null = null;
+
 function connectSSE(channelId: string, generation = channelGate.generation): void {
-  disconnectSSE();
   if (!channelGate.isCurrent(channelId, generation)) return;
+  if (sseAbort && !sseAbort.signal.aborted) return;
+  lastStreamByte = -Infinity;
   const ctl = startChannelSse({
     gate: channelGate,
     channelId,
     generation,
+    onActivity: () => {
+      lastStreamByte = performance.now();
+      if (fastPollTimer !== null) stopFastPoll();
+    },
     onData: (ls) => {
       const wasLive = !!(liveData.value?.active && liveData.value.generating);
       liveData.value = ls.active ? ls : null;
@@ -632,7 +651,9 @@ function connectSSE(channelId: string, generation = channelGate.generation): voi
     },
     onSettled: (old) => {
       // 只清自己的哨兵；旧连接的 finally 不得顶掉新连接。
-      if (sseAbort === old) sseAbort = null;
+      if (sseAbort !== old) return;
+      sseAbort = null;
+      if (channelGate.isCurrent(channelId, generation) && (replyPending.value || liveData.value?.generating)) startFastPoll();
     },
   });
   if (ctl) sseAbort = ctl;
@@ -643,7 +664,7 @@ function disconnectSSE(): void {
 
 function stopFastPoll(): void {
   if (fastPollTimer !== null) { clearInterval(fastPollTimer); fastPollTimer = null; }
-  if (fastStopTimer !== null) { clearTimeout(fastStopTimer); fastStopTimer = null; }
+  fastIdleSince = undefined;
 }
 
 // ★耗时计时器：直播会话活跃时启动·结束后停止
@@ -665,10 +686,10 @@ async function pollMessages() {
   const id = currentId.value;
   const generation = channelGate.generation;
   // ★实时流式：每次轮询都拉直播数据（不只限 replyPending——企微/微信等外部消息触发生成也要看到流式）
-  if (id && channelGate.isCurrent(id, generation)) {
+  if (id && channelGate.isCurrent(id, generation) && !receivingProgress() && fastPollTimer === null) {
     const progress = await channelGate.run(id, generation, (signal) => fetchChannelProgress(id, signal));
     if (progress.status === 'stale') return;
-    if (progress.status === 'ok') {
+    if (progress.status === 'ok' && !receivingProgress()) {
       const pr = progress.value;
       liveData.value = pr.active ? pr : null;
       liveProgress.value = pr.active && pr.text ? pr.text : '';
@@ -723,6 +744,10 @@ function pick(c: Channel) {
   foldFrom.value = 0; // 切通道重置折叠
   // 同通道从定时任务视图切回「看通道」：currentId 不变、watcher 不触发 → 显式升代次再重连。
   if (c.id === currentId.value) {
+    if (channelGate.isCurrent(c.id, channelGate.generation)) {
+      connectSSE(c.id);
+      return;
+    }
     const generation = channelGate.activate(c.id);
     startPolling();
     void connectSSE(c.id, generation);

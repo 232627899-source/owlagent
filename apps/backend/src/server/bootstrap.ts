@@ -8,6 +8,7 @@ import { registerScope } from '../core/runtime-scope.js';
 import { completeProcessPath } from '../core/platform/path-env.js';
 import { platformHints } from '../core/platform/hints.js';
 import { registerJobsProbe, activeWorkCount, backgroundWorkCount } from '../runtime/inflight.js'; // T94：关停判据的作业面探针；T97：/api/health 的 busy 唯一真源
+import { createTaskAwakeGuard, type AwakeState } from '../runtime/task-awake.js';
 import { loopHeartbeatAgeMs } from '../runtime/loop-watchdog.js'; // T97：事件循环心跳龄
 import { buildSample, memTier, type MemTier } from '../core/memory-monitor.js'; // T97：内存档位
 import { diskSnapshot, setDiskRootsExtra } from '../core/disk-monitor.js';
@@ -21,7 +22,8 @@ import { autostartTaskState } from '../runtime/autostart-probe.js'; // 开机自
 import { checkAutostartNudge } from '../runtime/autostart-nudge.js'; // 开机自启没打开 → 收件箱提醒一次（2026-09-20）
 import { loadLastAbnormalExit, lastAbnormalExit } from '../runtime/last-exit.js'; // ★T11：上一次异常退出（监督器写的 diagnostics/last-exit.json）
 import { initProxyConfig } from '../core/proxy.js'; // 界面可配代理（启动时加载管理员显式配置）
-import { setInternalToken } from '../core/internal-token.js';
+import { setInternalToken, internalTokenOk } from '../core/internal-token.js';
+import { renewFileLease } from '../runtime/file-lease.js';
 import * as alerts from '../core/alerts.js'; // ★T143 系统健康事件总线
 import { initAlerts, setAlertSink, consumeQueueFile } from '../core/alerts.js';
 import { initVpn, networkConfigInvalidator } from '../net/vpn.js'; // VPN 直连（启动时按存档配置自动重连回环桥）；恢复收口：代理 / VPN 节点换了如实说重启一次
@@ -41,7 +43,7 @@ import { Vault, setActiveVault, vaultInvalidator } from '../core/vault.js';
 import type { PendingDeliverMeta } from '../jobs/pending-delivery.js';
 import { PersonaStore } from '../personas/store.js';
 import type { RestoreSummary } from '../seed/seeder.js';
-import { buildProviders, engineDirectory, runEngineChatText } from '../core/engine-run.js'; // 「技能匹配方式·对话大模型」复用引擎单次对话判定
+import { buildProviders, engineDirectory, resolveEnginePython, runEngineChatText } from '../core/engine-run.js'; // 「技能匹配方式·对话大模型」复用引擎单次对话判定
 import type { ChannelProducts, PendingProductRef } from '../channels/channel-products.js';
 import { bodyPolicy, PUBLIC_BODY_ROUTES } from './body-policy.js'; // 请求体分级解析（P0-3：未登录不解析大包）
 import { createPrebodyAuth, getPrebodyAuth } from './prebody-auth.js';
@@ -225,6 +227,7 @@ function createHttpSurface(roots: DataRoots, auth: AuthService) {
     kvWorkerAlive: (): boolean => false,
     kvModelAlive: (): boolean => false,
     backgroundCount: (): number => 0,
+    taskAwake: (): AwakeState => 'idle',
   };
   app.get('/api/health', (req, res) => {
     // 数据可写探针缓存 5 秒（探活频繁也不锤磁盘）
@@ -285,6 +288,7 @@ function createHttpSurface(roots: DataRoots, auth: AuthService) {
             heapLimitMB: memCache.heapLimitMB,
             kvWorker: probes.kvWorkerAlive(),
             kvModel: probes.kvModelAlive(),
+            taskAwake: probes.taskAwake(),
             // 2026-10-19（审查 P2-5）：被静默吞掉的错误——次数最多的前 5 个原因 + 总数。
             //   与内存画像同一把 memDetail 闸：匿名探针拿不到（运维画像不外泄）。
             swallowed: swallowStats(5),
@@ -364,7 +368,7 @@ async function mountBusinessRoutes(context: ReturnType<typeof createHttpSurface>
     collectSamples, indexTextOf, applyConsolidation, JobsStore, PendingDeliveryStore, HarvestStore,
     resolveJobWorkspace, JobScheduler, ExecutionAttemptStore, createJobExecutor, deliverJobFailure,
     resolveJobOutputRouting, makeFactorySeeder, SkillsStore, SKILL_LLM_TIMEOUT_MS, persistJudgeStateTo,
-    refreshAllSubscribedSkills, embed, embedWith, REMOTE_EMBED_QUERY_TIMEOUT_MS, modelKeyForRun, GroupChatStore,
+    refreshAllSubscribedSkills, embed, embedWith, REMOTE_EMBED_QUERY_TIMEOUT_MS, modelKeyForRun, usernameForWorkspaceKey, GroupChatStore,
     GroupMessagesStore, BigDataStore, ChannelsStore, ChannelMessagesStore, WechatGateway, markdownToPlain,
     DingtalkGateway, WecomGateway, FeishuGateway, GatewayAccessStore, channelProductCount, gwProductsToQueueRefs,
     GatewayOutageWatch, setActiveOutageWatch, PluginsStore, PresetStore, PanelPrefsStore, ToolSettingsStore,
@@ -1040,7 +1044,11 @@ async function mountBusinessRoutes(context: ReturnType<typeof createHttpSurface>
   //   网页对话路由与定时任务执行器共用**同一个**。定时任务到点在后台跑引擎时把过程"直播"进来、用户自己的网页端订阅旁观；
   //   若各建一个，执行器广播的镜像网页端根本看不到。构造参数与 routes.ts 内原有那次逐一对齐（同一逻辑只留一处·免漂移）。
   //   末位 mediaTaskStore：网页对话里 AI 建后台 3D 任务（pending3d 事件）时据用户上下文落台账（仅此一路开启·外部通道/定时任务不登记）。
-  const chatJobManager = new ChatJobManager(memoryStore, usageStore, mediaStore, outputStore, wechatGateway, bigDataStore, jobsStore, skillsStore, mcpStore, knowledgeStore, knowledgeVec, kbTaskManager, mediaTaskStore, conversationStore, modelStore, lessonStore); // conversationStore（T115）：作业收尾把本轮助手回复权威落库，关页/断网也不丢结果；末位 modelStore：AI 部署本地模型后在作业里就地登记（页面关了也登记）
+  const activeProfile = (user: string, profile: string): boolean => {
+    const account = auth.accounts.findByUsername(user);
+    return !!account && account.profileDir === profile && auth.isUsable(account);
+  };
+  const chatJobManager = new ChatJobManager(memoryStore, usageStore, mediaStore, outputStore, wechatGateway, bigDataStore, jobsStore, skillsStore, mcpStore, knowledgeStore, knowledgeVec, kbTaskManager, mediaTaskStore, conversationStore, modelStore, lessonStore, activeProfile); // conversationStore（T115）：作业收尾把本轮助手回复权威落库，关页/断网也不丢结果；末位 modelStore：AI 部署本地模型后在作业里就地登记（页面关了也登记）
   // 2026-10-21：启动时如果盘上恢复出「被打断」的作业，走 T143 告警总线说一声——
   //   否则用户只会看到「对话里半截回复」，不知道上次是崩了、更不知道点开可以接着做。
   try {
@@ -1056,6 +1064,12 @@ async function mountBusinessRoutes(context: ReturnType<typeof createHttpSurface>
 
   // T94：关停判据的作业面探针——「现在有多少活在跑」＝网页对话在飞作业（这里灌）+ 四类在途重活（各链自登记）。
   registerJobsProbe(() => chatJobManager.ownActiveCount());
+  const awake = createTaskAwakeGuard(resolveEnginePython);
+  probes.taskAwake = awake.state;
+  coreScope.track(awake.close);
+  if (awake.state() === 'idle') {
+    coreScope.scopedInterval(() => awake.sample(activeWorkCount() > 0 || probes.backgroundCount() > 0), 3000).unref();
+  }
   // 后台 3D 任务扫描器：每 20s 把台账里在飞任务逐个轮询（spawn 引擎 media-poll），好了下载产物落盘成下载卡片、自动投回发起对话
   //   （写会话库权威副本 + 塞实时收件箱当场弹）；失败/过期如实告知；网络抖动保留下跳再试。查询时只用提交任务的服务商，按工作区实时核对授权并读取密钥。
   const mediaTaskScanner = new MediaTaskScanner({
@@ -1094,6 +1108,11 @@ async function mountBusinessRoutes(context: ReturnType<typeof createHttpSurface>
         conversations: conversationStore,
         inbox: scheduledInbox,
       });
+    },
+    {
+      // 后台最多使用四路，尽量为交互请求保留一个引擎名额。
+      maxConcurrent: sharedEngineGate().maxConcurrency - 1,
+      ownerOf: workspace => usernameForWorkspaceKey(workspace, { personas: personaStore }),
     },
   );
   jobScheduler.start();
@@ -1360,6 +1379,13 @@ async function mountBusinessRoutes(context: ReturnType<typeof createHttpSurface>
   // —— 知识库（资料条目，权限 memory）：增删改查 + 启停 + 轻量检索；knowledgeStore 已在上方 chat 路由前创建（供对话 RAG 注入）——
   app.use('/api/knowledge', restoreGate, lazyRouter(async () => (await import('../knowledge/routes.js')).createKnowledgeRouter(knowledgeStore, knowledgeVec)));
   // —— 引擎干活中途查知识库（2026-09-21·优化清单第 1 条）：同机内部令牌 + 随负载下发的检索票双重校验，跑与轮前预取同一条管线 ——
+  app.post('/api/engine-internal/renew-files', restoreGate, (req, res) => {
+    if (!internalTokenOk(req)) { res.sendStatus(403); return; }
+    const expires = renewFileLease(req.body?.job, req.body?.key, activeProfile);
+    if (!expires) { res.sendStatus(403); return; }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ expires_at: expires });
+  });
   app.use('/api/knowledge-internal', restoreGate, lazyRouter(async () => (await import('../knowledge/internal-routes.js')).createKnowledgeInternalRouter({ knowledge: knowledgeStore, vectorIndex: knowledgeVec })));
   // 系统体检（2026-09-27·自检提示词第二版）：给跑在里面的 AI 一份「OwlAgent 自己现在怎么样」——版本与最近升级记录、运行状况与提醒、
   //   近几天报错归类、会话日志里的异常、各模型快慢、数据健康。只读；票只发给管理员，这里再按账号核一遍。健康读数复用 /api/health 那几个现成函数。
@@ -1498,6 +1524,7 @@ async function mountBusinessRoutes(context: ReturnType<typeof createHttpSurface>
         ...groupMessagesStore.allMediaUrlsForCleanup(),
         ...chatlogStore.allFileUrlsForCleanup(),
         ...kbCompileStore.allFileUrlsForCleanup(),
+        ...studioJobsStore.allFileUrlsForCleanup(),
       ],
       sweepOrphanContent: () => mediaStore.sweepOrphanContent(),
     }),

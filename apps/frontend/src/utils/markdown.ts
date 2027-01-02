@@ -135,6 +135,7 @@ export function stripHarnessTags(text: string): string {
   return text
     .replace(/<system_warning\b[^>]*>[\s\S]*?<\/system_warning\s*>/gi, '') // 成对闭合块
     .replace(/<system_warning\b[^>]*>[\s\S]*$/i, '') // 开标签到结尾（未闭合·流式中间态）
+    .replace(/<system_warning\b[^>]*$/i, '') // 流式开标签可能停在任意属性中间
     .replace(/<s(?:y(?:s(?:t(?:e(?:m(?:_(?:w(?:a(?:r(?:n(?:i(?:n(?:g)?)?)?)?)?)?)?)?)?)?)?)?)?$/i, '') // 结尾处半个开标签前缀
     .replace(/<\/system_warning\s*>/gi, '') // 孤立闭标签
     .replace(/\n{3,}/g, '\n\n')

@@ -24,6 +24,7 @@ import urllib.request
 import urllib.parse
 import urllib.error
 
+from .media_poll import MediaPollWindow
 from .net import build_opener, close_http_error, consuming_http_error, is_safe_url, safe_web_opener
 
 # #305：生成的视频整段读进内存再 base64 回传——给"读多少字节"封顶，防超大/异常响应把内存撑爆。
@@ -188,10 +189,10 @@ def _hailuo_video(base, key, model, prompt, frame, mime, options, timeout, on_pr
     tid = str(call("/video_generation", body).get("task_id") or "")
     if not tid:
         raise RuntimeError("海螺未返回任务编号，请先核对服务商任务记录。")
-    deadline = time.monotonic() + timeout
+    window = MediaPollWindow(timeout, time.monotonic, on_progress)
     file_id = ""
     failures = 0
-    while time.monotonic() < deadline:
+    while window.remaining() > 0:
         try:
             if file_id:
                 record = call("/files/retrieve?" + urllib.parse.urlencode({"file_id": file_id}))
@@ -203,6 +204,7 @@ def _hailuo_video(base, key, model, prompt, frame, mime, options, timeout, on_pr
             status = call("/query/video_generation?" + urllib.parse.urlencode({"task_id": tid}))
             failures = 0
             state = str(status.get("status") or "").lower()
+            window.observe(state, status.get("progress"))
             if state == "success":
                 file_id = str(status.get("file_id") or "")
                 if not file_id:
@@ -212,14 +214,12 @@ def _hailuo_video(base, key, model, prompt, frame, mime, options, timeout, on_pr
                 raise RuntimeError(f"海螺任务 {tid} 生成失败或已取消，请检查任务记录。")
             if state not in ("preparing", "queueing", "processing", "queued"):
                 raise RuntimeError(f"海螺任务 {tid} 的状态无法识别，请先核对任务记录。")
-            if callable(on_progress):
-                on_progress(0)
         except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
             close_http_error(exc)
             failures += 1
             if failures >= _VIDEO_POLL_MAX_ERRS:
                 raise RuntimeError(f"海螺任务 {tid} 查询中断，可到服务商任务记录查看，请勿重复提交。") from exc
-        time.sleep(min(5, max(0, deadline - time.monotonic())))
+        time.sleep(min(5, window.remaining()))
     raise RuntimeError(f"海螺任务 {tid} 查询超时，任务可能仍在进行，请先核对任务记录。")
 
 
@@ -432,11 +432,11 @@ def generate_video(
         raise RuntimeError("视频任务创建失败：接口没有返回任务 id。")
 
     # 2) 轮询直到出片（视频通常几十秒到几分钟）
-    t0 = time.time()
+    window = MediaPollWindow(poll_timeout, time.monotonic, on_progress)
     poll_errs = 0  # 连续查询失败计数：一旦成功读到就清零；连续累计到上限＝真问题，当场如实报错，绝不空转到假超时
     last_poll_err = ""
-    while time.time() - t0 < poll_timeout:
-        time.sleep(6)
+    while (remaining := window.remaining()) > 0:
+        time.sleep(min(6, remaining))
         try:
             st = _req(base + f"/contents/generations/tasks/{tid}", api_key, None, method="GET")
         except urllib.error.HTTPError as e:
@@ -460,6 +460,7 @@ def generate_video(
             continue
         poll_errs = 0  # 读到了就清零：只有"连续"失败才算真问题
         status = st.get("status", "")
+        window.observe(status, st.get("progress"))
         if status == "succeeded":
             content_out = st.get("content") or {}
             vurl = content_out.get("video_url") or st.get("video_url") or ""
@@ -478,4 +479,4 @@ def generate_video(
             reason = (st.get("error") or {}).get("message") if isinstance(st.get("error"), dict) else st.get("error")
             label = {"failed": "失败", "cancelled": "被取消", "expired": "超时过期（平台侧）"}[status]
             raise RuntimeError(f"视频生成{label}：{reason or status}")
-    raise RuntimeError("视频生成超时（任务可能仍在后台跑），请稍后再试一次。")
+    raise RuntimeError(f"视频任务 {tid} 长时间没有新进展，可能仍在后台运行，请先核对服务商记录，避免重复提交。")

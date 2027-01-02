@@ -26,7 +26,7 @@ def tool_list_dir(args):
     try:
         full = fsafety.resolve_for_read(path)
     except fsafety.SafetyError as e:
-        return str(e)
+        return fsafety.FileRefusal(str(e))
     denied = fsafety.permission_note(full)
     if denied:
         return denied
@@ -236,7 +236,9 @@ def _ocr_pdf_pages(full, pnos):
             buf = _io.BytesIO()
             pil_img.save(buf, "PNG")
             regions = ocr_fn(buf.getvalue(), iw, ih, iw, ih) or []
-        except Exception:  # noqa: BLE001 单页渲染/识别失败跳过（不连累整本）
+        except Exception as exc:  # noqa: BLE001 单页渲染/识别失败跳过（不连累整本）
+            if getattr(exc, "process_restart_required", False):
+                raise
             continue
         lines = [(r.get("text") or "").strip() for r in regions if isinstance(r, dict)]
         lines = [t for t in lines if t]
@@ -263,7 +265,9 @@ def _pdf_scanned_ocr_text(full, disp, max_pages=40):
         more = "" if n_pages <= max_pages else ("\n\n（本文件共 %d 页，本次识别前 %d 页；要更后面的请说一声。）" % (n_pages, max_pages))
         return ("【文件：%s｜扫描件/图片型 PDF·已逐页识图转录（不是精确排版，是按页识别的全部文字）】\n\n%s%s"
                 % (disp, "\n\n".join(parts), more))
-    except Exception:  # noqa: BLE001 任何一步异常 → None（调用方走如实文案，绝不崩读文件主链）
+    except Exception as exc:  # noqa: BLE001 任何一步异常 → None（调用方走如实文案，绝不崩读文件主链）
+        if getattr(exc, "process_restart_required", False):
+            raise
         return None
 
 
@@ -306,7 +310,9 @@ def _pdf_fill_image_pages(full, text, max_pages=40):
         if later:
             pages[later[0]] += "〔后面还有 %d 页图片为主的页这次没识（每次最多 %d 页）；要的话说一声〕\n" % (len(later), max_pages)
         return "\f".join(pages)
-    except Exception:  # noqa: BLE001 补识图是加分项，绝不连累读文件
+    except Exception as exc:  # noqa: BLE001 补识图是加分项，绝不连累读文件
+        if getattr(exc, "process_restart_required", False):
+            raise
         return text
 
 
@@ -394,7 +400,7 @@ def _zip_listing(full, disp, limit=200):
         with zipfile.ZipFile(str(full)) as z:
             infos = [i for i in z.infolist() if not i.is_dir()]
     except Exception:  # noqa: BLE001
-        return f"「{disp}」是个压缩包，但打不开（可能已损坏、没下载完，或加了密码）。"
+        return fsafety.FileRefusal(f"「{disp}」是个压缩包，但打不开（可能已损坏、没下载完，或加了密码）。")
 
     def _nm(i):
         if i.flag_bits & 0x800:
@@ -606,7 +612,7 @@ def _read_file_body(args):
     except fsafety.PathUnusable as e:  # 带上「没拿到」信号：只回文字的话，流程回放会把这句说明当成读到的内容、判成成功
         return {"text": str(e), "side": {"error": True}}
     except fsafety.SafetyError as e:
-        return str(e)
+        return fsafety.FileRefusal(str(e))
     denied = fsafety.permission_note(full)
     if denied:
         _t._explore_no_yield()
@@ -673,16 +679,16 @@ def _read_file_body(args):
         _lm = _rel.match(r"^\s*(\d+)\s*[-~:,]\s*(\d+)\s*$", _lreq)
         _tm = None if _lm else _rel.match(r"^\s*-\s*(\d+)\s*(?:[-~:,]\s*-\s*(\d+))?\s*$", _lreq)  # 倒数：「-200」＝最后 200 行
         if not _lm and not _tm:
-            return "lines 行号写法不对——照「812-830」这样给（起止行、从 1 数起）；看最后几行给「-200」。"
+            return fsafety.FileRefusal("lines 行号写法不对——照「812-830」这样给（起止行、从 1 数起）；看最后几行给「-200」。")
         if _tm:
             _ta, _tb = int(_tm.group(1)), int(_tm.group(2) or 1)
             if _tb < 1 or _ta < _tb:
-                return "lines 倒数写法不对——「-200」＝最后 200 行；「-5000--4201」＝倒数第 5000 到第 4201 行（前一个数大）。"
+                return fsafety.FileRefusal("lines 倒数写法不对——「-200」＝最后 200 行；「-5000--4201」＝倒数第 5000 到第 4201 行（前一个数大）。")
             lo, hi = 1, 1  # 倒数读段不用正数起止（下面嗅探完编码就转去 _read_tail）
         else:
             lo, hi = int(_lm.group(1)), int(_lm.group(2))
         if lo < 1 or hi < lo:
-            return "lines 行号写法不对——起止行从 1 数起、且起 ≤ 止（照「812-830」这样给）。"
+            return fsafety.FileRefusal("lines 行号写法不对——起止行从 1 数起、且起 ≤ 止（照「812-830」这样给）。")
         _xo = full.suffix.lower().lstrip(".")
         if _xo in ("docx", "pdf", "pptx", "xlsx", "doc", "ppt", "xls"):
             # Office / PDF：先抽出文字再按行切（2026-09-26 自检 F-12：以前按字节判成「二进制」拒掉）；行号按抽出的文字计
@@ -699,9 +705,9 @@ def _read_file_body(args):
             with open(full, "rb") as _hf:
                 _head = _hf.read(65536)  # 仅用于嗅探编码 / 判二进制，绝不整份读
         except Exception as e:  # noqa: BLE001
-            return f"读文件失败：{path}（{e}）"
+            return fsafety.FileFailure(f"读文件失败：{path}（{e}）")
         if _t._looks_binary(_head):
-            return f"「{disp}」看起来是二进制文件（非文本），不便按行读取。"
+            return fsafety.FileRefusal(f"「{disp}」看起来是二进制文件（非文本），不便按行读取。")
         _enc = _t._sniff_encoding(_head)  # 编码收口到 _t._sniff_encoding（与 _scan_text_hits 同一真源）
         # 是否续数到 EOF 求「真实总行数」：普通大小的文件（旧实现本就整份读、总能报总行数）继续数到底、保持信息不弱化；
         #   只有**超大文件**（>_t._LINES_COUNT_TOTAL_CAP）才在读到 hi 后即停、不再为数总行数而扫完整份（那会拖慢/无谓 IO）——
@@ -738,10 +744,10 @@ def _read_file_body(args):
                             break
                         # 普通文件：继续数到 EOF 以得真实总行数（不缓存范围外行，内存仍有界）
         except Exception as e:  # noqa: BLE001
-            return f"读文件失败：{path}（{e}）"
+            return fsafety.FileFailure(f"读文件失败：{path}（{e}）")
         if not _seg_lines:
             # 起始行已超过文件末尾（普通文件此时已数到 EOF、_total 即真实总行数；超大文件亦已读过 hi 仍无行→lo 超末尾）——如实告知，绝不假装读到。
-            return f"行号超出范围：「{disp}」共 {_total} 行，你要读第 {lo}-{hi} 行。"
+            return fsafety.FileRefusal(f"行号超出范围：「{disp}」共 {_total} 行，你要读第 {lo}-{hi} 行。")
         _t._note_file_state(full)  # 记下读取时状态（之后 edit_file 改它过外部改动闸）
         _t._note_output_check(full)  # 办公计划验证证据：读回本计划期间产出的成品 → 校验步可标 done
         _end = _cut or hi
@@ -759,7 +765,8 @@ def _read_file_body(args):
     if _real:
         _ext_note = "（扩展名是 .%s，按文件头看其实是%s，已按%s读）" % (ext or "（无）", _REAL_KIND_CN[_real], _REAL_KIND_CN[_real])
         ext = _real
-    size = full.stat().st_size
+    _stat = full.stat()
+    size = _stat.st_size
     _t._note_file_state(full)  # ③ 外部改动防误盖：记下本次读取时的文件状态（之后 write/edit 前比对，被外部动过先拦）
     _t._note_output_check(full)  # 办公计划验证证据：读回本计划期间产出的成品 → 校验步可标 done
 
@@ -772,7 +779,16 @@ def _read_file_body(args):
     _nl = chr(10)
     _seg_key = _t._read_served_key(full, "file", offset)  # 只读读取指纹：同文件、同段位、同改动时间＝完全相同的读
     _reread = str(args.get("reread") or "").strip().lower() in ("1", "true", "yes", "是")
-    if _seg_key in _t._READ_SERVED and not _reread:  # 这一段刚才已完整给过、文件没变 → 短提示、不再整段重灌（断「重复读→上下文胀→丢记忆→再重读」死循环）
+    # 文件流程每步需要正文。耗时的 PDF、音视频识读只在本流程内按已授权路径和文件指纹复用。
+    _replaying = _t._RPA_REPLAY["on"]
+
+    def _recognized(read):
+        if not _replaying or _reread or _seg_key[3] < 0:
+            return read()
+        from .rpa.readcache import reuse
+        return reuse((_seg_key, _stat.st_ino, size, disp, ext, _page()), read)
+
+    if not _replaying and _seg_key in _t._READ_SERVED and not _reread:
         if ext in _t._ATTACH_IMG_EXTS:
             # 图片复读＝识读结果就在缓存里、重灌零成本：**直接再给一份**（带「复用」标记），绝不拒给——
             # 拒给只会逼模型绕路（真机 2026-08-18：复读被拒 3 次 → 干脆复制成 5-副本.jpg 再读一遍识图）。
@@ -793,7 +809,8 @@ def _read_file_body(args):
         """回执组装（整篇在手的整块读 与 大文件流式读段 共用的**唯一出口**·同一逻辑只留一处）：
         seg＝已按 offset 切好的这一段正文；complete＝这一段之后确实没有更多内容了（读到 EOF）；
         total_chars＝整篇字数（知道才给，不知道就传 None——绝不编一个数出来）。"""
-        _t._READ_SERVED[_seg_key] = True  # 记下这一段已完整回灌过：本进程内再来完全相同的读就走上面的短提示
+        if not _replaying:
+            _t._READ_SERVED[_seg_key] = True  # 记下这一段已完整回灌过：本进程内再来完全相同的读就走上面的短提示
         if offset and not seg:  # 带了 offset 接着读、但起点已越过正文末尾
             n = total_chars if total_chars is not None else offset
             if complete:
@@ -823,19 +840,19 @@ def _read_file_body(args):
         return _ret_seg(body_text[offset:] if offset else body_text, complete,
                         total_chars=len(body_text), outline=outline)
 
-    if ext in ("docx", "pdf", "pptx", "xlsx", "doc", "ppt", "xls"):  # Word/Excel/PPT/PDF：抽文字
+    def _office_text():
         if full.name.startswith("~$") and size <= 4096:  # Office 打开文档时生成的临时锁文件（2026-09-26 自检 F-13）
-            return _lock_file_note(full, disp)
+            return fsafety.FileRefusal(_lock_file_note(full, disp))
         if size > 300 * 1024 * 1024:  # 超大(>300MB)：建议分批，不硬啃
-            return f"「{disp}」约 {_t._fmt_size(size)}、偏大，建议分批或指定部分再读。"
+            return fsafety.FileRefusal(f"「{disp}」约 {_t._fmt_size(size)}、偏大，建议分批或指定部分再读。")
         text = _t._extract_office_text(full, ext, rownums=ext in ("xlsx", "xls"))  # 表格每行带真实行号（改表按它定行·2026-09-26）
         if text is None:
             # 老 .doc 现已能读（含伪装成 .doc 的 RTF/网页/纯文本）；走到这多是老 .ppt/.xls 二进制 或 加密/损坏文档。
             if ext == "ppt":  # 老 .doc、.xls 能直读（2026-09-28 本机自检 F-23：这里原先说 xls 也读不了，其实读得了）
-                return f"「{disp}」是老版 ppt 二进制格式（老 .doc、.xls 能直读，老 .ppt 读不了），请在 Office 里另存为 .pptx 再发我。"
+                return fsafety.FileRefusal(f"「{disp}」是老版 ppt 二进制格式（老 .doc、.xls 能直读，老 .ppt 读不了），请在 Office 里另存为 .pptx 再发我。")
             if ext == "xls":
-                return f"「{disp}」没能读出内容（多半是加密或损坏的老版 .xls），请在 Office 里另存为 .xlsx 再发我。"
-            return f"「{disp}」没能读出文字（可能是加密、损坏或异常的 {ext} 文档），请在 Office 里另存为 .docx 再发我。"
+                return fsafety.FileRefusal(f"「{disp}」没能读出内容（多半是加密或损坏的老版 .xls），请在 Office 里另存为 .xlsx 再发我。")
+            return fsafety.FileRefusal(f"「{disp}」没能读出文字（可能是加密、损坏或异常的 {ext} 文档），请在 Office 里另存为 .docx 再发我。")
         if not text.strip():
             # ★扫描件兜底（2026-09-01 用户云端真机「云端无法识别 PDF、本机可以」）：pdfminer 抽空的多半是
             #   扫描件/图片型 PDF——当前对话模型能识图就整页渲染喂识图 OCR 逐页转录（与就地翻译/知识库整理
@@ -844,14 +861,18 @@ def _read_file_body(args):
                 _ocr_text = _pdf_scanned_ocr_text(full, disp)
                 if _ocr_text is not None:
                     return _ret(_ocr_text, complete=True)  # 扫描件转录也按整篇（offset 可翻页）
-            return f"「{disp}」没解析出文字（可能是扫描件/纯图/空文档）。"
+            return fsafety.FileRefusal(f"「{disp}」没解析出文字（可能是扫描件/纯图/空文档）。")
         if ext == "pdf":
             text = _pdf_fill_image_pages(full, text)  # 图片为主的页：识图转录插回原位置 / 识不了写明（F-03）
         return _ret(text, complete=True)  # Office 正文已整篇抽出：offset 可在全文范围内翻页，整段都读得到
 
+    if ext in ("docx", "pdf", "pptx", "xlsx", "doc", "ppt", "xls"):  # Word/Excel/PPT/PDF：抽文字
+        return _recognized(_office_text) if ext == "pdf" else _office_text()
+
     if ext in _t._AV_EXTS:  # 音视频：本地 ASR 逐字转写（语音内容）——与对话上传兜底共用 _t._av_transcript_block（同一逻辑只留一处）
-        _avout = _t._av_transcript_block(full, disp, spill_name=disp, inline_max=_page())
-        _t._READ_SERVED[_seg_key] = True  # 本轮已转写过：同文件复读走上面的短提示，绝不重复跑一遍转写
+        _avout = _recognized(lambda: _t._av_transcript_block(full, disp, spill_name=disp, inline_max=_page()))
+        if not _replaying and not isinstance(_avout, fsafety.FileRefusal):
+            _t._READ_SERVED[_seg_key] = True
         return _avout
 
     if ext in _t._ATTACH_IMG_EXTS:  # 图片（jpg/png/webp/gif/bmp）：直接交识图模型读内容（用户 2026-08-18 真机：
@@ -861,17 +882,18 @@ def _read_file_body(args):
         _desc, _r = _t._vision_read_image(full, disp, size, used=_vu)
         if _desc is None:
             if _r == "novision":
-                return (f"「{disp}」是一张图片（{ext}），当前对话模型不识图、读不出图片里的内容。"
+                return fsafety.FileRefusal(f"「{disp}」是一张图片（{ext}），当前对话模型不识图、读不出图片里的内容。"
                         "请在「模型设置」切换到有识图能力的模型后再读这张图；或让用户把要的信息用文字发来。绝不要自己绕路"
                         "（压缩/转 PDF/切图/开浏览器截图都大可不必——切到识图模型后直接 read_file 这张图即可）。")
             if _r == "toolarge":
-                return f"「{disp}」约 {_t._fmt_size(size)}、图片过大，识图模型读不动；请先压缩到 25MB 以内再读。"
+                return fsafety.FileRefusal(f"「{disp}」约 {_t._fmt_size(size)}、图片过大，识图模型读不动；请先压缩到 25MB 以内再读。")
             if _r == "empty":
-                return f"「{disp}」识图模型没返回内容；可稍后再读一次。"
+                return fsafety.FileRefusal(f"「{disp}」识图模型没返回内容；可稍后再读一次。")
             if _r.startswith("visionerr:"):
-                return f"「{disp}」识图失败：{_r[len('visionerr:'):]}。可稍后再读一次；若反复失败请在「模型设置」换识图模型。"
-            return f"读不了这个文件：{path}（{_r[len('readerr:'):] if _r.startswith('readerr:') else _r}）"
-        _t._READ_SERVED[_seg_key] = True  # 本轮已识读过：同图复读走上面的短提示，绝不重复烧一次识图
+                return fsafety.FileRefusal(f"「{disp}」识图失败：{_r[len('visionerr:'):]}。可稍后再读一次；若反复失败请在「模型设置」换识图模型。")
+            return fsafety.FileFailure(f"读不了这个文件：{path}（{_r[len('readerr:'):] if _r.startswith('readerr:') else _r}）")
+        if not _replaying:
+            _t._READ_SERVED[_seg_key] = True  # 本轮已识读过：同图复读走上面的短提示，绝不重复烧一次识图
         return {"text": ("【文件：%s｜图片·已识图读取%s%s】" % (disp, _r, _t._vision_used_label(_vu))) + _ext_note + _nl + _t._wrap_external(_desc, "图片"),
                 "side": {"display": "已读取图片「%s」的内容（识图%s）" % (disp, "·长图已分段" if _r else "")}}
 
@@ -882,15 +904,15 @@ def _read_file_body(args):
     #   只计数、当场丢弃，收满这一段即停——内存 O(1)（与文件大小无关），**任意 offset 都读得到**，能力不降反升。
     #   offset==0 仍走原整块路径（首读要靠完整正文出符号大纲，那条绝不能砍）。
     if ext == "zip":  # 压缩包：列出里面有什么（2026-09-26 自检 F-13：以前只回「二进制、不便读取」）
-        return (_ext_note + _nl if _ext_note else "") + _zip_listing(full, disp)
+        return _t._lead_note(_zip_listing(full, disp), _ext_note)
     if offset > 0:
         try:
             with open(full, "rb") as _hrf:
                 _rhead = _hrf.read(65536)  # 仅嗅探编码 / 判二进制，绝不整份读
         except Exception as e:  # noqa: BLE001
-            return f"读不了这个文件：{path}（{e}）"
+            return fsafety.FileFailure(f"读不了这个文件：{path}（{e}）")
         if _t._looks_binary(_rhead):
-            return f"「{disp}」看起来是二进制文件（非文本/非 Office），不便读取文字。"
+            return fsafety.FileRefusal(f"「{disp}」看起来是二进制文件（非文本/非 Office），不便读取文字。")
         import codecs as _codecs
 
         _enc2 = _t._sniff_encoding(_rhead)  # 编码收口到单一真源（与按行读段 / 全文搜索同一把尺）
@@ -921,7 +943,7 @@ def _read_file_body(args):
                     if not _chunk:
                         break
         except Exception as e:  # noqa: BLE001
-            return f"读不了这个文件：{path}（{e}）"
+            return fsafety.FileFailure(f"读不了这个文件：{path}（{e}）")
         _seg2 = "".join(_parts)[:_want]
         return _ret_seg(_seg2, complete=_eof, total_chars=(_skipped + len(_seg2)) if _eof else None)
     read_cap = _t._FS_READ_BYTES_CAP
@@ -929,9 +951,9 @@ def _read_file_body(args):
         with open(full, "rb") as _rf:
             data = _rf.read(read_cap)  # 只读到覆盖本段所需的前若干字节：超大文件不整个塞内存（防 OOM）
     except Exception as e:  # noqa: BLE001
-        return f"读不了这个文件：{path}（{e}）"
+        return fsafety.FileFailure(f"读不了这个文件：{path}（{e}）")
     if _t._looks_binary(data):
-        return f"「{disp}」看起来是二进制文件（非文本/非 Office），不便读取文字。"
+        return fsafety.FileRefusal(f"「{disp}」看起来是二进制文件（非文本/非 Office），不便读取文字。")
     return _ret(_t._decode_text(data), complete=(len(data) < read_cap))  # 没读满上限＝已到文件末尾（可判"读完"）
 
 

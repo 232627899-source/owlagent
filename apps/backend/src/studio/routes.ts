@@ -32,8 +32,8 @@ import { studioTmp, receiveUpload, ndjsonHead } from './upload.js';
 import { byteLimitTransform } from './bytelimit.js'; // 视频字节上限流（八处归一·2026-08-25）
 import { studioCapabilities } from './capabilities.js';
 import { createStudioMediaRouter } from './media-routes.js';
-import { StudioJobsManager } from './jobs.js';
-import { ensurePreviewProxy, isProxyableVideo, previewCacheFresh, previewCachePath, prunePreviewCache } from './preview-proxy.js';
+import { StudioJobsManager, studioJobView } from './jobs.js';
+import { ensurePreviewProxy, isProxyableVideo, previewCacheFresh, previewCachePath } from './preview-proxy.js';
 import type { StudioAuditStore } from './audit.js';
 // C8 智能海报「像对话窗口一样参考本账号知识库/记忆/技能」（用户 2026-07-17）：复用**与网页对话完全同一套** helper 装配上下文——
 //   知识库走统一知识网关 gatewayAssemble（共享库判定收口网关内）；技能共享库键 sharedSkillsKeyFor；记忆走已注入的 memory.renderBlockAuto。
@@ -827,7 +827,6 @@ export function createStudioRouter(
       res.sendFile(cache, { acceptRanges: true, dotfiles: 'allow' }); // dotfiles:'allow'（升 Express 5）：轻量片在媒体根 .preview-cache 隐藏夹里，send 1.x 对路径里「.」开头的段默认回 404（老版只看文件名）——路径由服务端算出、只放行这一个缓存夹（e2e-preview-proxy ⑤ 抓到）
       return;
     }
-    prunePreviewCache(media.directory); // 清旧缓存（超 2GB 删最旧·绝不爆磁盘）
     void ensurePreviewProxy(media.directory, disk); // 后台转码·本次先放原片
     res.redirect(302, src);
   });
@@ -1074,7 +1073,12 @@ export function createStudioRouter(
       res.status(503).json({ error: '后台任务服务未就绪' });
       return;
     }
-    const body = (req.body ?? {}) as { kind?: unknown; text?: unknown; title?: unknown; canvas?: unknown; materialUrls?: unknown; durations?: unknown; totalMs?: unknown; alignment?: unknown };
+    const body = (req.body ?? {}) as { requestId?: unknown; kind?: unknown; text?: unknown; title?: unknown; canvas?: unknown; materialUrls?: unknown; durations?: unknown; totalMs?: unknown; alignment?: unknown };
+    const requestId = body.requestId;
+    if (requestId !== undefined && (typeof requestId !== 'string' || !/^[A-Za-z0-9_-]{12,96}$/.test(requestId))) {
+      res.status(400).json({ error: '成片提交编号无效' });
+      return;
+    }
     const canvas = parseExportCanvas(body.canvas);
     if (body.kind === 'oneclick') {
       if (!media) {
@@ -1095,34 +1099,35 @@ export function createStudioRouter(
         }
         srcPaths.push(hit.diskPath);
       }
-      const out = jobs.startOneclick(a.username, a.workspaceKey, a.profileDir, {
-        srcPaths,
+      const cutJob = jobs.startOneclick(a.username, a.workspaceKey, a.profileDir, {
+        requestId, srcPaths,
         durations: Array.isArray(body.durations) ? body.durations as number[] : undefined,
         canvas: canvas || undefined,
         totalMs: Number.isFinite(Number(body.totalMs)) ? Number(body.totalMs) : undefined,
         alignment: Array.isArray(body.alignment) ? body.alignment as unknown[] : undefined,
       });
-      if ('error' in out) {
-        res.status(400).json({ error: out.error });
+      if (!('id' in cutJob)) {
+        res.status(400).json({ error: cutJob.error });
         return;
       }
-      res.json({ job: out });
+      res.json({ job: studioJobView(cutJob) });
       return;
     }
     if (body.kind !== 'text-video') {
       res.status(400).json({ error: '暂只支持图文成片（kind=text-video）与一键成片（kind=oneclick）后台任务' });
       return;
     }
-    const out = jobs.startTextVideo(a.username, a.workspaceKey, a.profileDir, {
+    const videoJob = jobs.startTextVideo(a.username, a.workspaceKey, a.profileDir, {
+      requestId,
       text: typeof body.text === 'string' ? body.text : '',
       title: typeof body.title === 'string' && body.title.trim() ? body.title.trim() : undefined,
       canvas: canvas || undefined,
     });
-    if ('error' in out) {
-      res.status(400).json({ error: out.error });
+    if (!('id' in videoJob)) {
+      res.status(400).json({ error: videoJob.error });
       return;
     }
-    res.json({ job: out });
+    res.json({ job: studioJobView(videoJob) });
   });
   r.get('/jobs', requireAuth, requirePermission('studio'), (_req, res) => {
     const a = getAuth(res)!;
@@ -1130,7 +1135,7 @@ export function createStudioRouter(
       res.status(503).json({ error: '后台任务服务未就绪' });
       return;
     }
-    res.json({ jobs: jobs.list(a.username) });
+    res.json({ jobs: jobs.list(a.username, a.workspaceKey).map(studioJobView) });
   });
   r.get('/jobs/:id', requireAuth, requirePermission('studio'), (req, res) => {
     const a = getAuth(res)!;
@@ -1138,12 +1143,26 @@ export function createStudioRouter(
       res.status(503).json({ error: '后台任务服务未就绪' });
       return;
     }
-    const job = jobs.get(a.username, String(req.params.id || ''));
+    const job = jobs.get(a.username, String(req.params.id || ''), a.workspaceKey);
     if (!job) {
       res.status(404).json({ error: '任务不存在或已过期' });
       return;
     }
-    res.json({ job });
+    res.json({ job: studioJobView(job) });
+  });
+
+  r.post('/jobs/:id/cancel', requireAuth, requirePermission('studio'), (req, res) => {
+    const a = getAuth(res)!;
+    if (!jobs) {
+      res.status(503).json({ error: '后台任务服务未就绪' });
+      return;
+    }
+    const job = jobs.cancel(a.username, String(req.params.id || ''), a.workspaceKey);
+    if (!job) {
+      res.status(404).json({ error: '任务不存在或已过期' });
+      return;
+    }
+    res.json({ job: studioJobView(job) });
   });
 
   // 一键「转成 MP4」：把浏览器录出的 WebM 原样重编码成通吃各端的 H.264/AAC MP4（不剪辑、不改内容），

@@ -329,14 +329,14 @@ export class KbTaskManager {
       this.runtimes.delete(id);
       this.store.whenSaved(id, () => {
         const now = this.store.get(username, id);
-        if (now && now.status !== 'done') return; // 等补存的时候用户又点了续跑，那一趟还要用
+        if (!now || now.status !== 'done') return; // 等补存的时候用户又点了续跑，那一趟还要用
         try {
           if (retry) keepOnlyParts(dir);
           else fs.rmSync(dir, { recursive: true, force: true });
         } catch {
           /* ignore */
         }
-      });
+      }, username);
     };
     const leftover = (): string =>
       failed ? `，${failed} 批没整理成${unseen ? `（其中 ${unseen} 批的原文这次没读到）` : ''}——点「续跑」会接着重试这几批` : '';

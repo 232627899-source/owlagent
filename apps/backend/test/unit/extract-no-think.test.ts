@@ -38,6 +38,9 @@ test('回顾里的助手话先剥思考块再截断：长思考不再把真正�
     assert.ok(msgs.some((m) => m.role === 'assistant' && m.content === '上一轮的真正回复'), '历史里的真正回复没被长思考挤掉');
     assert.ok(msgs.some((m) => m.role === 'assistant' && m.content === '好的，已记下：王总下周三来访。'), '本轮回复没被长思考挤掉');
     assert.ok(msgs.some((m) => m.role === 'user' && m.content.includes('<think>x</think>')), '用户的话一个字不动');
+    opts.planHistoryLength = opts.payload.messages.length;
+    opts.payload.messages.push({ role: 'assistant', content: '之前的中间回执' }, { role: 'user', content: '系统分批指令' });
+    assert.deepEqual(mgr['buildExtractMessages'](job, opts), msgs, '分批完成后只提取原对话和完整回复');
   } finally {
     if (prev === undefined) delete process.env.OWLAGENT_APP_DATA;
     else process.env.OWLAGENT_APP_DATA = prev;
@@ -68,6 +71,10 @@ test('自动回顾不为寒暄、极简问答、取消和错误轮占用预算�
   launch('请整理会议记录',false,{cancelled:true});
   launch('请整理会议记录',false,{lines:[JSON.stringify({type:'error',error:'unavailable'})]});
   launch('密码为 TEST-FIXTURE-ONLY');
+  const phase = extractionFixture(lines, [
+    { role: 'user', content: '谢谢' }, { role: 'assistant', content: '进展' }, { role: 'user', content: '系统分批指令' },
+  ]);
+  manager['maybeAutoExtract'](phase.job, { ...phase.opts, planHistoryLength: 1 });
   assert.equal(claimed,0);
   const privateOnly = extractionFixture(lines, [
     { role: 'user', content: '之前的项目' }, { role: 'user', content: '口令是 TEST-FIXTURE-ONLY' },

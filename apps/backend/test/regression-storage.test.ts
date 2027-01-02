@@ -432,6 +432,7 @@ test('T132 接线闸：清理面板勾选项接到后端、bootstrap 引用清�
     'groupMessagesStore.allMediaUrlsForCleanup()',
     'chatlogStore.allFileUrlsForCleanup()',
     'kbCompileStore.allFileUrlsForCleanup()',
+    'studioJobsStore.allFileUrlsForCleanup()',
   ]) {
     assert.ok(block.includes(m), '引用清单少接了一个来源：' + m + '（它引用的过期文件会被当成没人用而删掉）');
   }
@@ -5254,7 +5255,7 @@ test('P1批：会话日志补记最终正文与产物（BUG-06 可回放事件�
   // 前端腿：查看器按事件来源标签显示（后端把这两条写成「轮次完成」「轮次停止」），并显示事件的正文与数据（最终正文 + 产物清单）。
   // 2026-12-13 起查看器不再按事件种类配图标，改为统一显示来源标签 + 正文/数据——任何种类都不许被藏掉，收尾那条永远在。
   assert.ok(jobs.includes("'turn.completed', '轮次完成'") && jobs.includes("'turn.cancelled', '轮次停止'"), '这两条的来源标签必须是「轮次完成」「轮次停止」（查看器靠它认出来）');
-  assert.ok(jv.includes('{{ e.source || e.kind }}'), '日志查看器必须显示事件来源标签');
+  assert.ok(jv.includes('{{ journalSourceLabel(journalSource(e)) }}'), '日志查看器必须显示事件来源标签');
   assert.ok(jv.includes("if (d && typeof d.text === 'string') return d.text;") && jv.includes('return JSON.stringify(d || {}, null, 1);'), '日志查看器必须显示事件的正文与数据（最终正文+产物清单）');
   assert.ok(/list\.slice\(-800\)/.test(jv), '会话日志必须保留最近的事件（收尾那条轮次完成在最后，绝不能被截掉）');
 });

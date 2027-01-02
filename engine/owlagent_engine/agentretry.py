@@ -20,6 +20,27 @@ from .execution_state import mark_error, reset_execution_state
 from .net import ModelPolicyError, close_http_error, is_proxy_domain, model_redirect_headers, _model_url_allowed
 
 
+# 模型在长推理期间可能数分钟不发一个字节。读取按连续静默计时，不限制生成总时长。
+# 仍保留较短的 TCP 建连、上传和连接池等待上限，不能让死连接占满会话资源。
+def _model_idle_seconds(value):
+    value = (value or "").strip()
+    if value.isascii() and value.isdigit() and len(value) <= 9 and 1 <= int(value) <= 86400:
+        return int(value)
+    return 1800
+
+
+MODEL_STREAM_IDLE_S = _model_idle_seconds(os.environ.get("OWLAGENT_MODEL_IDLE_S"))
+
+
+def _stream_timeout(http, seconds=MODEL_STREAM_IDLE_S):
+    wait = float(seconds)
+    return http.Timeout(wait, connect=min(20.0, wait), write=min(120.0, wait), pool=min(30.0, wait))
+
+
+class ModelReadIdle(TimeoutError):
+    """请求已发出并耗尽读等待时间，重新提交可能重复执行或计费。"""
+
+
 class _Recoverable(Exception):
     """可恢复错误：退避重试无效后，触发沿回退链降级（§2.5）。"""
 
@@ -113,7 +134,7 @@ def _httpx_client_for(url):
                 follow_redirects=False,  # 逐跳复核目标、协议与敏感头
                 cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=())),  # 只复用连接，不记服务端 Cookie
                 limits=h.Limits(max_keepalive_connections=8, max_connections=16, keepalive_expiry=60.0),
-                timeout=h.Timeout(240.0, connect=20.0),
+                timeout=_stream_timeout(h),
             )
             _HTTPX_CLIENTS[key] = client
         return client
@@ -222,12 +243,14 @@ class _PooledResp:
             for line in self._lines:
                 yield line.encode("utf-8")
         except _httpx.TimeoutException as e:
+            if isinstance(e, getattr(_httpx, "ReadTimeout", ())):
+                raise ModelReadIdle(str(e)) from e
             raise TimeoutError(str(e)) from e
         except _httpx.HTTPError as e:
             raise urllib.error.URLError(str(e)) from e
 
 
-def _open_pooled(url, data: bytes, headers: dict, timeout=120):
+def _open_pooled(url, data: bytes, headers: dict, timeout=MODEL_STREAM_IDLE_S):
     """池化打开（连接复用）；逐跳复核重定向，网络错误统一映射回 urllib 系。"""
     current, method, body, request_headers = url, "POST", data, dict(headers or {})
     hops = []
@@ -243,10 +266,12 @@ def _open_pooled(url, data: bytes, headers: dict, timeout=120):
         try:
             req2 = client.build_request(
                 method, current, content=body, headers=request_headers,
-                timeout=_httpx.Timeout(float(timeout), connect=min(20.0, float(timeout))),
+                timeout=_stream_timeout(_httpx, timeout),
             )
             r = client.send(req2, stream=True)
         except _httpx.TimeoutException as e:
+            if isinstance(e, getattr(_httpx, "ReadTimeout", ())):
+                raise ModelReadIdle(str(e)) from e
             raise TimeoutError(str(e)) from e
         except _httpx.HTTPError as e:
             raise urllib.error.URLError(str(e)) from e
@@ -353,8 +378,8 @@ def limit_reason(code, body):
     return "请求受限", is_transient_http(code)
 
 
-def _open_with_retry(url, req, timeout=120, tries=None):
-    """打开连接，对瞬时错误(网络抖动/429/5xx/超时)按退避重试（§2.5 退避重试）。
+def _open_with_retry(url, req, timeout=MODEL_STREAM_IDLE_S, tries=None):
+    """打开连接，对瞬时错误(网络抖动/429/5xx/连接超时)按退避重试，读等待耗尽不重发（§2.5 退避重试）。
 
     长任务（写十万字、抓几小时）期间上游偶发的"忙/限流/超时"绝不该让整条任务白干——
     故这里「值守重试不停」：多试几轮、退避封顶 30 秒（约 3~4 分钟内把短时抖动扛过去再继续），
@@ -378,7 +403,12 @@ def _open_with_retry(url, req, timeout=120, tries=None):
                     return _open_pooled(url, req.data, dict(req.header_items()), timeout=timeout)
                 except _PoolUnavailable:
                     use_pooled = False  # 只在发送前回落。网络异常与 HTTP 状态共用下方的尝试次数。
-            return _ag.build_opener(url).open(req, timeout=timeout)
+            # urllib 在连接建立/写入失败时封装为 URLError，等待响应头超时则直接抛 TimeoutError。
+            opener = _ag.build_opener(url)
+            try:
+                return opener.open(req, timeout=timeout)
+            except TimeoutError as e:
+                raise ModelReadIdle(str(e)) from e
         except urllib.error.HTTPError as e:
             last = e
             # 这一发到底试了几次（含本次）——挂在异常上供上层判断「退避阶梯是不是已经烧完了」。
@@ -407,7 +437,7 @@ def _open_with_retry(url, req, timeout=120, tries=None):
                 delay = min(delay * 2, 30.0)
                 continue
             raise  # 4xx(参数/鉴权)不可重试；可重试类试满 → 原样抛(保留 HTTP 码供回退链判额度)
-        except ModelPolicyError:
+        except (ModelPolicyError, ModelReadIdle):
             raise
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             last = e

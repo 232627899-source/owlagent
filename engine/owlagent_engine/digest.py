@@ -9,6 +9,8 @@
 from __future__ import annotations
 
 import contextlib
+from contextvars import ContextVar
+import urllib.error
 import json
 import os
 import re
@@ -100,114 +102,204 @@ def _usage_emit(provider, label, tokens, timer):
     return True
 
 
-def _complete_openai(provider, system, user, timeout):
+# 每次摘要、识图请求都有独立时钟。同一批次另一个工作线程在出字，不能掩盖本请求的停滞。
+_MODEL_IDLE_S = 300
+_record_progress = ContextVar("digest_model_progress", default=None)
+
+
+def _text_progress(fragment):
+    if isinstance(fragment, str) and fragment.strip():
+        note = _record_progress.get()
+        if note is not None:
+            note(fragment)
+
+
+def _collect_stream(resp, protocol, timer):
+    """摘要与识图共用流式收集。只有真实文本或思考增量延长等待，半截响应不能当完整文档交付。"""
+    tokens, parts = {}, []
+    complete = False
+    for raw in resp:
+        line = raw.decode("utf-8", "replace").strip()
+        if not line.startswith("data:"):
+            continue
+        data = line[5:].strip()
+        if data == "[DONE]":
+            complete = True
+            break
+        if not data:
+            continue
+        try:
+            obj = json.loads(data)
+        except ValueError as err:
+            raise RuntimeError("模型返回了不完整的数据片段") from err
+        if not isinstance(obj, dict):
+            continue
+        if obj.get("error") or obj.get("type") == "error":
+            error = obj.get("error")
+            raise RuntimeError((error.get("message") if isinstance(error, dict) else error) or "模型接口返回错误")
+        text = ""
+        if protocol == "anthropic":
+            kind = obj.get("type")
+            if kind == "message_stop":
+                complete = True
+                break
+            if kind == "message_start":
+                tokens.update(agentusage.from_anthropic_start(obj))
+            elif kind == "message_delta":
+                tokens.update(agentusage.from_anthropic_delta(obj))
+                complete = complete or bool((obj.get("delta") or {}).get("stop_reason"))
+            elif kind == "content_block_delta":
+                delta = obj.get("delta") or {}
+                if delta.get("type") == "text_delta":
+                    text = delta.get("text")
+                elif delta.get("type") == "thinking_delta":
+                    _text_progress(delta.get("thinking"))
+        else:
+            if obj.get("usage"):
+                tokens.update(agentusage.from_openai_chunk(obj))
+            choice = (obj.get("choices") or [{}])[0]
+            complete = complete or bool(choice.get("finish_reason"))
+            delta = choice.get("delta") or choice.get("message") or {}
+            _text_progress(delta.get("reasoning_content") or delta.get("reasoning"))
+            text = delta.get("content")
+        if isinstance(text, str) and text:
+            _text_progress(text)
+            timer.first()
+            parts.append(text)
+    if not complete:
+        raise RuntimeError("模型响应提前中断，未收到结束标记")
+    return "".join(parts).strip(), tokens
+
+
+def _openai_request(provider, system, content, timeout):
     url = provider["baseURL"].rstrip("/") + "/chat/completions"
     payload = {
         "model": provider["model"],
-        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-        "stream": False,
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}],
+        "stream": provider.get("stream") is not False,
     }
+    if payload["stream"] and agentusage.wants_usage(url):
+        payload["stream_options"] = {"include_usage": True}
     headers = {"Content-Type": "application/json"}
     if provider.get("apiKey"):
         headers["Authorization"] = "Bearer " + provider["apiKey"]
-    req = urllib.request.Request(
-        url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST"
-    )
-    _timer = agentusage.Timer()
-    with _response_scope(build_opener(url).open(req, timeout=timeout)) as resp:
-        obj = json.loads(resp.read().decode("utf-8", "replace"))
-    _timer.first()  # 非流式：整包回来才算「吐出第一个字」
-    _usage_emit(provider, "openai", agentusage.from_openai_body(obj), _timer)  # T146 真 token
-    msg = (obj.get("choices") or [{}])[0].get("message") or {}
-    return (msg.get("content") or "").strip()
+    opener = build_opener(url)
+
+    def send():
+        req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
+        return opener.open(req, timeout=timeout)
+
+    timer = agentusage.Timer()
+    try:
+        response = send()
+    except urllib.error.HTTPError as exc:
+        # 仅明确拒收流式参数的 4xx 才用旧格式协商一次。绝不在超时或已接收结果后重发。
+        if exc.code not in (400, 422) or not payload["stream"]:
+            raise
+        with consuming_http_error(exc):
+            exc._body_text = exc.read(4096).decode("utf-8", "replace")
+        reason = exc._body_text.lower()
+        scope = current_run_scope()
+        if ("stream" not in reason and "流式" not in reason) or (scope is not None and not scope.active):
+            raise
+        if "stream_options" in reason and "stream_options" in payload:
+            agentusage.mark_no_usage(url)
+        else:
+            payload["stream"] = False
+        payload.pop("stream_options", None)
+        response = send()
+    with _response_scope(response) as resp:
+        media_type = (getattr(resp, "headers", None) or {}).get("Content-Type", "").lower()
+        if "event-stream" in media_type:
+            out, tokens = _collect_stream(resp, "openai", timer)
+        else:
+            # 兼容不支持流或忽略 stream 参数、直接回整包 JSON 的代理。
+            obj = json.loads(resp.read().decode("utf-8", "replace"))
+            timer.first()
+            tokens = agentusage.from_openai_body(obj)
+            msg = (obj.get("choices") or [{}])[0].get("message") or {}
+            out = (msg.get("content") or "").strip()
+    _usage_emit(provider, "openai", tokens, timer)
+    return out
 
 
-def _complete_anthropic(provider, system, user, timeout):
-    """Claude API（anthropic）一次提炼调用：走 Anthropic Messages 接口、
-    流式收 text_delta 拼回正文。**这条分支是命门**——少了它，digest 这条提炼通道（知识库汇编、超长文档预压
-    都用它）会把 Claude 当成 OpenAI 服务商去敲 /chat/completions（Anthropic 没这个口子）→ 必败 → 默默退到
-    回退链下一个有 baseURL 的模型（如 DeepSeek），导致「选了 Claude、却全程在用别家、还按别家计费」。
-    鉴权走 x-api-key。不开扩展思考、不带工具——提炼/摘要只要正文，最省额度。"""
+def _anthropic_request(provider, system, content, timeout):
     from . import anthropic_chat as _ac
     url = (provider.get("baseURL") or "https://api.anthropic.com/v1").rstrip("/") + "/messages"
     body = {
         "model": provider["model"],
         "max_tokens": _ac.max_tokens(provider["model"]),
-        "messages": [{"role": "user", "content": user}],
+        "messages": [{"role": "user", "content": content}],
         "stream": True,
     }
-    headers = _ac.headers(provider.get("apiKey"))          # Anthropic API key（x-api-key）
     if system:
         body["system"] = system
-    req = urllib.request.Request(
-        url, data=json.dumps(body).encode("utf-8"), headers=headers, method="POST"
-    )
-    parts = []
-    _timer = agentusage.Timer()
-    _tokens = {}  # T146：Anthropic 分两段——message_start 给输入量与缓存命中、message_delta 给最终输出量
+    req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"),
+                                 headers=_ac.headers(provider.get("apiKey")), method="POST")
+    timer = agentusage.Timer()
     with _response_scope(build_opener(url).open(req, timeout=timeout)) as resp:
-        for raw in resp:
-            line = raw.decode("utf-8", "replace").strip()
-            if not line.startswith("data:"):
-                continue
-            data = line[5:].strip()
-            if not data or data == "[DONE]":
-                continue
-            try:
-                obj = json.loads(data)
-            except ValueError:
-                continue
-            etype = obj.get("type")
-            if etype == "content_block_delta":
-                d = obj.get("delta") or {}
-                if d.get("type") == "text_delta":
-                    _timer.first()
-                    parts.append(d.get("text") or "")
-            elif etype == "message_start":
-                _tokens = agentusage.merge(_tokens, agentusage.from_anthropic_start(obj))  # T146 输入量 + 缓存读写
-            elif etype == "message_delta":
-                _tokens = agentusage.merge(_tokens, agentusage.from_anthropic_delta(obj))  # T146 最终输出量
-            elif etype == "error":
-                raise RuntimeError((obj.get("error") or {}).get("message") or "Claude 接口返回错误")
-    _usage_emit(provider, "anthropic", _tokens, _timer)
-    return "".join(parts).strip()
+        out, tokens = _collect_stream(resp, "anthropic", timer)
+    _usage_emit(provider, "anthropic", tokens, timer)
+    return out
 
 
-_HARD_DEADLINE_S = 300  # 单次模型调用的**墙钟**硬超时（秒）：服务端慢滴漏（每 140 秒给 1 字节）能绕过 socket 级超时，
-                        # 真机实证曾把知识库任务挂在一次调用上干等 3 小时（用户 2026-07-21「整理了十几个小时还没好」）。
+def _complete_openai(provider, system, user, timeout):
+    return _openai_request(provider, system, user, timeout)
+
+
+def _complete_anthropic(provider, system, user, timeout):
+    return _anthropic_request(provider, system, user, timeout)
 
 
 class FatalModelTimeout(Exception):
-    """urllib 调用越过墙钟截止线后，线程可能仍在系统 I/O；当前进程必须退出，由上层从检查点重启。"""
+    """模型长时间没有进展时，线程可能仍在系统 I/O；当前进程必须退出，由上层从检查点重启。"""
     process_restart_required = True
 
 
-def _call_with_deadline(fn, deadline_s=_HARD_DEADLINE_S):
+def _call_with_deadline(fn, deadline_s=_MODEL_IDLE_S):
     """关闭本代际已登记响应并抛致命重启信号；daemon 只保证不阻止退进程，不冒充 I/O 已取消。"""
     import threading
 
     parent = current_run_scope()
     owned = parent is None
     scope = parent if parent is not None else begin_run()
+    from .toolheartbeat import hidden_stream_progress
     box: dict = {}
+    window = max(0.0, float(deadline_s))
+    deadline = time.monotonic() + window
+    guard = threading.Lock()
 
     def work():
         with use_run(scope):
+            hidden = hidden_stream_progress()
+
+            def note(fragment):
+                nonlocal deadline
+                with guard:
+                    now = time.monotonic()
+                    if now >= deadline or not scope.active:
+                        return
+                    deadline = now + window
+                hidden(fragment)
+
+            token = _record_progress.set(note)
             try:
                 box["out"] = fn()
             except BaseException as e:  # noqa: BLE001 原样带回，保留普通模型失败语义
                 box["err"] = e
+            finally:
+                _record_progress.reset(token)
 
     th = threading.Thread(target=work, daemon=True)
     th.start()
-    deadline = time.monotonic() + max(0.0, float(deadline_s))
     try:
         while True:
-            remaining = deadline - time.monotonic()
+            with guard:
+                remaining = deadline - time.monotonic()
             if remaining <= 0 and th.is_alive():
                 scope.close()
                 raise FatalModelTimeout(
-                    f"单次模型调用超过 {deadline_s} 秒未返回；已关闭本代际已登记响应，"
+                    f"单次模型调用持续 {deadline_s} 秒无有效进展；已关闭本代际已登记响应，"
                     "但 urllib 连接建立阶段不能保证取消，必须重启进程并从检查点续做")
             th.join(min(0.05, max(0.0, remaining)))
             if not th.is_alive():
@@ -240,7 +332,7 @@ def _complete(provider, system, user, timeout=150):
         return _complete_openai(provider, system, user, timeout)
     # 有的模型把「想的过程」用 <think> 直接写进正文（2026-09-26 会话日志里真见过）——提炼结果会被整理成文档交给人，
     #   这里统一剥掉；只剩思考、没有正文＝空（与「成功但空内容」同一口径，由调用方照旧如实处理）。
-    return _strip_think(_call_with_deadline(_go, max(_HARD_DEADLINE_S, int(timeout) + 150)))
+    return _strip_think(_call_with_deadline(_go, max(_MODEL_IDLE_S, int(timeout) + 150)))
 
 
 # —— 看图（多模态）一次调用：把图喂给用户选的对话模型（识图能力），取回文字 ——
@@ -267,30 +359,11 @@ def _vision_openai(provider, system, user, image_data_urls, timeout):
     for du in image_data_urls or []:
         if du:
             content.append({"type": "image_url", "image_url": {"url": du}})
-    payload = {
-        "model": provider["model"],
-        "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}],
-        "stream": False,
-    }
-    headers = {"Content-Type": "application/json"}
-    if provider.get("apiKey"):
-        headers["Authorization"] = "Bearer " + provider["apiKey"]
-    req = urllib.request.Request(
-        url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST"
-    )
-    _timer = agentusage.Timer()
-    with _response_scope(build_opener(url).open(req, timeout=timeout)) as resp:
-        obj = json.loads(resp.read().decode("utf-8", "replace"))
-    _timer.first()  # 非流式：整包回来才算「吐出第一个字」
-    _usage_emit(provider, "openai", agentusage.from_openai_body(obj), _timer)  # T146 真 token
-    msg = (obj.get("choices") or [{}])[0].get("message") or {}
-    return (msg.get("content") or "").strip()
+    return _openai_request(provider, system, content, timeout)
 
 
 def _vision_anthropic(provider, system, user, image_data_urls, timeout):
     """Claude（API anthropic）的看图调用：图片作 base64 image 内容块、与 text 同发。"""
-    from . import anthropic_chat as _ac
-    url = (provider.get("baseURL") or "https://api.anthropic.com/v1").rstrip("/") + "/messages"
     content = []
     for du in image_data_urls or []:
         media, b64 = _split_data_url(du)
@@ -300,54 +373,13 @@ def _vision_anthropic(provider, system, user, image_data_urls, timeout):
                 "source": {"type": "base64", "media_type": media or "image/png", "data": b64},
             })
     content.append({"type": "text", "text": user})
-    body = {
-        "model": provider["model"],
-        "max_tokens": _ac.max_tokens(provider["model"]),
-        "messages": [{"role": "user", "content": content}],
-        "stream": True,
-    }
-    headers = _ac.headers(provider.get("apiKey"))          # Anthropic API key（x-api-key）
-    if system:
-        body["system"] = system
-    req = urllib.request.Request(
-        url, data=json.dumps(body).encode("utf-8"), headers=headers, method="POST"
-    )
-    parts = []
-    _timer = agentusage.Timer()
-    _tokens = {}  # T146：Anthropic 分两段——message_start 给输入量与缓存命中、message_delta 给最终输出量
-    with _response_scope(build_opener(url).open(req, timeout=timeout)) as resp:
-        for raw in resp:
-            line = raw.decode("utf-8", "replace").strip()
-            if not line.startswith("data:"):
-                continue
-            data = line[5:].strip()
-            if not data or data == "[DONE]":
-                continue
-            try:
-                obj = json.loads(data)
-            except ValueError:
-                continue
-            etype = obj.get("type")
-            if etype == "content_block_delta":
-                d = obj.get("delta") or {}
-                if d.get("type") == "text_delta":
-                    _timer.first()
-                    parts.append(d.get("text") or "")
-            elif etype == "message_start":
-                _tokens = agentusage.merge(_tokens, agentusage.from_anthropic_start(obj))  # T146 输入量 + 缓存读写
-            elif etype == "message_delta":
-                _tokens = agentusage.merge(_tokens, agentusage.from_anthropic_delta(obj))  # T146 最终输出量
-            elif etype == "error":
-                raise RuntimeError((obj.get("error") or {}).get("message") or "Claude 接口返回错误")
-    _usage_emit(provider, "anthropic", _tokens, _timer)
-    return "".join(parts).strip()
+    return _anthropic_request(provider, system, content, timeout)
 
 
 def _vision_complete(provider, system, user, image_data_urls, timeout=180):
     """一次「看图 + 文字」调用，按服务商类型分派到两条通道（anthropic / openai 兼容）。
     OCR 适配器（tools 层 _pdf_ocr_fn）用它把图纸位图喂给用户选的对话模型，取回识别文字。
-    与 _complete 同款**墙钟硬超时**：服务端慢滴漏（定时给 1 字节绕过 socket 超时）也必杀，
-    绝不让整理任务挂死在一张图的识别上（用户 2026-07-22 自查补齐·与知识库卡死同一病）。"""
+    同一请求持续产出内容时继续等；连接保活或残缺的网络字节不能刷新计时。"""
     global VISION_CALL_COUNT
     VISION_CALL_COUNT += 1
     t = provider.get("type")
@@ -358,7 +390,7 @@ def _vision_complete(provider, system, user, image_data_urls, timeout=180):
         return _vision_openai(provider, system, user, image_data_urls, timeout)
 
     # 看图同理：截图描述、识出来的字里不该混进「The user wants me to describe…」这类内心独白（8/17 会话日志里真见过）
-    return _strip_think(_call_with_deadline(_go, max(_HARD_DEADLINE_S, int(timeout) + 150)))
+    return _strip_think(_call_with_deadline(_go, max(_MODEL_IDLE_S, int(timeout) + 150)))
 
 
 # —— 限流/额度识别 + 「守在你选的模型上重试」参数（甲方案：用户 2026-06-20 拍板）——

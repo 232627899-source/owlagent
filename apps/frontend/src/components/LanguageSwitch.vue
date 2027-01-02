@@ -1,18 +1,29 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useAppStore } from '../stores/app';
-import { loadingEnglish, localeIssue, normalizeLocale } from '../i18n/ui';
+import { loadingLocale, failedLocale, localeIssue, normalizeLocale } from '../i18n/ui';
 
 defineProps<{ compact?: boolean }>();
 const app = useAppStore();
 const control = ref<HTMLSelectElement>();
 const title = computed(() => app.locale === 'en' ? 'Language' : app.locale === 'zh-TW' ? '語言' : '语言');
 
+// 本控件在词典未下载或下载失败时也必须可读，提示不能依赖该词典。
+const notice = computed(() => {
+  const lang = failedLocale.value || loadingLocale.value || app.locale;
+  if (loadingLocale.value) return lang === 'zh-TW' ? '正在載入繁體中文…' : 'Loading English…';
+  if (localeIssue.value === 'load') return lang === 'zh-TW'
+    ? '無法載入繁體中文，已保留目前的語言。請先儲存工作，再重新整理頁面。'
+    : 'English unavailable. Save your work and reload.';
+  return lang === 'en' ? 'Language changed for this page only. Check browser storage.' : lang === 'zh-TW'
+    ? '語言只在本頁生效，請檢查瀏覽器的儲存權限。' : '语言仅在本页生效，请检查浏览器的存储权限。';
+});
+
 async function choose(event: Event) {
   const select = event.currentTarget as HTMLSelectElement;
   await app.setLocale(normalizeLocale(select.value));
   // 加载失败时浏览器仍会显示刚选中的选项。与实际显示语言对齐，下次可重选。
-  select.value = app.locale;
+  select.value = loadingLocale.value || app.locale;
 }
 function dismiss() {
   localeIssue.value = undefined;
@@ -22,24 +33,24 @@ function dismiss() {
 
 <template>
   <div class="language-switch" :class="{ compact }" translate="no">
-    <label class="language-control" title="语言 / Language">
+    <label class="language-control" :title="title">
       <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
         <circle cx="12" cy="12" r="9" />
         <ellipse cx="12" cy="12" rx="4" ry="9" />
         <path d="M3 12h18" />
       </svg>
       <span aria-hidden="true">{{ compact ? (app.locale === 'en' ? 'EN' : app.locale === 'zh-TW' ? '繁' : '中') : title }}</span>
-      <select ref="control" :value="app.locale" :aria-busy="loadingEnglish" aria-label="语言 / Language" @change="choose">
+      <select ref="control" :value="loadingLocale || app.locale" :aria-busy="!!loadingLocale" :aria-label="title" @change="choose">
         <option value="zh-CN" lang="zh-CN">简体中文</option>
         <option value="zh-TW" lang="zh-TW">繁體中文</option>
         <option value="en" lang="en">English</option>
       </select>
     </label>
-    <span v-if="loadingEnglish || localeIssue" class="language-status" role="status">
-      <button v-if="localeIssue" type="button" class="dismiss" :aria-label="app.locale === 'en' ? 'Dismiss language message' : '关闭语言提示'" @click="dismiss">×</button>
-      <template v-if="loadingEnglish">正在加载 / Loading…</template>
-      <template v-else-if="localeIssue === 'load'">英文加载失败。请保存工作后刷新。 / English unavailable. Save your work and reload.</template>
-      <template v-else>{{ app.locale === 'en' ? 'Language changed for this page only. Check browser storage.' : '语言仅在本页生效，请检查浏览器的存储权限。' }}</template>
+    <span v-if="loadingLocale || localeIssue" class="language-status" role="status" :lang="failedLocale || loadingLocale || app.locale">
+      <button v-if="localeIssue" type="button" class="dismiss"
+              :aria-label="app.locale === 'en' ? 'Dismiss language message' : app.locale === 'zh-TW' ? '關閉語言提示' : '关闭语言提示'"
+              @click="dismiss">×</button>
+      {{ notice }}
     </span>
   </div>
 </template>

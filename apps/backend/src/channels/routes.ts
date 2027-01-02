@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { requireAuth, requirePermission, getAuth } from '../auth/middleware.js';
 import { platformMeta, type ChannelsStore } from './store.js';
 import type { ChannelMessagesStore } from './messages-store.js';
-import { getLiveSession, abortLiveSession } from './progress.js'; // 实时进度 + 停止生成
+import { getLiveSession, abortLiveSession, streamChannelProgress } from './progress.js'; // 实时进度 + 停止生成
 import type { ChannelAttachments } from './gateway-reply.js'; // ★网页输入框附件（与主对话同款）
 import type { MediaStore } from '../media/store.js'; // ★画布改图产物落库（image-save）
 import { fetchWeixinQrcode, pollWeixinStatus } from './wechat-ilink.js';
@@ -186,42 +186,8 @@ export function createChannelsRouter(
     res.json(ls);
   });
 
-  // ★SSE 真实时流式（2026-08-28·毫秒级推送·200ms 间隔）：直播会话数据有变即推·结束即关。
   r.get('/:id/stream', requireAuth, perm, (req, res) => {
-    const a = getAuth(res)!;
-    const ws = a.workspaceKey;
-    const ch = req.params.id;
-    res.writeHead(200, {
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache, no-transform',
-      'Connection': 'keep-alive',
-      'X-Accel-Buffering': 'no',
-    });
-    res.write(':ok\n\n');
-    let closed = false;
-    let endTimer: ReturnType<typeof setTimeout> | null = null;
-    const tick = setInterval(() => {
-      if (closed) return;
-      const ls = getLiveSession(ws, ch);
-      try { res.write(`data: ${JSON.stringify(ls)}\n\n`); } catch { cleanup(); return; }
-      if (!ls.active) {
-        if (!endTimer) endTimer = setTimeout(cleanup, 3000);
-      } else if (endTimer) { clearTimeout(endTimer); endTimer = null; }
-    }, 200);
-    // 5 分钟安全兜底（2026-10-18 审查 P1-10）：原先这个 setTimeout 既没存句柄也没 unref、cleanup 里也不清自己——
-    // 每条 SSE 断开后仍残留一个最长 5 分钟的定时器与整段闭包。现在存成变量，cleanup 里一并 clear。
-    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
-    const cleanup = () => {
-      if (closed) return;
-      closed = true;
-      clearInterval(tick);
-      if (endTimer) clearTimeout(endTimer);
-      if (fallbackTimer) { clearTimeout(fallbackTimer); fallbackTimer = null; }
-      try { res.end(); } catch { /* already closed */ }
-    };
-    req.on('close', cleanup);
-    fallbackTimer = setTimeout(cleanup, 5 * 60 * 1000);
-    fallbackTimer.unref?.(); // 不拖住进程退出
+    streamChannelProgress(res, getAuth(res)!.workspaceKey, req.params.id);
   });
 
     r.get('/:id/messages', requireAuth, perm, (req, res) => {

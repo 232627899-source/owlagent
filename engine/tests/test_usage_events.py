@@ -23,7 +23,6 @@ import urllib.error
 
 from owlagent_engine import agent, agentusage, digest
 
-_MOD_DIR = os.path.dirname(os.path.abspath(agent.__file__))
 
 
 class _FakeResp:
@@ -268,16 +267,36 @@ class TestDigestAndDelegate(unittest.TestCase):
         self.assertEqual(u["model"], "m-d")
 
     def test_delegate_passes_child_usage_up(self):
-        """子代理烧的钱是父作业的账：stdout 里的记账事件原样上抛（打 sub 标记、数字一个不改）。
-        子进程编排不便离线真跑，这里钉源码分支——少了它就是**少记一笔账**（账本悄悄漏钱）。"""
-        with io.open(_MOD_DIR + "/delegate.py", encoding="utf-8") as f:
-            src = f.read()
-        i_usage = src.index('elif t == "usage":')
-        i_err = src.index('elif t == "error" and ev.get("error"):')
-        self.assertLess(i_usage, i_err, "usage 分支必须在事件循环里、且早于 error 分支")
-        seg = src[i_usage:i_err]
-        self.assertIn("_tools._task_event(ev)", seg, "子代理的记账事件必须原样上抛父进程")
-        self.assertIn('ev["sub"] = True', seg, "打 sub 标记便于报表区分「这笔是子代理花的」")
+        """实际读子进程事件。成功与中断均逐笔上报，数字不丢失、不补零、不重复。"""
+        import subprocess
+        import sys
+        from unittest import mock
+        from owlagent_engine import tools
+
+        first = {"type": "usage", "prompt_tokens": 23, "completion_tokens": 17, "usage_present": True}
+        second = {"type": "usage", "usage_present": False, "total_ms": 43}
+        launch = subprocess.Popen
+        for interrupted in (False, True):
+            with self.subTest(interrupted=interrupted):
+                finish = ({"type": "error", "reason": "model_idle", "interrupted": True}
+                          if interrupted else {"type": "done"})
+                lines = [first, {"type": "delta", "text": "draft"}, second, finish]
+
+                def child(cmd, **kwargs):
+                    stream = "\n".join(json.dumps(e) for e in lines)
+                    code = "import sys; sys.stdin.buffer.readline(); print(" + repr(stream) + ")"
+                    return launch([sys.executable, "-B", "-c", code], **kwargs)
+
+                ledger = []
+                with mock.patch.object(subprocess, "Popen", side_effect=child), \
+                        mock.patch.object(tools, "_task_event", side_effect=ledger.append):
+                    text, error = tools._run_delegate_subtask([], "核对用量", 20)
+                self.assertEqual(ledger, [dict(first, sub=True), dict(second, sub=True)])
+                if interrupted:
+                    self.assertIsNone(text)
+                    self.assertEqual(error, "model_idle")
+                else:
+                    self.assertEqual((text, error), ("draft", None))
 
 
 class TestFixedPrefixSize(unittest.TestCase):

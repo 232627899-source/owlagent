@@ -5,6 +5,8 @@
 - 易变层：记忆快照、当前时间 / 模型信息行。
 """
 
+from .agentnotes import InternalNote
+from .routing_zh import routing_zh
 import datetime
 import re
 
@@ -1043,6 +1045,7 @@ def select_rule_packs(user_messages, exposed_tools, conversation_files=None):
         if len(last.strip()) <= 40 and len(ui) > 1:
             texts.append(_msg_text(msgs[ui[-2]])[:2000])
     files = [f for f in (conversation_files or []) if isinstance(f, dict)]
+    texts = [routing_zh(t) for t in texts]
     mine = [(k, p) for k, p in _RULE_PACKS.items() if names & set(p["tools"])]
     if "load_rules" not in names:
         blob = "\n".join(texts)
@@ -1516,7 +1519,7 @@ def attach_volatile(msgs, volatile, kind):
     out = list(msgs or [])
     for i in range(len(out) - 1, -1, -1):
         m = out[i]
-        if not (isinstance(m, dict) and (m.get("role") or "user") == "user"):
+        if isinstance(m, InternalNote) or not (isinstance(m, dict) and (m.get("role") or "user") == "user"):
             continue
         c = m.get("content")
         if isinstance(c, list) and any(isinstance(b, dict) and b.get("type") in ("tool_result", "function_call_output") for b in c):

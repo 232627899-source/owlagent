@@ -12,7 +12,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { copyDirSync } from '../../src/core/copy-dir.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
-const sh = process.platform === 'win32';
 const tmpDirs: string[] = [];
 
 function tmp(prefix: string): string {
@@ -45,7 +44,7 @@ function replaceVerifySpawn(source: string): string {
 }
 
 test('T92 留档 1：计数 reporter 真跑一趟——数字对得上，且 spec 的实时输出一个字没少', () => {
-  const dir = tmp('owl-counts-');
+  const dir = tmp('owl counts-');
   const fixture = path.join(dir, 'sample.test.ts');
   // 两过一跳过：跳过的那条算进 total 不算进 pass，这正是「1941/1942」的由来，钉住它。
   fs.writeFileSync(fixture, [
@@ -58,12 +57,12 @@ test('T92 留档 1：计数 reporter 真跑一趟——数字对得上，且 spe
   ].join('\n'), 'utf8');
   const out = path.join(dir, 'counts.json');
   const reporter = pathToFileURL(path.join(root, 'scripts', 'test-count-reporter.mjs')).href;
-  const r = spawnSync('npx', [
-    'tsx', '--test',
+  const r = spawnSync(process.execPath, [
+    '--import', 'tsx', '--test',
     '--test-reporter=spec', '--test-reporter-destination=stdout',
     `--test-reporter=${reporter}`, '--test-reporter-destination=stdout',
     fixture,
-  ], { cwd: root, encoding: 'utf8', shell: sh, env: childEnv({ OWL_COUNTS_OUT: out }), timeout: 300_000 });
+  ], { cwd: root, encoding: 'utf8', shell: false, windowsHide: true, env: childEnv({ OWL_COUNTS_OUT: out }), timeout: 300_000 });
 
   assert.equal(r.status, 0, `样例套件本身必须绿：\n${r.stdout}${r.stderr}`);
   assert.ok(fs.existsSync(out), `计数 json 必须落盘（目录里现有：${fs.readdirSync(dir).join('、')}）\n${r.stdout}${r.stderr}`);
@@ -99,7 +98,7 @@ test('T92 留档 2：verify 报告里必须有 counts 三段，且开跑前真�
     generatedAt: '2020-01-01T00:00:00.000Z', pass: 1234, total: 1234, passCountsSkipped: false,
   }), 'utf8');
 
-  const r = spawnSync('node', ['scripts/verify.mjs', '--suite', 'types'], { cwd: vroot, encoding: 'utf8', shell: sh, timeout: 300_000 });
+  const r = spawnSync(process.execPath, ['scripts/verify.mjs', '--suite', 'types'], { cwd: vroot, encoding: 'utf8', shell: false, windowsHide: true, timeout: 300_000 });
   assert.notEqual(r.status, 0, '空壳根上类型检查必然失败——这正是「失败也要落盘」那条路');
   assert.ok(!fs.existsSync(staleFile), '开跑前必须把上一趟的计数文件清掉（这一条量的就是那道清理）');
 

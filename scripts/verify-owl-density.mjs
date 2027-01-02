@@ -201,7 +201,7 @@ sink.on('connect',(_request,socket)=>socket.destroy())
 const sinkUrl=await listen(sink)
 let browser
 try{
-  browser=await ({chromium,webkit})[engine].launch({headless:true,proxy:{server:sinkUrl,bypass:'127.0.0.1'},args:engine==='chromium'?['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']:[]})
+  browser=await ({chromium,webkit})[engine].launch({headless:true,executablePath:engine==='chromium'?process.env.OWLAGENT_TEST_CHROME||undefined:undefined,proxy:{server:sinkUrl,bypass:'127.0.0.1'},args:engine==='chromium'?['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']:[]})
   results.browser=browser.version()
   for(const scale of scales)await run(browser,scale)
 }finally{

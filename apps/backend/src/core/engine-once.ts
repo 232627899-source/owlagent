@@ -14,8 +14,11 @@ export interface EngineOnceOpts<T> {
   client?: CreativeClient;
   /** stdin 上写的 JSON 请求体。 */
   payload: unknown;
-  /** 超时（毫秒）：到点杀整棵进程树并 reject。 */
+  /** 仅由调用方提供本次任务的私有临时目录，子进程被中止时也可统一回收。 */
+  tempDir?: string;
+  /** 默认限制总时长。提供 isProgress 时限制相邻有效进展之间的静默时长。 */
   timeoutMs: number;
+  isProgress?: (ev: Record<string, unknown>) => boolean;
   /** 超时/失败时给用户看的那句话（会被拼进错误）。 */
   label: string;
   /** 失败且引擎没回 error 时的兜底文案。 */
@@ -41,7 +44,10 @@ export function runEngineOnce<T>(opts: EngineOnceOpts<T>, deps: EngineOnceDeps =
     if (input === undefined) return reject(new TypeError('引擎请求缺少内容'));
     const { engineDir, py, childEnv } = (deps.config || engineSpawnConfig)();
     const argv = ['-m', 'owlagent_engine.cli', ...opts.args];
-    const spawnOpts = { cwd: engineDir, env: childEnv, windowsHide: true };
+    const env = opts.tempDir
+      ? { ...childEnv, TMPDIR: opts.tempDir, TMP: opts.tempDir, TEMP: opts.tempDir }
+      : childEnv;
+    const spawnOpts = { cwd: engineDir, env, windowsHide: true };
     const child = deps.spawn ? deps.spawn(py, argv, spawnOpts) : spawn(py, argv, spawnOpts);
     if (!deps.spawn) trackEngineChild(child);
     let settled = false;
@@ -53,12 +59,15 @@ export function runEngineOnce<T>(opts: EngineOnceOpts<T>, deps: EngineOnceDeps =
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
       const ev = parsed as Record<string, unknown>;
       if (ev.type === 'error' && typeof ev.error === 'string') failed = ev.error;
-      try { opts.onEvent(ev); } catch (e) { fail(e, true); }
+      try {
+        if (!failed && opts.isProgress?.(ev)) dispose.touch();
+        opts.onEvent(ev);
+      } catch (e) { fail(e, true); }
     };
     const reader = onChildLines(child.stdout, onLine);
     const dispose = guardEngineChild(child, {
       label: opts.label, timeoutMs: opts.timeoutMs,
-      onTimeout: (msg) => fail(new Error(msg)),
+      onTimeout: (msg, stopping) => fail(new Error(msg), stopping),
       log: (l) => log.warn(l),
     });
     const abort = () => fail(new GateAbortedError(), true);
@@ -68,12 +77,13 @@ export function runEngineOnce<T>(opts: EngineOnceOpts<T>, deps: EngineOnceDeps =
       child.stdout.off('data', reader);
       opts.client?.off?.('close', abort);
     }
-    function fail(error: unknown, stop = false) {
+    function fail(error: unknown, stop: boolean | Promise<void> = false) {
       if (settled) return;
       finish();
-      if (stop && child.exitCode == null && child.signalCode == null) {
-        void stopEngineChild(child).then(() => reject(error), () => reject(error));
-      } else reject(error);
+      // 取消与静默超时都等进程树回收，再归还渲染名额和清理临时目录。
+      if (stop === true && child.exitCode == null && child.signalCode == null) stop = stopEngineChild(child);
+      if (typeof stop !== 'boolean') void stop.then(() => reject(error), () => reject(error));
+      else reject(error);
     }
     child.once('close', () => {
       if (settled) return;

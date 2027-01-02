@@ -21,10 +21,18 @@ installWindowDrag();
 
 const app = createApp(App);
 app.config.globalProperties.$ui = ui;
-restoreUiLocale();
+const restoring = restoreUiLocale();
 app.use(createPinia());
 app.use(router);
 app.use(i18n);
 app.directive('backdrop-close', vBackdropClose);
 app.directive('focus-layer', vFocusLayer);
-app.mount('#app');
+// 路由与词典并行加载，优先用用户选定的语言绘制首屏。慢网或断网时仍可操作。
+if (restoring) {
+  let timer: number;
+  const deadline = new Promise<void>(resolve => { timer = window.setTimeout(resolve, 450); });
+  void Promise.race([restoring, deadline]).then(() => {
+    window.clearTimeout(timer);
+    app.mount('#app');
+  });
+} else app.mount('#app');

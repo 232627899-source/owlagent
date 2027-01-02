@@ -1444,7 +1444,7 @@ def tool_trim_video(args):
     temp_path = None
     created = None
     try:
-        from . import procutil, screencut, videoqa
+        from . import screencut, videoqa
 
         layout = args.get("layout")
         timeline = None
@@ -1561,7 +1561,7 @@ def tool_trim_video(args):
             lane = "video" if source_probe.get("video") else "audio-fit"
             jobs = media_budget.video_jobs()
             with media_budget.slot(lane, jobs if lane == "video" else min(2, jobs), _t._task_status):
-                proc = procutil.run(media_budget.ffmpeg_cmd(cmd), capture_output=True, bind_lifetime=True, timeout=3600)
+                proc = media_budget.run_ffmpeg(cmd, timeout=3600)
             if proc.returncode != 0:
                 raise _MediaInputError("FFmpeg 裁剪进程失败（退出码 %s）；未交付半成品，原片保留。" % proc.returncode)
         if not temp_path.is_file() or temp_path.stat().st_size <= 0:

@@ -56,6 +56,18 @@ class TestPdfScannedOcrFallback(unittest.TestCase):
         self.assertIn("招标编号 ABC-123", out, "转录文本含 OCR 结果")
         self.assertIn("第 1 页", out, "带页码标记")
 
+    def test_fatal_vision_timeout_stops_ocr_before_next_page(self):
+        from owlagent_engine import digest, pdfops
+
+        _make_scanned_pdf(self.pdf)
+        with mock.patch.object(tools_mod, "_ocr_backend", return_value="chat"), \
+                mock.patch.object(pdfops, "_ocr_backend", return_value="chat"), \
+                mock.patch.object(tools_mod, "_CHAT_PROVIDERS", [{"model": "vision-x"}]), \
+                mock.patch.object(digest, "_vision_describe", side_effect=digest.FatalModelTimeout("timeout")) as vision:
+            with self.assertRaises(digest.FatalModelTimeout):
+                fileread._pdf_scanned_ocr_text(self.pdf, "scanned.pdf")
+            self.assertEqual(vision.call_count, 1)
+
     def test_no_ocr_result_returns_none(self):
         """OCR 一页都没识别出 → None（调用方走如实文案、绝不编造）。"""
         from owlagent_engine import fileread, pdfops

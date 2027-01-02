@@ -16,6 +16,8 @@
  * buildCodingProviders（强编程模型排前 + 各家编程参数）；否则照旧走对话链。全程在对话窗口内、用户无感。
  */
 
+import { routingZh } from './routing-zh.js';
+
 /** 文档生成宾语：这些是「写」的对象时＝文档活、不是编程（即便含「写」）。绝不让做文档被切去编程链。 */
 const DOC_NOUN =
   /(文章|报告|方案|计划书|策划|文案|稿子?|总结|纪要|简历|邮件|短信|通知|公告|致辞|演讲稿|发言稿|作文|论文|小说|故事|剧本|台词|诗|歌词|说明书|手册|白皮书|宣传册|画册|PPT|幻灯片|演示文稿|简报|新闻稿|软文|标题|提纲)/i;
@@ -26,7 +28,7 @@ const LANG =
 
 /** 明确的「编程动作/名词」——出现即判编程（不依赖语言名）。 */
 const CODE_TASK =
-  /(编程|写代码|敲代码|码代码|写(一个|一段|个|段|套)?(代码|程序|脚本|函数|方法|类|接口|组件|模块|算法|爬虫|sql|查询语句|正则|存储过程|api)|调试|debug|断点|重构|refactor|代码审查|code\s*review|单元测试|unit\s*test|写测试|测试用例|编译|compile|报错|报这个错|这个错误|抛(出)?异常|报异常|exception|traceback|stack\s*trace|栈溢出|内存泄漏|空指针|跑不起来|运行不了|跑不通|编不过|编译不过|语法错误|syntax\s*error|改\s*bug|修\s*bug|解\s*bug|debug一下|fix\s*(the\s*)?bug|实现(这个|一个|个)?(功能|需求|接口|算法|逻辑)|push代码|提交代码|git\s*(commit|push|pull|merge|rebase|clone|diff|status|checkout)|正则表达式|regex|接口文档(里|的)?字段|调用接口|对接接口)/i;
+  /(编程|写代码|敲代码|码代码|写(一个|一段|个|段|套)?(代码|程序|脚本|函数|方法|类|接口|组件|模块|算法|爬虫|sql|查询语句|正则|存储过程|api)|调试|debug|断点|重构|refactor|代码审查|(?:审查|修改|检查|重写)(?:这段|这份|一下)?代码|code\s*review|单元测试|unit\s*test|写测试|测试用例|编译|compile|报错|报这个错|这个错误|抛(出)?异常|报异常|exception|traceback|stack\s*trace|栈溢出|内存泄漏|空指针|跑不起来|运行不了|跑不通|编不过|编译不过|语法错误|syntax\s*error|改\s*bug|修\s*bug|解\s*bug|debug一下|fix\s*(the\s*)?bug|实现(这个|一个|个)?(功能|需求|接口|算法|逻辑)|push代码|提交代码|git\s*(commit|push|pull|merge|rebase|clone|diff|status|checkout)|正则表达式|regex|接口文档(里|的)?字段|调用接口|对接接口)/i;
 
 /** 动作动词（配合语言名才判编程：写 Python 脚本 / Python 怎么读取 Excel…）。 */
 const CODE_ACTION =
@@ -71,7 +73,7 @@ export interface CodingIntent {
  * 优先级：强信号(代码块/报错栈/代码文件名) > 明确编程动作 > 语言名+动作（且非文档宾语）。
  */
 export function classifyCodingTask(text: string | null | undefined): CodingIntent {
-  const t = (text || '').trim();
+  const t = routingZh((text || '').trim());
   if (!t) return { coding: false, signal: '' };
 
   // 1) 强信号：代码围栏 / 报错栈 / 代码文件名 → 直接编程（盖过文档负面词，因为贴了代码/报错就是来调代码的）。

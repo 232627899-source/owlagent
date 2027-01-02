@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import type { Socket } from 'node:net';
 import { test, type TestContext } from 'node:test';
 import express, { type Express } from 'express';
-import { createRouteLoader, mountSplashProbe, yieldForHealthChecks } from '../../src/server/route-start.js';
+import { createBackendHttpServer, createRouteLoader, mountSplashProbe, yieldForHealthChecks } from '../../src/server/route-start.js';
 
 async function serve(t: TestContext, app: Express) {
-  const server = app.listen(0, '127.0.0.1');
+  const server = createBackendHttpServer(app).listen(0, '127.0.0.1');
   t.after(() => {
     server.close();
     server.closeAllConnections();
@@ -15,6 +16,31 @@ async function serve(t: TestContext, app: Express) {
   assert(address && typeof address !== 'string');
   return 'http://127.0.0.1:' + address.port;
 }
+
+test('空闲连接对外声明 5 秒，服务端保留复用缓冲，停机仍可即时回收', { timeout: 10_000 }, async (t) => {
+  const app = express();
+  app.get('/ok', (_req, res) => res.end('ok'));
+  const server = createBackendHttpServer(app);
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
+  assert.equal(server.keepAliveTimeout, 5_000);
+  assert.equal(server.keepAliveTimeoutBuffer, 20_000);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  assert(address && typeof address !== 'string');
+  const accepted = once(server, 'connection');
+  const response = await fetch('http://127.0.0.1:' + address.port + '/ok');
+  const [socket] = await accepted as [Socket];
+  assert.match(response.headers.get('keep-alive') ?? '', /timeout=5(?:,|$)/);
+  assert.equal(await response.text(), 'ok');
+  assert.equal(socket.timeout, 25_000);
+  const closed = once(socket, 'close');
+  server.closeIdleConnections();
+  await closed;
+});
 
 function latch() {
   let open!: () => void;

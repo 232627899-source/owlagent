@@ -247,7 +247,7 @@ const del = createDelWithConfirm(busy, error, confirmDel, async (id: string) => 
 function scanAppName(platform: string): string {
   if (platform === 'wecom') return uiText('企业微信');
   if (platform === 'wechat') return uiText('微信');
-  return qrFor.value?.platformLabel || uiText('对应手机 App');
+  return qrFor.value?.platformLabel ? uiText(qrFor.value.platformLabel) : uiText('对应手机 App');
 }
 async function openQr(c: Channel) {
   qrFor.value = c;
@@ -288,7 +288,7 @@ async function pollLoop(channelId: string) {
       qrPhase.value = s.phase;
       if (s.phase === 'confirmed') {
         stopPolling();
-        qrReason.value = uiText('已登录{0}，{1}已接入。', [s.nickname ? '：' + s.nickname : '', qrFor.value?.platformLabel || '通道']);
+        qrReason.value = uiText('已登录{0}，{1}已接入。', [s.nickname ? '：' + s.nickname : '', uiText(qrFor.value?.platformLabel || '通道')]);
         channels.value = (await listChannels()).channels;
         setTimeout(() => { if (qrPhase.value === 'confirmed') closeQr(); }, 1600);
         return;
@@ -354,7 +354,7 @@ onBeforeUnmount(() => {
                 :disabled="!!editId"
                 @click="pickPlatform(p)"
               >
-                <span class="pname">{{ p.label }}</span>
+                <span class="pname">{{ $ui(p.label) }}</span>
                 <span class="pmeta">{{ p.authMethod === 'scan' ? '扫码' : '凭据' }}</span>
               </button>
             </div>
@@ -370,7 +370,7 @@ onBeforeUnmount(() => {
             <template v-else>
               <div class="note">{{ selectedMeta.note }}</div>
               <div v-for="f in selectedMeta.credentialFields" :key="f.key" class="frow">
-                <label>{{ f.label }}</label>
+                <label>{{ $ui(f.label) }}</label>
                 <input
                   v-model="fCreds[f.key]"
                   class="in"
@@ -424,7 +424,7 @@ onBeforeUnmount(() => {
         <div v-if="net" class="netres" data-testid="netcheck-result">
           <div class="netrow" v-for="p in net.probes" :key="p.host">
             <span class="netdot" :class="p.verdict === 'ok' ? 'up' : 'down'"></span>
-            <span class="netname">{{ p.label }}</span>
+            <span class="netname">{{ $ui(p.label) }}</span>
             <span class="netsay">{{ p.verdict === 'ok' ? '通' : p.detail || '连不上' }}</span>
             <span class="netip">{{ p.ips[0] || '' }}<em v-if="p.fakeIp"> · 替身地址</em></span>
           </div>
@@ -439,12 +439,12 @@ onBeforeUnmount(() => {
               <span v-else-if="c.outage" class="badge red">连接异常</span>
               <span v-else class="badge" :class="STATUS[c.status].cls">{{ STATUS[c.status].text }}</span>
             </div>
-            <div class="ifp">{{ c.platformLabel }}<template v-if="c.hasCredentials"> · 凭据指纹 {{ c.credentialFingerprint }}</template></div>
+            <div class="ifp">{{ $ui(c.platformLabel) }}<template v-if="c.hasCredentials"> · 凭据指纹 {{ c.credentialFingerprint }}</template></div>
             <div v-if="c.outage" class="ierr">
-              从 {{ outageClock(c.outage.since) }} 起一直连不上{{ c.platformLabel }}的服务器，这段时间收不到消息；连上后会自动恢复。
+              从 {{ outageClock(c.outage.since) }} 起一直连不上{{ $ui(c.platformLabel) }}的服务器，这段时间收不到消息；连上后会自动恢复。
               <button class="mini" type="button" :disabled="netBusy" data-testid="netcheck-btn" @click="doNetCheck">{{ netBusy ? '自检中…' : '网络自检' }}</button>
             </div>
-            <div v-if="c.lastError" class="ierr">{{ c.lastError }}</div>
+            <div v-if="c.lastError" class="ierr">{{ c.lastError === '无法连接服务器，请检查网络。' ? $ui('无法连接服务器，请检查网络。') : c.lastError }}</div>
             <div class="iops">
               <button v-if="c.authMethod === 'scan'" class="mini ok" :disabled="busy" @click="openQr(c)">扫码登录</button>
               <button class="mini" @click="openEdit(c)">配置</button>
@@ -470,7 +470,7 @@ onBeforeUnmount(() => {
         <div v-if="qrFor" class="qr-overlay" v-backdrop-close="closeQr">
           <div class="qr-box" role="dialog" aria-modal="true" aria-label="扫码登录">
             <header class="ph">
-              <strong>{{ qrFor.platformLabel }} · 扫码登录</strong>
+              <strong>{{ $ui(qrFor.platformLabel) }} · 扫码登录</strong>
               <button class="x" @click="closeQr" aria-label="关闭" v-html="ICONS.close"></button>
             </header>
             <div v-if="qrLoading" class="empty">获取中…</div>
@@ -488,7 +488,7 @@ onBeforeUnmount(() => {
         <GatewayAccessPanel
           v-if="accessFor"
           :platform="accessFor.platform"
-          :platform-label="accessFor.platformLabel"
+          :platform-label="$ui(accessFor.platformLabel)"
           :channel-name="accessFor.name"
           @close="accessFor = null"
         />

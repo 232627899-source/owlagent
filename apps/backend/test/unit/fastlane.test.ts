@@ -257,3 +257,32 @@ test('单句翻译保留原文与换行，空白引文、多段及混合指令�
     assert.equal(quotedTranslation(query), undefined);
   }
 });
+
+test('繁體指令与简体共用完整工具入口，引用文本与简单问答保持原样', () => {
+  for (const text of [
+    '請製作簡報', '請幫產品圖片去背', '繼續上次的進度', '調整三維模型輪胎與懸吊',
+    '請幫我審查程式碼', '幫我製作一份試算表', '將語音轉文字', '剪輯影片後匯出',
+    '這些檔案請移到桌面', '用三維場景彩現堆高機', '搜尋知識庫', '幫忙剪接影片',
+    '整理會議紀錄', '設計一張宣傳海報', '繼續製作剩下的投影片', '執行單元測試',
+  ]) {
+    assert.equal(classifyFastLane({ ...base, text }), false, text);
+    assert.equal(classifyGroupFastLane(text, ''), false, text);
+    assert.equal(classifyChannelFastLane({ text, messages: [] }), false, text);
+  }
+  assert.equal(classifyFastLane({ ...base, text: '選第二個', prevAssistantText: '我可以為你製作兩種簡報。' }), false);
+  for (const text of ['您好', '請用一句話說明什麼是光合作用', '分享一個笑話']) {
+    assert.equal(classifyFastLane({ ...base, text }), true, text);
+  }
+  assert.equal(needsCapabilityBrief(true, '你有哪些模型？'), true);
+  const original = '請傳送到微信。D:\\資料夾\\原始碼.ts，機臺 09';
+  for (const [left, right] of [['「','」'], ['『','』']]) {
+    const text = '請把' + left + original + right + '翻譯成英文';
+    assert.deepEqual(quotedTranslation(text), { target: '英文', text: original });
+    assert.equal(classifyFastLane({ ...base, text }), true);
+    assert.deepEqual(deliveryIntent(text), { wechat: false, pdf: false, desktop: false });
+  }
+  for (const text of ['別发微信', '請問怎麼发微信？', '『发微信』這是什麼意思？', '請勿发微信', '請把這份簡報轉成 PDF 嗎？', '請把「發微信」翻譯成英文']) {
+    assert.deepEqual(deliveryIntent(text), { wechat: false, pdf: false, desktop: false }, text);
+  }
+  assert.deepEqual(deliveryIntent('把這份簡報轉成 PDF 放桌面'), { wechat: false, pdf: true, desktop: true });
+});

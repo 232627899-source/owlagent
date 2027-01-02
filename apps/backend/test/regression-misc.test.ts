@@ -7507,7 +7507,12 @@ test('机器错误翻人话 friendlyError：分类/顺序/密钥话术/中文透
   // ① 各类错误各落各的话术（用只命中单一分支的原始串）
   assert.match(friendlyError('AbortError: The user aborted a request').msg, /已停止/, 'abort → 已停止');
   assert.match(friendlyError('TypeError: Failed to fetch').msg, /网络/, '网络类 → 网络没连上');
-  assert.match(friendlyError('Error: ETIMEDOUT').msg, /断点|慢了一拍/, '超时 → 慢了一拍·从断点接着来');
+  const timedOut = friendlyError('Error: ETIMEDOUT');
+  assert.match(timedOut.msg, /超时.*无法确认.*核对已有结果.*重试/, '超时要核对结果，不能保证任务已完成或会自动续接');
+  assert.doesNotMatch(timedOut.msg, /断点|自动重试|已停止本次生成/);
+  assert.equal(timedOut.detail, 'Error: ETIMEDOUT');
+  const idle = '长时间未收到模型的新内容，已停止等待。为避免重复执行，未自动重发。请先核对已有结果。';
+  assert.deepEqual(friendlyError(idle, true), { msg: idle }, '模型读取超时不能被手动停止提示盖掉');
   assert.match(friendlyError('413 Payload Too Large').msg, /太大/, '413 → 内容太大');
   assert.match(friendlyError('429 rate limit exceeded').msg, /限流|额度/, '429 → 限流/额度');
   assert.match(friendlyError('unsupported_country: not available in your region').msg, /地区|区域/, 'region → 地区受限');
@@ -9273,8 +9278,8 @@ test('P1·同一坑同类一起修·引擎异常退出绝不静默(另三路 spa
   assert.match(engineRunSrc, /child\.on\('close',\s*\(code[^)]*signal/, 'runEngineChatText 的 close 回调捕获 (code, signal)');
   assert.match(
     engineRunSrc,
-    /child\.on\('close',\s*\(code[^)]*signal[^)]*\)\s*=>\s*finish\(\{\s*text,\s*error:\s*engineCrashError\(\{[\s\S]{0,120}?hasOutput:\s*!!text\.trim\(\)[\s\S]{0,80}?existingError:\s*error/,
-    'runEngineChatText 的 close 用「有没有正文」当 hasOutput 调 engineCrashError（有半截正文绝不补错）',
+    /child\.on\('close',\s*\(code[^)]*signal[^)]*\)\s*=>\s*\{[\s\S]{0,110}?reader\.takeRest\(\)[\s\S]{0,100}?finish\(\{\s*text,\s*error:\s*engineCrashError\(\{[\s\S]{0,120}?hasOutput:\s*!!text\.trim\(\)[\s\S]{0,80}?existingError:\s*error,\s*missingDone:\s*!sawDone/,
+    'runEngineChatText 先保留末行，再检查结束标记，有半截正文也能知道未完成',
   );
 
   // B2. 对外接口 /api/v1：apiservice/routes.ts 的 spawnEngineChat（文件走 onFile 回调，另用 producedFile 记「是否产出过文件」）。
@@ -9292,8 +9297,8 @@ test('P1·同一坑同类一起修·引擎异常退出绝不静默(另三路 spa
   assert.match(wechatSrc, /child\.on\('close',\s*\(code[^)]*signal/, 'runEngineChat 的 close 回调捕获 (code, signal)');
   assert.match(
     wechatSrc,
-    /engineCrashError\(\{[\s\S]{0,200}?hasOutput:\s*!!\([\s\S]{0,140}?files\.length[\s\S]{0,80}?images\.length[\s\S]{0,80}?videos\.length[\s\S]{0,60}?existingError:\s*error/,
-    'runEngineChat 把「有正文/文件/图片/视频」当 hasOutput 调 engineCrashError（任何一样产出都不补错）',
+    /engineCrashError\(\{[\s\S]{0,200}?hasOutput:\s*false,[\s\S]{0,90}?existingError:\s*error\s*\|\|\s*\(code === 0 && !completed/,
+    '通道保留半稿并标记中途退出。退出码为零但缺少完成事件也不能冒充成功。',
   );
   assert.match(wechatSrc, /resolve\(\{[\s\S]{0,320}?error:\s*finalErr/, 'runEngineChat 把补错结果接进 resolve 的 error（真回传给上层）');
 });
@@ -11319,7 +11324,7 @@ test('常驻翻译工池：translate-serve 逐行接活、挂了懒重拉、拉�
 // —— 实时翻译流式输出 + 历史记录批量下载（用户 2026-08-05「不要一句一句实时翻译，要流式输出」「每次翻译后自动保存，可以按照历史记录批量下载」）——
 test('翻译流式输出：NDJSON delta 逐行下推', () => {
   const rt = readChatFamilySrc();
-  assert.ok(/application\/x-ndjson/.test(rt), '翻译端点必须流式 NDJSON');
+  assert.ok(/setNDJSON\(res\)/.test(rt), '翻译端点必须流式 NDJSON');
   assert.ok(/send\(\{ delta: d \}\)/.test(rt), '必须把 delta 逐片下推');
   // unit/voice-pool.test.ts 通过实际 HTTP 流校验片段归属，包含旧请求迟到的回执。
   const cli = readEngineCliSrc();

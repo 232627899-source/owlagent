@@ -2161,7 +2161,7 @@ test('录屏创作·一键「转成 MP4」：把浏览器录出的 WebM 原样�
   const routesSrc = readStudioRoutesSrc().replace(/\r\n/g, '\n');
   assert.ok(/\/transcode/.test(routesSrc), '后端必须挂 POST /transcode 路由');
   assert.ok(/'studio-transcode'/.test(routesSrc), '/transcode 必须调引擎 studio-transcode 真跑 ffmpeg');
-  assert.ok(/x-ndjson/.test(routesSrc), '/transcode 必须以 NDJSON 边转边推进度（长录像重编码可能好几分钟）');
+  assert.ok(/ndjsonHead\(res\)/.test(routesSrc), '/transcode 必须以 NDJSON 边转边推进度（长录像重编码可能好几分钟）');
   assert.ok(
     /bytes === 0/.test(routesSrc) && routesSrc.includes('没有收到录像数据（请先录制或选择一段视频再转换格式）'),
     '/transcode 空录像体仍必须在 spawn/流式之前先如实 400、且报 transcode 专属人话（2026-08-25 前言归一·守住 e2e-studio ⑩ 诚实边界）',
@@ -2186,7 +2186,7 @@ test('录屏创作·一键「压缩变小」：把又大又长的屏幕录像缩
   const routesSrc = readStudioRoutesSrc().replace(/\r\n/g, '\n');
   assert.ok(/'\/compress'/.test(routesSrc), '后端必须挂 POST /compress 路由');
   assert.ok(/'studio-compress'/.test(routesSrc), '/compress 必须调引擎 studio-compress 真跑 ffmpeg 缩小重编码');
-  assert.ok(/x-ndjson/.test(routesSrc), '/compress 必须以 NDJSON 边压边推进度');
+  assert.ok(/ndjsonHead\(res\)/.test(routesSrc), '/compress 必须以 NDJSON 边压边推进度');
   assert.ok(
     /bytes === 0/.test(routesSrc) && routesSrc.includes('没有收到录像数据（请先录制或选择一段视频再压缩）'),
     '/compress 空录像体仍必须在 spawn/流式之前先如实 400、且报 compress 专属人话（2026-08-25 前言归一·守住 e2e-studio ⑯ 诚实边界）',
@@ -2251,7 +2251,8 @@ test('韧性·API 不稳定不判死任务：引擎 transient 分类 + 无人值
   assert.match(execSrc, /r\.error && r\.transient && retryIdx < TRANSIENT_RETRY_WAITS_MS\.length/, '重跑必须只在 error 且 transient 时触发（终态失败绝不空烧）');
   assert.match(execSrc, /unattended: true,/, '定时任务 payload 必须带 unattended: true（引擎据此拉长耐心）');
   assert.match(execSrc, /ev\.type === 'recoverable_restart'/, 'executor 必须处理 recoverable_restart（引擎挂死退出码 75）');
-  assert.match(execSrc, /疑似模型调用挂死.*transient: true/s, '看门狗判卡死杀进程必须标 transient（挂死＝瞬时·可重跑）');
+  assert.match(execSrc, /startEngineNoProgressWatchdog\([\s\S]*?stopEngineAndWait\(child\)[\s\S]*?transient: exited/, '静默后确认旧进程退出再考虑重跑');
+  assert.match(execSrc, /r\.transient && \(effects \|\| stripThink\(text\)\.trim\(\)\)/, '已执行操作或产生输出的任务不可自动重发');
   assert.match(execSrc, /done\(\{ error: err, transient: errTransient \}\)/, 'error 收尾必须把 errTransient 传出给重跑判断');
   // ⑤ 外部通道 runEngineChat：同款重试 + 通道回复只在最后统一发出（绝不重复回消息）
   const gwSrc = readWechatGatewaySrc(); // 2026-08-30 引擎对话驱动族拆 engine-chat·合并看

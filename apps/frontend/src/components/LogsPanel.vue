@@ -119,12 +119,12 @@ const loadState = computed<{ tone: 'idle' | 'full' | 'queue'; text: string } | n
   const l = load.value;
   if (!l) return null;
   if (l.waitingCount > 0) {
-    return { tone: 'queue', text: `繁忙：已占满，${l.waitingCount} 个请求正在按人公平排队（不会丢、不限时长）` };
+    return { tone: 'queue', text: uiText('繁忙：{0} 个请求正在按用户轮流排队', [l.waitingCount]) };
   }
   if (l.activeCount >= l.maxConcurrency) {
-    return { tone: 'full', text: '满载：名额刚好用满，暂无排队' };
+    return { tone: 'full', text: uiText('满载：名额刚好用满，暂无排队') };
   }
-  return { tone: 'idle', text: '空闲：算力充足，随时响应' };
+  return { tone: 'idle', text: uiText('空闲：算力充足，随时响应') };
 });
 
 const LEVELS = [

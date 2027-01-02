@@ -124,7 +124,7 @@ def prepare_music(ff, source, folder, seconds, status=None):
     if not .25<=seconds<=600:
         raise ValueError("合入配乐支持 0.25 到 600 秒的成片。")
     wanted = round(seconds*_RATE)
-    with media_budget.slot("audio-fit",min(2,media_budget.video_jobs()),status,timeout=180):
+    with media_budget.slot("audio-fit",min(2,media_budget.video_jobs()),status,idle_timeout=180):
         if status:
             status("正在按成片时长衔接配乐，检查响度和峰值…")
         track = folder/"score.wav"

@@ -12,7 +12,7 @@ import { relayMedia } from '../../data/relayCatalog';
 import ModelNameField from './ModelNameField.vue';
 import { modelFamilies, modelProviders } from '../chat/modelCatalog';
 import {
-  checkRows, describePurpose, filterModels, groupRows, inSection, isOverview, modelInUse, modelIssueText, purposeKeys, purposeLabels,
+  checkRows, queryAfterAssignment, describePurpose, filterModels, groupRows, inSection, isOverview, modelInUse, modelIssueText, purposeKeys, purposeLabels,
   type CommitChange, type Mode, type ModelRow, type ModelSource, type ModelStatus, type Purpose,
 } from '../../utils/modelFilter';
 
@@ -123,9 +123,7 @@ async function assign(row: ModelRow, kind: Purpose) {
   // 保存成功后，新型号自然不再属于「未分配」。只移除这一条件，保留用户输入的型号和来源。
   if (!matches.value.some(r => r.key === row.key) && !checked.value.size) {
     if (status.value === 'idle') status.value = '';
-    if (query.value.trim() !== row.model && /(?:^|\s)(?:未分配|unassigned)(?:$|\s)/i.test(query.value)) {
-      query.value = query.value.trim().split(/\s+/).filter(word => !/^(?:未分配|unassigned)$/i.test(word)).join(' ');
-    }
+    query.value = queryAfterAssignment(query.value, row.model);
     await nextTick();
   }
   const current = matches.value.find(r => r.key === row.key && r.uses.includes(purposeKeys[kind]));
@@ -400,7 +398,7 @@ onBeforeUnmount(() => {
                 <bdi>{{ r.model }}</bdi>
                 <ModelInUse v-if="active(r)" />
               </span>
-              <small v-if="r.note && r.note !== r.model">{{ r.note }}</small>
+              <small v-if="r.note && r.note !== r.model">{{ $ui(r.note) }}</small>
               <small v-if="r.input">{{ $ui('需{0}', [$ui(r.input)]) }}</small>
               <small class="mobile-source">{{ r.source }}{{ r.account.shared ? ' · 共享' : '' }}</small>
             </button>

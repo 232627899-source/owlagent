@@ -64,7 +64,7 @@ export class ExecutionAttemptStore {
     const done = entries.filter((a) => a.state === 'done').sort((a, b) => b.leasedAt - a.leasedAt);
     const keep = new Map<string, AttemptLease>();
     for (const a of active) keep.set(a.attemptId, a);
-    for (const a of done.slice(0, MAX_ATTEMPTS_KEPT - active.length)) keep.set(a.attemptId, a);
+    for (const a of done.slice(0, Math.max(0, MAX_ATTEMPTS_KEPT - active.length))) keep.set(a.attemptId, a);
     writeJsonAtomic(this.file, { attempts: Object.fromEntries(keep) });
   }
 
@@ -117,6 +117,7 @@ export class ExecutionAttemptStore {
     if (!a) return;
     a.state = 'done';
     a.result = result;
+    delete a.recovery; // 关停期间若仍收到真实执行回执，以实际结果为准。
     this.save(d);
   }
 
@@ -126,9 +127,10 @@ export class ExecutionAttemptStore {
     let n = 0;
     for (const a of Object.values(d.attempts)) {
       if (a.state !== 'done' && a.ownerPid === process.pid) {
+        const started = a.state !== 'claimed';
         a.state = 'done';
-        a.result = { error: '进程退出前释放（未完成）' };
-        a.recovery = { decision: 'recovered_retry', reason: 'graceful-exit', at: Date.now() };
+        a.result = { error: started ? '关停时任务已开始，结果未确认，请核对后再运行' : '进程退出前释放（尚未执行）' };
+        a.recovery = { decision: started ? 'recovered_outcome_unknown' : 'recovered_retry', reason: 'graceful-exit', at: Date.now() };
         n++;
       }
     }

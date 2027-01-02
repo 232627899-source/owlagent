@@ -27,12 +27,12 @@ interface FinalizationRecovery {
 }
 
 /**
- * 定时任务调度器（05 篇模块 8）：每分钟一跳，找出"到点且启用"的任务、**串行**执行、归档结果、回写下次运行。
+ * 定时任务调度器（05 篇模块 8）：每分钟一跳，找出"到点且启用"的任务、按账号有界并行、归档结果、回写下次运行。
  *
  * 执行器（真正调引擎跑一轮）由外部**注入**——把"调度逻辑"与"引擎执行"解耦：
- * 调度逻辑(到点判定/去重/串行/超时/归档/算下次)可用 mock 执行器完整单测；引擎集成单独写、部署时真机验。
+ * 调度逻辑(到点判定/去重/并行/超时/归档/算下次)可用 mock 执行器完整单测；引擎集成单独写、部署时真机验。
  *
- * 安全护栏：串行(一次只跑一个，防并发爆量) · 同分钟去重(防 tick 抖动重触) · 最小间隔(防过密计划烧额度) ·
+ * 安全护栏：同账号串行，后台并发受引擎余量约束 · 同分钟去重(防 tick 抖动重触) · 最小间隔(防过密计划烧额度) ·
  * 单次超时 · 失败 try/catch 只归档不崩 tick。时区正确由 cron.ts 保证（北京时间，08 篇#44）。
  *
  * RWR-D06（用户 2026-08-15 文档）：每次触发**先持久化 Attempt+租约再动作**（attemptStore）——
@@ -129,12 +129,12 @@ export function rpaStaggerOffsets(due: Array<{ username: string; job: Job }>): n
 
 export class JobScheduler {
   private timer: ReturnType<typeof setInterval> | null = null;
-  private running = false; // 串行闸：一次只执行一个任务
+  private running = false; // 单个调度循环负责分发和收尾
   private firedKeys = new Map<string, string>(); // jobId -> 上次触发的分钟键（防同分钟重触）
   private readonly attemptHeartbeats = new Set<ReturnType<typeof setInterval>>(); // 每个真实 attempt 各一条，runOne finally 清理
   private readonly pendingFinalizations = new Map<string, PendingFinalization>();
   /** ★T142 到期待跑队列（串行排空·**绝不丢跳**）：上一批还没跑完时到期的任务进这里等，绝不整跳丢弃。 */
-  private queue: Array<{ username: string; job: Job; dueAt: number; key: string }> = [];
+  private queue: Array<{ username: string; owner: string; job: Job; dueAt: number; key: string }> = [];
   /** 队列去重键 `jobId@fireKey(应触发时刻)`：同一跳绝不重复入队（既不丢、也不双跑）。 */
   private queued = new Set<string>();
   /** T94 关停：排空循环见到它立即收手（不再起下一条；已在跑的那条跑完为止）。 */
@@ -151,7 +151,7 @@ export class JobScheduler {
      * bootstrap 注入的实现包的是 deliverJobFailure（与失败告知**同一条路径**，同一逻辑只留一处）。
      */
     private onExpired?: (username: string, job: Job, text: string) => Promise<void>,
-    private options: { heartbeatIntervalMs?: number } = {},
+    private options: { heartbeatIntervalMs?: number; maxConcurrent?: number; ownerOf?: (workspace: string) => string } = {},
   ) {}
 
   start(): void {
@@ -181,7 +181,7 @@ export class JobScheduler {
       // 刷新异常必须上抛，不能记一行 WARN 后带着状态不明的任务库继续跳。
       this.refreshNextRuns();
       this.timer = setInterval(() => {
-        void this.tick();
+        void this.tick().catch((e) => log.warn('本次到期检查失败，下次继续：' + String(e)));
       }, TICK_MS);
       if (typeof this.timer === 'object' && 'unref' in this.timer) {
         (this.timer as { unref?: () => void }).unref?.(); // 不阻塞进程退出
@@ -206,7 +206,7 @@ export class JobScheduler {
     // RWR-D06：优雅停止释放本进程全部活跃租约（标可重跑）
     if (this.attemptsStore) {
       const n = this.attemptsStore.releaseMine();
-      if (n) log.info(`调度器停止：释放 ${n} 条活跃租约（恢复为可重跑）`);
+      if (n) log.info(`调度器停止：记录 ${n} 条未完成租约（已执行的仅核对结果）`);
     }
   }
 
@@ -341,6 +341,7 @@ export class JobScheduler {
       }
     }
     const previousSize = this.queue.length;
+    const owners = new Map<string, string>();
     for (const { username, job } of all) {
       const at = this.dueAt(job, now);
       if (!at) continue;
@@ -349,8 +350,10 @@ export class JobScheduler {
       const slot = fireKey(new Date(at));
       const key = job.id + '@' + slot;
       if (this.queued.has(key)) continue; // 已在队列 → 不重复入队
+      const owner = owners.get(username) || this.options.ownerOf?.(username) || username;
+      owners.set(username, owner);
       this.queued.add(key);
-      this.queue.push({ username, job, dueAt: at, key });
+      this.queue.push({ username, owner, job, dueAt: at, key });
       this.firedKeys.set(job.id, slot);
     }
     if (this.queue.length > previousSize) {
@@ -370,53 +373,77 @@ export class JobScheduler {
   }
 
   /** 自动化操作之间留出间隔。等待时优先派发最早到期的普通任务，执行仍保持串行。 */
+  // 一次只有一个调度循环。不同账号复用引擎余量，同一账号的角色共享顺序，
+  // 自动化流程全局互斥。新到期、执行完成和停机都能唤醒等待中的调度器。
   private async drainQueue(): Promise<void> {
     this.running = true;
+    const limit = Math.max(1, Math.min(4, Math.trunc(this.options.maxConcurrent || 1)));
+    const busyOwners = new Set<string>();
+    let runningRpa = false;
     let nextRpaAt = 0;
     let staggerSec = 0;
     try {
-      while (this.queue.length && !this.stopped) {
+      while (busyOwners.size || (this.queue.length && !this.stopped)) {
+        if (this.stopped || busyOwners.size >= limit || !this.queue.length) {
+          await this.delay();
+          continue;
+        }
         const remaining = nextRpaAt - Date.now();
-        const index = remaining > 0 ? this.queue.findIndex(item => !isRpaJob(item.job)) : 0;
+        const rpaBlocked = runningRpa || remaining > 0;
+        const index = this.queue.findIndex(item =>
+          !busyOwners.has(item.owner) && !(rpaBlocked && isRpaJob(item.job)));
         if (index < 0) {
-          await this.delay(remaining);
-          continue; // 唤醒也可能来自新任务或停机，重新核对时间和队列。
+          await this.delay(!runningRpa && remaining > 0 ? remaining : undefined);
+          continue;
         }
         const item = this.queue[index];
-        const { username, job, dueAt, key } = item;
+        const { username, owner, job, dueAt, key } = item;
         const current = this.dispatchable(username, job);
-        if (remaining > 0 && current && isRpaJob(current)) {
-          item.job = current; // 入队后由普通指令改成自动化，仍要遵守同一间隔。
+        if (rpaBlocked && current && isRpaJob(current)) {
+          item.job = current; // 排队期间转为自动化，仍执行互斥和错峰。
           continue;
         }
         this.queue.splice(index, 1);
-        try {
-          if (!current) continue;
-          const rpa = isRpaJob(current);
-          // 间隔从上次实际启动计时。上次执行或穿插的普通任务耗时也算在内。
-          if (rpa) nextRpaAt = Date.now() + RPA_STAGGER_STEP_SEC * 1000;
-          await this.runOne(username, current, rpa ? staggerSec : 0, dueAt);
-          if (rpa) staggerSec += RPA_STAGGER_STEP_SEC;
-        } finally {
+        if (!current) {
           this.queued.delete(key);
+          continue;
         }
+        const rpa = isRpaJob(current);
+        const offset = rpa ? staggerSec : 0;
+        busyOwners.add(owner);
+        if (rpa) {
+          runningRpa = true;
+          nextRpaAt = Date.now() + RPA_STAGGER_STEP_SEC * 1000;
+          staggerSec += RPA_STAGGER_STEP_SEC;
+        }
+        void this.runOne(username, current, offset, dueAt).catch((error) => {
+          log.warn('到期任务派发失败，其他任务继续：' + String(error));
+          // 此处是归档/领取故障。下一跳仍要通过执行尝试记录核对，不重跑已有结果的任务。
+          this.firedKeys.delete(job.id);
+        }).finally(() => {
+          this.queued.delete(key);
+          busyOwners.delete(owner);
+          if (rpa) runningRpa = false;
+          this.wakeDelay?.();
+        });
       }
     } catch (e) {
       log.warn('调度异常，保留未派发的任务：' + (e as Error).message);
+      while (busyOwners.size) await this.delay();
     } finally {
       this.running = false;
     }
   }
 
-  /** 同一时刻仅有一个串行排空循环。停机与超时走同一个清理出口。 */
-  private delay(ms: number): Promise<void> {
+  // 没有错峰倒计时就只等通知，避免在长任务上反复挂 Promise.race 回调。
+  private delay(ms?: number): Promise<void> {
     return new Promise((resolve) => {
       const wake = () => {
         clearTimeout(timer);
         this.wakeDelay = undefined;
         resolve();
       };
-      const timer = setTimeout(wake, ms);
+      const timer = ms === undefined ? undefined : setTimeout(wake, ms);
       this.wakeDelay = wake;
     });
   }
@@ -740,6 +767,7 @@ export class JobScheduler {
     id: string,
     opts?: { background?: boolean },
   ): Promise<{ ok: boolean; summary?: string; error?: string; attemptId?: string; queued?: boolean }> {
+    if (this.stopped) return { ok: false, error: '定时任务服务已停止，请稍后再试' };
     const job = this.store.get(username, id);
     if (!job) return { ok: false, error: '任务不存在' };
     const busy = this.attemptsStore?.activeLeaseFor(job.id);

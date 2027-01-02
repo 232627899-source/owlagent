@@ -34,23 +34,47 @@ const ABORT_ERROR: Record<RpaAbortKind, string> = {
 };
 
 /**
- * 活性看门狗：每 tick 看一眼「上一次有动静到现在」超没超 idleMs，超了才叫 onIdle（只叫一次）。
- * touch() 由 stdout/stderr 的每一个 chunk 无条件调用——不区分是不是 JSON 行、更不区分是不是 step，
- * 「有输出＝还活着」是唯一判据（心跳、日志、半行都算），绝不另立「按步骤类型算超时」的第二套规矩。
+ * 启动时可给解释器独立的等待时间。执行中只计连续静默，心跳、日志、半行都算进展。
+ * 结果返回后只等进程退出，尾部日志不能让已完成的任务一直占着名额。
  */
-export function createIdleWatchdog(idleMs: number, onIdle: () => void): { touch(): void; stop(): void } {
-  let last = Date.now();
-  let fired = false;
-  const tick = Math.max(50, Math.min(RPA_WATCHDOG_TICK_MS, Math.floor(idleMs / 3) || RPA_WATCHDOG_TICK_MS));
-  const timer = setInterval(() => {
-    if (fired || Date.now() - last <= idleMs) return;
-    fired = true;
-    try { onIdle(); } catch { /* 收尾异常绝不连累子进程生命周期 */ }
-  }, tick);
-  timer.unref?.(); // 看门狗绝不拖住进程退出（关停链靠 stop() 清）
+export function createIdleWatchdog(idleMs: number, onIdle: () => void, startupMs = idleMs) {
+  let deadline = performance.now() + startupMs;
+  let ended = false;
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout>;
+  function arm() {
+    clearTimeout(timer);
+    const remaining = deadline - performance.now();
+    timer = setTimeout(tick, Math.max(1, Math.min(RPA_WATCHDOG_TICK_MS, Math.ceil(remaining))));
+    timer.unref?.();
+  }
+  function tick() {
+    if (stopped) return;
+    if (performance.now() < deadline) return arm();
+    // 系统唤醒或事件循环繁忙时，先消费已到达管道的输出再决定是否超时。
+    setImmediate(() => {
+      if (stopped) return;
+      if (performance.now() < deadline) return arm();
+      stopped = true;
+      try { onIdle(); } catch { /* 收尾异常不影响其他作业 */ }
+    });
+  }
+  function reset(ms: number) {
+    const next = performance.now() + ms;
+    const earlier = next < deadline;
+    deadline = next;
+    if (earlier) arm();
+  }
+  arm();
   return {
-    touch(): void { last = Date.now(); },
-    stop(): void { clearInterval(timer); },
+    touch() { if (!stopped && !ended) reset(idleMs); },
+    finish() {
+      if (!stopped && !ended) {
+        ended = true;
+        reset(Math.min(5000, idleMs));
+      }
+    },
+    stop() { stopped = true; clearTimeout(timer); },
   };
 }
 

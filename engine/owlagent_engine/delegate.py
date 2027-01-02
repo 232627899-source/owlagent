@@ -10,6 +10,7 @@ import re
 
 from .procutil import engine_env as _engine_env, kill_tree as _kill_tree, link_child as _link_child_to_parent, track_child as _track_child, untrack_child as _untrack_child
 from . import fsafety  # 系统文件夹清单（合并子代理工作区时不搬它们）
+from .agentretry import MODEL_STREAM_IDLE_S
 from .agentthink import _strip_think  # 子代理产出剥思考块（与交付物各出口同一口径）
 from .execution_state import execution_complete, mark_error, mark_terminal, reset_execution_state
 from . import tools as _tools  # 运行期读 tools 的可变全局/共享函数（别名 _tools：族内 tool_delegate_task 有同名局部循环变量 _t·绝不打架）
@@ -19,7 +20,7 @@ from . import tools as _tools  # 运行期读 tools 的可变全局/共享函数
 # （make_document 等）。绝不让各子任务各自产用户格式文件再汇总——那是「同一文件重复/格式错乱」的来源。
 # 资源红线：子代理**最多 3 个并发**、各带超时、互不递归（子代理的工具表里禁用 delegate_task）。
 _DELEGATE_MAX = 3
-_DELEGATE_TIMEOUT_S = 600  # 单个子代理墙钟上限（超时杀子进程、如实记失败，绝不连累其它子任务）
+_DELEGATE_TIMEOUT_S = MODEL_STREAM_IDLE_S + 300  # 子任务无进展预算，留足模型读取和退出时间
 _DELEGATE_DRAFT_RESUME_S = 900  # 中间稿断点复用窗口（秒）：15 分钟内的同名新鲜中间稿直接沿用，不重复烧额度
 # 子代理能用的工具＝白名单（2026-09-28 本机自检 F-01）：原先只列了 20 件禁用的，后来加的记忆、画像、入库、流程、方案卡、
 #   出 PDF / Word 的工具全漏了——子代理手上一度有 32 件，其中 21 件会改用户数据、花钱、出文件或去找用户（子代理没人盯着，
@@ -93,6 +94,16 @@ def _run_delegate_subtask(providers, prompt, timeout, on_status=None, workspace=
               "别写「已生成文档 / 请在上方下载卡片查看 / 已保存到」这类话；说明、过程话一律用中文。）"
         )
         _banned = _delegate_disabled_tools(_DELEGATE_ALLOWED_TOOLS)
+    from . import net as _net
+    from .tooling import policy as _policy
+
+    if workspace and not _tools._ALLOW_FS_WRITE:
+        return _fail("本轮没有子任务工作区写入权限。")
+    try:
+        permit = _policy.delegate_permit(read=bool(_tools._ALLOW_FS_READ), workspace=workspace)
+    except PermissionError as exc:
+        _state["no_retry"] = True
+        return _fail(str(exc))
     payload = {
         "providers": providers,
         "messages": [{"role": "user", "content": _req}],
@@ -101,7 +112,9 @@ def _run_delegate_subtask(providers, prompt, timeout, on_status=None, workspace=
         #   父会话没授读，子代理一样不能读——绝不借子代理绕道越权。写权限同理（编程子代理在 tool_delegate_task 里硬闸）。
         "allow_fs_read": bool(_tools._ALLOW_FS_READ),
         "kb_grant": _tools._kbsearch._KB_GRANT,  # 干活中途查知识库的票沿用父会话（作用域跟随父会话，与读文件权限同口径）
-        "disabled_tools": _banned,  # 白名单之外一律关（只查资料、产 markdown；编程子代理多放开写/改文件）
+        "disabled_tools": sorted(set(_banned) | _tools._DISABLED_TOOLS),
+        "outboundPolicy": {"allowPrivate": bool(_net._MODEL_OUTBOUND["allow_private"])},
+        "capabilityPermit": permit,
         # 不下发 allow_shell/allow_browser/allow_operate——默认全关（安全）。
     }
     if workspace:
@@ -110,6 +123,10 @@ def _run_delegate_subtask(providers, prompt, timeout, on_status=None, workspace=
     # 子代理进程标记（2026-09-26 自检）：它和主对话共用工作区时，别把主对话的步骤计划 / 进展档案读进来（读进来就会在产出里
     #   问「要继续第 7 步吗」），更不能把自己的计划存回去盖掉主对话那份——见 coding_workbench._plan_store_path / progressops._progress_path。
     env["OWLAGENT_SUBAGENT"] = "1"
+    file_clock = _policy.delegated_file_clock(permit)
+    env.pop("OWLAGENT_FILE_PIPE", None)
+    if file_clock:
+        env["OWLAGENT_FILE_PIPE"] = "1"
     # 打包版嵌入式 Python 靠 python3xx._pth（xx＝随包版本号）控制模块路径——仅设 cwd 不足以保证子进程 import 到引擎。
     # 显式把引擎目录写进子进程 PYTHONPATH，开发/打包运行时都能稳 import owlagent_engine（子代理不会因路径问题崩）。
     _eng = _engine_dir()
@@ -125,10 +142,12 @@ def _run_delegate_subtask(providers, prompt, timeout, on_status=None, workspace=
             _readme_src = _pl.Path(_parent_root) / "项目说明.md"
             _readme_dst = _ws / "项目说明.md"
             try:
-                if _readme_src.is_file() and not _readme_dst.exists():
+                if (_policy.project_note_allowed(_readme_src, _tools._ALLOW_FS_READ)
+                        and _policy.check_path("write", _readme_dst)[0] and not _readme_dst.exists()):
+                    # 与主会话共用读取规则，隔离目录中的现有说明不可覆盖。
                     import shutil as _sh
-
-                    _sh.copy2(_readme_src, _readme_dst)
+                    with _readme_src.open("rb") as source, _readme_dst.open("xb") as dest:
+                        _sh.copyfileobj(source, dest, length=64 * 1024)
             except OSError:
                 pass  # 拷不进只是少了项目规矩注入，绝不连累子代理启动
         env["OWLAGENT_FS_ROOT"] = str(_ws)  # 隔离子工作区：它的相对路径读写都落这里
@@ -161,34 +180,54 @@ def _run_delegate_subtask(providers, prompt, timeout, on_status=None, workspace=
             except Exception:  # noqa: BLE001
                 pass
 
-    try:
-        proc.stdin.write(_json.dumps(payload).encode("utf-8"))
-        proc.stdin.close()
-    except BaseException as e:
-        _stop_child()
-        # 此时读取线程还没启动，三条管道都由当前线程收尾。
-        for pipe in (proc.stdin, proc.stdout, proc.stderr):
-            _close_pipe(pipe)
-        _untrack_child(proc)
-        if not isinstance(e, Exception):
-            raise
-        return _fail(f"子任务启动失败：{e}")
-    # 逐行流式读子代理 stdout（communicate 一次性等到底就拿不到中途进展）：
-    #   读入行进队列、本线程带总 deadline 消费——子代理沉默/卡死也能按超时杀掉，绝不干等。
+    # 大任务的输入可能超过管道缓冲。三条管道独立处理，让读写和静默监控并行。
     import queue as _q
+    lines = _q.Queue(maxsize=512)
+    finished = _th.Event()
+    write_errors = []
 
-    lines = _q.Queue()
+    def _put(value):
+        while not finished.is_set():
+            try:
+                lines.put(value, timeout=.25)
+                return
+            except _q.Full:
+                pass
+
+    clock_request = _th.Event()
+
+    def _writer():
+        try:
+            data = _json.dumps(payload).encode("utf-8")
+            if not file_clock:
+                proc.stdin.write(data)
+                return
+            # 复用 stdin，子进程只能收到一个绝对截止时间。续签凭据不离开父进程。
+            proc.stdin.write(data + b"\n")
+            proc.stdin.flush()
+            while clock_request.wait():
+                if finished.is_set():
+                    break
+                clock_request.clear()
+                proc.stdin.write(("%d\n" % file_clock()).encode("ascii"))
+                proc.stdin.flush()
+        except BaseException as e:
+            write_errors.append(e)
+            _put(None)
+        finally:
+            _close_pipe(proc.stdin)
 
     def _reader():
         try:
             for raw in proc.stdout:
-                lines.put(raw)
+                if finished.is_set():
+                    break
+                _put(raw)
         except Exception:  # noqa: BLE001
             pass
         finally:
             _close_pipe(proc.stdout)
-            lines.put(None)  # 收尾哨兵
-            _untrack_child(proc)  # 输出口关了＝它已经结束：进程号可能很快被别的程序用上，不能再记着
+            _put(None)  # 输出口关闭后进程仍可能在运行，等确认退出才取消追踪。
 
     # ★2026-10-18 审查 P1-18：stderr 也必须有**持续消费者**。子代理是完整引擎进程，会往 stderr 打 [agent]/[ffmpeg]/traceback；
     #   Windows 匿名管道只有 4~64KB，写满子进程就阻塞在 write 上——而父进程这时正等 stdout，双方互等到 deadline，
@@ -200,6 +239,7 @@ def _run_delegate_subtask(providers, prompt, timeout, on_status=None, workspace=
     def _err_reader():
         try:
             for raw in proc.stderr:
+                raw = raw[-65536:]
                 _err_tail.append(raw)
                 _err_bytes[0] += len(raw)
                 while _err_bytes[0] > 64 * 1024 and len(_err_tail) > 1:
@@ -210,13 +250,19 @@ def _run_delegate_subtask(providers, prompt, timeout, on_status=None, workspace=
             _close_pipe(proc.stderr)
 
     # 每条管道由读取它的线程关闭，避免跨线程 close 等待阻塞中的 read 或截掉最后一行。
+    in_thread = _th.Thread(target=_writer, daemon=True)
     out_thread = _th.Thread(target=_reader, daemon=True)
     err_thread = _th.Thread(target=_err_reader, daemon=True)
     try:
         out_thread.start()
         err_thread.start()
+        in_thread.start()
     except BaseException:
+        finished.set()
+        clock_request.set()
         _stop_child()
+        if in_thread.ident is None:
+            _close_pipe(proc.stdin)
         if out_thread.ident is None:
             _close_pipe(proc.stdout)
         if err_thread.ident is None:
@@ -225,11 +271,14 @@ def _run_delegate_subtask(providers, prompt, timeout, on_status=None, workspace=
         raise
 
     def _stderr_tail() -> bytes:
-        # 进程退出时读取线程可能还没拿到尾行。在原总时限内等它排空，不因后代持有写端而一直等。
-        err_thread.join(timeout=min(1.0, max(0.0, deadline - _tm.time())))
+        # 进程退出时读取线程可能还没拿到尾行。在剩余的静默时间内等它排空，不因后代持有写端而一直等。
+        err_thread.join(timeout=min(1.0, max(0.0, deadline - _tm.monotonic())))
         return b"".join(_err_tail)
 
     def _timeout_failure():
+        _state["no_retry"] = True
+        if text_parts:
+            _state["partial"] = (_strip_think("".join(text_parts)) or "").strip()
         _stop_child()
         _tail = ""
         try:
@@ -237,79 +286,122 @@ def _run_delegate_subtask(providers, prompt, timeout, on_status=None, workspace=
             _tail = _sl[-1][:120] if _sl else ""
         except Exception:  # noqa: BLE001
             pass
-        return _fail(f"超过 {int(timeout / 60)} 分钟未完成（已中止）" + (f"：{_tail}" if _tail else ""))
+        return _fail(f"子任务连续 {timeout:g} 秒没有新进展（已中止）" + (f"：{_tail}" if _tail else ""))
 
-    deadline = _tm.time() + timeout
+    deadline = _tm.monotonic() + timeout
     text_parts = []
     err = ""
-    while True:
-        remaining = deadline - _tm.time()
-        if remaining <= 0:
-            return _timeout_failure()
-        try:
-            raw = lines.get(timeout=min(remaining, 1.0))
-        except _q.Empty:
-            # 子进程退出时，管道中仍可能有尚未入队的事件。以读取线程的收尾哨兵为准。
-            continue
-        if raw is None:  # stdout 关闭（子代理正常结束）
-            break
-        line = raw.decode("utf-8", "replace").strip() if isinstance(raw, (bytes, bytearray)) else str(raw).strip()
-        if not line:
-            continue
-        try:
-            ev = _json.loads(line)
-        except Exception:  # noqa: BLE001
-            continue
-        t = ev.get("type")
-        if t in ("delta", "text") and ev.get("text"):
-            text_parts.append(ev["text"])
-            _state["answered"] = True
-            _state["partial"] = _state.get("partial", "") + str(ev["text"])
-        elif t == "usage":
-            # T146：子代理烧的钱是父作业的账——记账事件原样上抛父进程，绝不在这里吞掉少记一笔。
-            # 打个 sub 标记便于报表区分「这笔是子代理花的」，数字一个不改。
-            ev["sub"] = True
-            _tools._task_event(ev)
-        elif t == "error" and ev.get("error"):
-            err = str(ev["error"])
-            mark_error(_state, err)
-        elif t == "done":
-            mark_terminal(_state, "done")
-        elif t == "status" and ev.get("text") and on_status:
-            try:
-                on_status(str(ev["text"]))
-            except Exception:  # noqa: BLE001 进展上抛只是锦上添花，绝不能影响子任务本身
-                pass
-        elif t == "tool" and on_source:
-            # 溯源：子代理读了什么（文件/目录/网页/聊天记录）——卡片收尾留「读了：…」，用户能核对依据
-            try:
-                nm = str(ev.get("name") or "")
-                if nm in ("read_file", "list_dir", "search_files", "read_folder", "fetch_url", "web_search", "read_chat"):
-                    raw_args = ev.get("args")
-                    target = ""
-                    if isinstance(raw_args, str) and raw_args.strip():
-                        try:
-                            raw_args = _json.loads(raw_args)
-                        except Exception:  # noqa: BLE001
-                            target = raw_args.strip()[:120]
-                    if isinstance(raw_args, dict):
-                        target = str(raw_args.get("path") or raw_args.get("folder") or raw_args.get("dir")
-                                     or raw_args.get("url") or raw_args.get("query") or "")[:120]
-                    if target:
-                        on_source(nm, target)
-            except Exception:  # noqa: BLE001 溯源只是锦上添花
-                pass
+    last_status = ""
     try:
-        _state["exit_code"] = proc.wait(timeout=max(0.001, deadline - _tm.time()))
-    except AttributeError:
-        _state["exit_code"] = proc.poll()  # 轻量测试替身没有 wait 时沿用其真实 poll 结果
-    except _sp.TimeoutExpired:
-        return _timeout_failure()
-    except Exception:  # noqa: BLE001
+        while True:
+            remaining = deadline - _tm.monotonic()
+            if remaining <= 0:
+                return _timeout_failure()
+            try:
+                raw = lines.get(timeout=min(remaining, 1.0))
+            except _q.Empty:
+                # 子进程退出时，管道中仍可能有尚未入队的事件。以读取线程的收尾哨兵为准。
+                continue
+            if raw is None:
+                break
+            line = raw.decode("utf-8", "replace").strip() if isinstance(raw, (bytes, bytearray)) else str(raw).strip()
+            if not line:
+                continue
+            try:
+                ev = _json.loads(line)
+            except Exception:  # noqa: BLE001
+                continue
+            if not isinstance(ev, dict):
+                continue
+            t = ev.get("type")
+            if file_clock and t == "parent_file_deadline":
+                # 续签不算模型/工具工作进展，不能靠它无限续命。
+                clock_request.set()
+                continue
+            text = ev.get("text")
+            # 模型参数的新增片段通过内部心跳通知。工具的定时心跳、重复状态和无效行不算进展。
+            if ((t in ("delta", "text") and text)
+                    or (t == "status" and text and text != last_status)
+                    or (t == "heartbeat" and not ev.get("tool"))
+                    or t in ("tool", "tool_result", "turn_reset", "done", "error")):
+                deadline = _tm.monotonic() + timeout
+            if t == "status" and text:
+                last_status = text
+            if t in ("tool", "tool_result", "files_changed", "file"):
+                _state["no_retry"] = True
+            if t in ("delta", "text") and text:
+                text_parts.append(str(text))
+                _state["answered"] = True
+            elif t == "turn_reset":
+                text_parts.clear()
+                _state["answered"] = False
+            elif t == "usage":
+                # T146：子代理烧的钱是父作业的账——记账事件原样上抛父进程，绝不在这里吞掉少记一笔。
+                # 打个 sub 标记便于报表区分「这笔是子代理花的」，数字一个不改。
+                ev["sub"] = True
+                _tools._task_event(ev)
+            elif t == "error":
+                err = str(ev.get("error") or ev.get("reason") or "子任务未完成")
+                if (ev.get("transient") is False or ev.get("interrupted")
+                        or ev.get("reason") in ("model_idle", "no_progress")):
+                    _state["no_retry"] = True
+                mark_error(_state, err)
+            elif t == "done":
+                mark_terminal(_state, "done")
+            elif t == "status" and ev.get("text") and on_status:
+                try:
+                    on_status(str(ev["text"]))
+                except Exception:  # noqa: BLE001 进展上抛只是锦上添花，绝不能影响子任务本身
+                    pass
+            elif t == "tool" and on_source:
+                # 溯源：子代理读了什么（文件/目录/网页/聊天记录）——卡片收尾留「读了：…」，用户能核对依据
+                try:
+                    nm = str(ev.get("name") or "")
+                    if nm in ("read_file", "list_dir", "search_files", "read_folder", "fetch_url", "web_search", "read_chat"):
+                        raw_args = ev.get("args")
+                        target = ""
+                        if isinstance(raw_args, str) and raw_args.strip():
+                            try:
+                                raw_args = _json.loads(raw_args)
+                            except Exception:  # noqa: BLE001
+                                target = raw_args.strip()[:120]
+                        if isinstance(raw_args, dict):
+                            target = str(raw_args.get("path") or raw_args.get("folder") or raw_args.get("dir")
+                                         or raw_args.get("url") or raw_args.get("query") or "")[:120]
+                        if target:
+                            on_source(nm, target)
+                except Exception:  # noqa: BLE001 溯源只是锦上添花
+                    pass
+        finished.set()
+        clock_request.set()
+        in_thread.join(timeout=max(0, deadline - _tm.monotonic()))
+        if in_thread.is_alive():
+            return _timeout_failure()
+        if write_errors:
+            reason = write_errors[0]
+            if not isinstance(reason, Exception):
+                raise reason
+            _stop_child()
+            return _fail(f"子任务启动失败：{reason}")
         try:
-            _state["exit_code"] = proc.poll()
+            _state["exit_code"] = proc.wait(timeout=max(0.001, deadline - _tm.monotonic()))
+        except AttributeError:
+            _state["exit_code"] = proc.poll()  # 轻量测试替身没有 wait 时沿用其真实 poll 结果
+        except _sp.TimeoutExpired:
+            return _timeout_failure()
         except Exception:  # noqa: BLE001
-            _state["exit_code"] = None
+            try:
+                _state["exit_code"] = proc.poll()
+            except Exception:  # noqa: BLE001
+                _state["exit_code"] = None
+    except BaseException:
+        # 上层中止或回调抛错时，读写线程不再消费管道，子进程也必须一起结束。
+        _stop_child()
+        raise
+    finally:
+        finished.set()
+        clock_request.set()
+        _untrack_child(proc)
     try:
         serr = _stderr_tail()
     except Exception:  # noqa: BLE001
@@ -318,6 +410,7 @@ def _run_delegate_subtask(providers, prompt, timeout, on_status=None, workspace=
     # 子代理的推理流是包在 <think> 里一起吐出来的（前端「深度思考」卡要看），收回来当正文用之前必须剥掉——
     #   2026-09-26 云端自检：十几段英文 <think> 原样进了主代理上下文、也落进了「子代理工作区」的中间稿。
     text = (_strip_think(raw) or "").strip()
+    # 仅有未交付的内部半稿且连接重置，允许一次干净重试。工具或读等待耗尽另行禁止。
     _state["partial"] = text  # 清理后的半截可留底审计/恢复，但以下完成谓词绝不会只凭它判成功
     if err:
         return _fail(err)  # error 优先于正文：delta→error→EOF 绝不能把半截当成功
@@ -338,7 +431,7 @@ def _run_delegate_subtask(providers, prompt, timeout, on_status=None, workspace=
     return _fail("子任务未完成")
 
 
-def _merge_delegate_workspaces(root, subdirs):
+def _merge_delegate_workspaces(root, subdirs, *, verified=None):
     """把各编程子代理的隔离子工作区**确定性**合并回主工作区（编排层统一收口，子代理互不碰主工作区）。
     subdirs：[(子任务序号idx, 子工作区Path)]；返回 [(合并后绝对路径str, idx, 是否因冲突改名)]。
     冲突铁律：目标已存在且内容相同 → 跳过（幂等·重跑不翻倍）；内容不同 → 改名加「（子任务N）」保留两份——
@@ -348,43 +441,79 @@ def _merge_delegate_workspaces(root, subdirs):
     子代理自己的系统文件夹（版本备份 / _回收站 / _搜索结果 / _系统记录）与旧位置的 coding_plan.json（2026-09-23：
     子代理的计划存档合并进来，主对话还没挂计划时会被当成自己的计划读回；改前留底合并进来就是工作区里凭空多出旧版本）。"""
     import pathlib as _pl
+    import os as _os
     import shutil as _sh
 
     _SKIP_NAMES = {".delegate-done", ".delegate-report.md", "项目说明.md"}
     merged = []
-    root = _pl.Path(str(root))
+    from .delegate_drafts import linked
+    from .tooling import policy as _policy
+
+    def identical(a, b):
+        # 流式比较，避免并行合并大模型或媒体素材时把两个文件同时读进内存。
+        if linked(b) or not b.is_file() or a.stat().st_size != b.stat().st_size:
+            return False
+        with a.open("rb") as left, b.open("rb") as right:
+            for block in iter(lambda: left.read(256 * 1024), b""):
+                if block != right.read(len(block)):
+                    return False
+            return not right.read(1)
+
+    root = _pl.Path(str(root)).resolve()
     for idx, sd in subdirs:
         sd = _pl.Path(str(sd))
-        if not sd.exists():
+        if not sd.is_dir() or linked(sd) or linked(sd.parent):
             continue
+        source_root = sd.resolve()
+        has_file = False
         for fp in sorted(sd.rglob("*")):
-            if not fp.is_file():
+            if not fp.is_file() or linked(fp) or fp.name in _SKIP_NAMES:
                 continue
-            if fp.name in _SKIP_NAMES:
-                continue  # 编排元数据/上下文副本不进主工作区
             rel = fp.relative_to(sd)
-            if rel.parts and rel.parts[0] == "_context_archive":
-                continue  # 上下文压缩归档＝编排元数据（T113），绝不合并进项目——与 _SKIP_NAMES 同一口径
-            if any(part in fsafety.SYSTEM_DIRS for part in rel.parts[:-1]) or rel.parts == ("coding_plan.json",):
-                continue  # 子代理自己的改前留底 / 回收站 / 搜索结果 / 任务记录＝它的编排元数据，同上口径
-            dest = root / rel
-            renamed = False
-            if dest.exists():
+            if rel.parts[0] == "_context_archive" or rel.parts == ("coding_plan.json",):
+                continue
+            if any(part in fsafety.SYSTEM_DIRS for part in rel.parts[:-1]):
+                continue
+            if not fp.resolve().is_relative_to(source_root):
+                continue
+            orig = root / rel
+            if not orig.parent.resolve().is_relative_to(root):
+                continue
+            dest = orig
+            n = 0
+            while True:
+                # 准备底稿、实际合并可能相隔数小时，重用旧稿也必须再次核对权限。
+                if not _policy.check_path("write", dest)[0]:
+                    raise PermissionError("工作区写入许可失效，已保留子任务底稿")
+                if n == 0:
+                    orig.parent.mkdir(parents=True, exist_ok=True)
                 try:
-                    if dest.read_bytes() == fp.read_bytes():
-                        continue  # 内容一模一样 → 幂等跳过
-                except OSError:
-                    pass
-                cand = dest.with_name(f"{dest.stem}（子任务{idx + 1}）{dest.suffix}")
-                n = 2
-                while cand.exists():
-                    cand = dest.with_name(f"{dest.stem}（子任务{idx + 1}-{n}）{dest.suffix}")
+                    with fp.open("rb") as source, dest.open("xb") as target:
+                        created = _os.fstat(target.fileno())
+                        try:
+                            _sh.copyfileobj(source, target, length=256 * 1024)
+                            target.flush()
+                        except OSError:
+                            target.close()
+                            if _os.path.samestat(created, dest.lstat()):
+                                dest.unlink()
+                            raise
+                    try:
+                        _sh.copymode(fp, dest)
+                    except OSError:
+                        pass
+                    has_file = True
+                    merged.append((str(dest), idx, n > 0))
+                    break
+                except FileExistsError:
+                    if identical(fp, dest):
+                        has_file = True
+                        break
                     n += 1
-                dest = cand
-                renamed = True
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            _sh.copy2(fp, dest)
-            merged.append((str(dest), idx, renamed))
+                    suffix = "" if n == 1 else f"-{n}"
+                    dest = orig.with_name(f"{orig.stem}（子任务{idx + 1}{suffix}）{orig.suffix}")
+        if has_file and verified is not None:
+            verified.add(idx)
     return merged
 
 
@@ -525,92 +654,45 @@ def tool_delegate_task(args):
     if not norm:
         return "每个子任务都要写清它要做什么（prompt）——内容为空没法派。"
 
-    # —— 编程子代理（mode=code）：每个子代理配一个隔离子工作区（主工作区/子代理工作区/<序号-标题>），
-    #    写盘只发生在各自隔离区；跑完由编排层 _merge_delegate_workspaces 统一合并回主工作区。——
-    _ws_list = []  # idx -> 隔离子工作区 Path（research 模式恒为空）
-    if mode == "code":
-        import os as _os
-        import pathlib as _pl
+    import os as _os
+    from .delegate_drafts import Draft, scope
 
-        # 授权面一致（安全先行）：编程子代理要写代码文件——父会话自己都没被授予写文件权限时，
-        # 绝不能借子代理绕道越权（外部通道/定时任务等不授写的场景一样拦）。
+    _root_env = (_os.environ.get("OWLAGENT_FS_ROOT") or "").strip()
+    if mode == "code":
         if not _tools._ALLOW_FS_WRITE:
             return ("编程子代理（mode=code）要在工作区里写代码文件，但当前会话没有写文件权限——"
                     "请先在「插件」里授予写文件能力再派；或者改用默认 research 模式（只产中间稿、不写文件）。")
-        _root_env = (_os.environ.get("OWLAGENT_FS_ROOT") or "").strip()
         if not _root_env:
             return "编程子代理（mode=code）需要当前对话有工作区才能隔离写代码再合并——这个会话没有分配工作区，请改用默认 research 模式或在网页对话里用。"
-        _ws_base = _pl.Path(_root_env) / "子代理工作区"
-        for i, (title, _p) in enumerate(norm):
-            _safe = re.sub(r'[\\/:*?"<>|\n\r\t]+', " ", title).strip()[:30] or f"任务{i + 1}"
-            _ws_list.append(_ws_base / f"{i + 1}-{_safe}")
 
-    # —— 断点复用（research 专属）：刚才已跑完的子任务，中间稿新鲜（15 分钟内）就直接沿用、不再花额度重跑——
-    #    模型抖动触发整轮重试 / 用户接着追问时，已完成的子任务绝不白跑。
-    #    只认同一工作区、同名子任务、**且 prompt 逐字一致**（草稿带 prompt 指纹，不一致=换了任务内容，绝不错拿旧稿）。——
-    import hashlib as _hl
-
-    def _draft_fingerprint(prompt):
-        return _hl.md5((prompt or "").encode("utf-8")).hexdigest()[:12]
+        from .tooling import policy as _policy
+        if not _policy.check_path("write", _root_env)[0]:
+            return "工作区写入许可失效，未启动编程子任务。请先确认工作区和文件权限。"
 
     _resume = {}
-    if mode == "research":
-        import os as _os
-        import pathlib as _pl
-        import time as _tmr
-
-        _root_env = (_os.environ.get("OWLAGENT_FS_ROOT") or "").strip()
-        if _root_env:
-            for i, (title, prompt) in enumerate(norm):
-                _safe = re.sub(r'[\\/:*?"<>|\n\r\t]+', " ", title).strip()[:30] or f"任务{i + 1}"
-                _f = _pl.Path(_root_env) / "子代理工作区" / f"{i + 1}-{_safe}" / "中间稿.md"
-                try:
-                    if not (_f.is_file() and (_tmr.time() - _f.stat().st_mtime) < _DELEGATE_DRAFT_RESUME_S):
-                        continue
-                    _txt = _f.read_text(encoding="utf-8", errors="replace")
-                    # 校验 prompt 指纹（首行 <!-- prompt:xxx -->）：对不上 = 同名不同任务，绝不沿用
-                    _m = re.match(r"^<!-- prompt:([0-9a-f]{12}) -->\n", _txt or "")
-                    if not _m or _m.group(1) != _draft_fingerprint(prompt):
-                        continue
-                    rest = _txt[_m.end():]
-                    # 剥掉「# 标题」行，剩下的才是正文
-                    body = rest.split("\n", 1)[1].lstrip("\n") if rest.startswith("# ") and "\n" in rest else rest
-                    if body.strip():
-                        _resume[i] = body.strip()
-                except OSError:
-                    pass
-    elif mode == "code" and _ws_list:
-        # 编程子代理断点复用：隔离区里有「完成标记」（.delegate-done 带 prompt 指纹 + .delegate-report.md 汇报底稿）
-        # 且新鲜 → 该子任务直接沿用（隔离区已有代码文件照合并），不重复烧额度。指纹对不上=换了任务内容，绝不错拿。
-        import time as _tmr
-
+    _drafts = []
+    _ws_list = []
+    if _root_env:
+        identity = scope(_tools, primary)
         for i, (title, prompt) in enumerate(norm):
-            _done = _ws_list[i] / ".delegate-done"
-            _rep = _ws_list[i] / ".delegate-report.md"
+            draft = Draft(_root_env, i, title, prompt, mode, identity)
+            _drafts.append(draft)
             try:
-                if not (_done.is_file() and _rep.is_file()):
-                    continue
-                if (_tmr.time() - _done.stat().st_mtime) >= _DELEGATE_DRAFT_RESUME_S:
-                    continue
-                if _done.read_text(encoding="utf-8", errors="replace").strip() != _draft_fingerprint(prompt):
-                    continue
-                _txt = _rep.read_text(encoding="utf-8", errors="replace").strip()
-                if _txt:
-                    _resume[i] = _txt
-                    try:
-                        import os as _os2
-
-                        _os2.utime(_done, None)  # 复用即刷新标记时间（滑动窗口：连着用不会过期，与调研草稿每轮重写同口径）
-                    except OSError:
-                        pass
+                body = draft.prepare(_DELEGATE_DRAFT_RESUME_S)
             except OSError:
-                pass
+                if mode == "code":
+                    return "无法准备隔离工作区，未启动编程子任务。请检查工作区位置和写入权限。"
+                continue
+            if body:
+                _resume[i] = body
+            if mode == "code":
+                _ws_list.append(draft.folder)
 
     _tools._task_status(f"已派出 {len(norm)} 个子代理并行处理：{'、'.join(t for t, _ in norm)}…")
     # 结构化子任务进度（工作台里按子任务分条实时展示；kind 让卡片分得清调研/编程子代理）
     import time as _tm
 
-    _t0 = _tm.time()
+    _t0 = _tm.monotonic()
     _prog = [{"title": t, "status": "doing", "note": ""} for t, _ in norm]
 
     def _emit_prog():
@@ -627,7 +709,7 @@ def tool_delegate_task(args):
             if not note:
                 return
             _prog[i]["note"] = note
-            now = _tm.time()
+            now = _tm.monotonic()
             if now - _last_push.get(i, 0.0) >= 1.5:
                 _last_push[i] = now
                 _emit_prog()
@@ -645,16 +727,18 @@ def tool_delegate_task(args):
 
     for i, _txt in _resume.items():  # 断点复用的直接记成已完成（卡片上如实标注「沿用」，不假装重跑）
         results[i] = (_txt, None)
-        _prog[i]["status"] = "done"
-        _prog[i]["note"] = "沿用刚才已完成的中间稿"
+        _prog[i]["status"] = "doing" if _ws_list else "done"
+        _prog[i]["note"] = "正在核对上次的产出" if _ws_list else "沿用刚才已完成的中间稿"
     if _resume:
         _emit_prog()
     def _settle(i, retried=False):
         """把 results[i] 落进进度卡（成功留「读了：…」溯源；失败留原因；重试过的如实标注）。"""
         _text_i, _err_i = results[i]
-        _prog[i]["status"] = "done" if _text_i else "failed"
-        _prog[i]["elapsed"] = round(_tm.time() - _t0, 1)  # 该子任务实际耗时（秒），卡片上给用户看
-        if _err_i and not _text_i:
+        _prog[i]["status"] = ("doing" if _ws_list else "done") if _text_i else "failed"
+        _prog[i]["elapsed"] = round(_tm.monotonic() - _t0, 1)  # 该子任务实际耗时（秒），卡片上给用户看
+        if _ws_list and _text_i:
+            _prog[i]["note"] = "正在核对代码文件"
+        elif _err_i and not _text_i:
             _prog[i]["note"] = ("重试后仍未跑成：" + str(_err_i))[:80] if retried else str(_err_i)[:80]
         else:
             _src = _sources.get(i) or []
@@ -662,9 +746,10 @@ def tool_delegate_task(args):
             _prog[i]["note"] = (("重试成功·" if retried else "") + _tail)[:80]
         _emit_prog()  # 实时更新该子任务状态
 
+    attempts = [{} for _ in norm]
     with _cf.ThreadPoolExecutor(max_workers=_DELEGATE_MAX) as ex:
         futs = {ex.submit(_tools._run_delegate_subtask, primary, prompt, _DELEGATE_TIMEOUT_S, _make_status_cb(i),
-                          _ws_list[i] if _ws_list else None, on_source=_make_source_cb(i)): i
+                          _ws_list[i] if _ws_list else None, on_source=_make_source_cb(i), _state=attempts[i]): i
                 for i, (_t, prompt) in enumerate(norm) if i not in _resume}
         done_ct = len(_resume)
         for fut in _cf.as_completed(futs):
@@ -681,7 +766,7 @@ def tool_delegate_task(args):
     #    但进程级崩溃/超时仍可能漏网——疑似临时故障就再给一次机会；确定性错误不白跑、不双倍烧额度）。——
     _TRANSIENT = ("超时", "已中止", "连接", "网络", "限流", "429", "502", "503", "timed out", "不可用", "没产出内容", "异常")
     _retry_ids = [i for i in range(len(norm))
-                  if i not in _resume and not results.get(i, (None,))[0]
+                  if i not in _resume and not attempts[i].get("no_retry") and not results.get(i, (None,))[0]
                   and any(k in str(results.get(i, (None, ""))[1] or "") for k in _TRANSIENT)]
     if _retry_ids:
         _tools._task_status(f"{len(_retry_ids)} 个子任务疑似临时故障，自动重试一次…")
@@ -692,10 +777,14 @@ def tool_delegate_task(args):
             _prog[i]["status"] = "doing"
             _prog[i]["note"] = "第一次没跑成（疑似临时故障），自动重试中…"
             if _ws_list:
-                # 编程子代理重试前清空隔离区：第一次失败留下的半成品绝不混进最终合并（只认重跑后的干净产出）
-                import shutil as _sh
-
-                _sh.rmtree(str(_ws_list[i]), ignore_errors=True)
+                try:
+                    _drafts[i].prepare(0)
+                    _ws_list[i] = _drafts[i].folder
+                except OSError:
+                    _ws_list[i] = None
+                    results[i] = (None, "无法创建新的重试工作区，已保留首次未完成的文件")
+                    _settle(i)
+        _retry_ids = [i for i in _retry_ids if not _ws_list or _ws_list[i]]
         _emit_prog()
         with _cf.ThreadPoolExecutor(max_workers=_DELEGATE_MAX) as ex:
             def _retry_prompt(i):
@@ -714,25 +803,29 @@ def tool_delegate_task(args):
 
     _merged_note = ""
     if mode == "code" and _ws_list:
-        # 给跑成的子任务写「完成标记」（指纹 + 汇报底稿）——下次同名同 prompt 直接断点复用，不重复烧额度。
-        for i, (title, prompt) in enumerate(norm):
-            if i in _resume:
-                continue  # 沿用的标记本来就在
+        merged, verified = [], set()
+        for i, draft in enumerate(_drafts):
             text, _e = results.get(i, (None, ""))
             if not text:
                 continue
+            # 模型可能在写入被拒后仍回复“写好了”。只有主工作区确有对应文件才能记成功。
+            problem = "没有可合并的代码文件，请核对写入结果与工作区权限"
             try:
-                _ws_list[i].mkdir(parents=True, exist_ok=True)
-                (_ws_list[i] / ".delegate-report.md").write_text(text, encoding="utf-8")
-                (_ws_list[i] / ".delegate-done").write_text(_draft_fingerprint(prompt), encoding="utf-8")
+                merged.extend(_merge_delegate_workspaces(_root_env, [(i, draft.folder)], verified=verified))
             except OSError:
-                pass  # 标记写失败只是少了下次复用，绝不连累本次合并
-        # 编程子代理收尾：把各隔离子工作区确定性合并回主工作区（冲突改名保留两份·绝不覆盖、绝不丢产出），
-        # 合并结果逐个发 files_changed——工作台「文件改动」卡里看得见、可溯源是哪个子任务产出的。
-        import os as _os
-
-        _root_env = (_os.environ.get("OWLAGENT_FS_ROOT") or "").strip()
-        merged = _merge_delegate_workspaces(_root_env, [(i, w) for i, w in enumerate(_ws_list)])
+                problem = "合并代码文件失败，已保留子工作区，请检查磁盘空间与写入权限"
+            if i not in verified:
+                results[i] = (None, problem)
+                _resume.pop(i, None)
+                _prog[i].update(status="failed", note=problem)
+                continue
+            _prog[i].update(status="done", note="已核对并沿用上次产出" if i in _resume else "已核对代码文件")
+            if i not in _resume:
+                try:
+                    draft.save(text)
+                except OSError:
+                    pass  # 备查件写入失败，仍然交付本次成功的文件。
+        _emit_prog()
         if merged:
             lines = []
             for path_s, idx, renamed in merged:
@@ -746,8 +839,8 @@ def tool_delegate_task(args):
                             + "\n".join(lines)
                             + "\n（按铁律逐个读回核对 / 真跑一遍验证后再交付；有同名改名保留两份的，先看看该留哪份再定。）")
             _tools._task_status(f"已把 {len(merged)} 个文件合并回主工作区")
-        else:
-            _merged_note = "\n\n（编程子代理没有在工作区里写出任何文件——如果本该产出代码文件，请告知我，我让它们补上。）"
+        elif verified:
+            _merged_note = "\n\n（已核对主工作区中的同名文件，内容一致，无需重复写入。）"
 
     # 子代理出不了文件，却照主对话的收尾话术写「文档已生成（Word），请在上方下载卡片查看」（2026-09-27 本机自检 F-03）——
     #   这种话删掉、回执里点名；开头的英文过程话（「Two file names have typos, so I'll…」）也删。正文别的一个字不动。
@@ -775,34 +868,25 @@ def tool_delegate_task(args):
         else:
             parts.append(f"## 子任务：{title}\n\n（这个子任务没完成：{err}）")
     if ok_ct == 0:
-        return "几个子任务都没跑成（可能模型暂时不可用），请稍后再试一次。"
+        if _ws_list:
+            return "编程子任务未完成，请先核对下列原因。\n\n" + "\n\n".join(parts)
+        return "子任务都没跑成，请先核对下列原因。\n\n" + "\n\n".join(parts)
     # 调研子代理的中间稿落盘备查（research 专属）：中途崩了底稿还在、用户想核对某个子任务的原始产出也能随时翻。
     #   与对话工作区镜像成品同一性质（自己工作区内的存档，不占写文件授权）；code 模式不重复写（隔离区原件已是底稿）。
     _drafts_note = ""
-    if mode == "research" and ok_ct:
-        import os as _os
-        import pathlib as _pl
-
-        _root_env = (_os.environ.get("OWLAGENT_FS_ROOT") or "").strip()
-        if _root_env:
+    if mode == "research" and ok_ct and _drafts:
+        saved = len(_resume)
+        for i, draft in enumerate(_drafts):
+            text, _e = results.get(i, (None, ""))
+            if not text or i in _resume:
+                continue
             try:
-                _base = _pl.Path(_root_env) / "子代理工作区"
-                saved = 0
-                for i, (title, _p) in enumerate(norm):
-                    text, _e = results.get(i, (None, ""))
-                    if not text:
-                        continue
-                    _safe = re.sub(r'[\\/:*?"<>|\n\r\t]+', " ", title).strip()[:30] or f"任务{i + 1}"
-                    _d = _base / f"{i + 1}-{_safe}"
-                    _d.mkdir(parents=True, exist_ok=True)
-                    # 首行 prompt 指纹：断点复用据此核对「同名是不是同一个任务」，绝不错拿旧稿
-                    (_d / "中间稿.md").write_text(
-                        f"<!-- prompt:{_draft_fingerprint(_p)} -->\n# {title}\n\n{text}", encoding="utf-8")
-                    saved += 1
-                if saved:
-                    _drafts_note = "\n\n（各子任务的中间稿已存进工作区「子代理工作区」子夹备查——想核对某个子任务的原始产出可以随时翻。）"
+                draft.save(text)
+                saved += 1
             except OSError:
-                pass  # 落盘失败只是少了备查件，绝不连累主流程
+                pass
+        if saved:
+            _drafts_note = f"\n\n（{saved} 份中间稿已存进工作区「子代理工作区」子夹备查。）"
     _resume_frag = f"，其中 {len(_resume)} 个沿用了刚才的中间稿没重跑" if _resume else ""
     # —— 汇总交付：指定了 deliver_as 就由编排层**确定性**把中间稿汇总转成成品文件（走 make_document 同一条下载管道），
     #    成品必然产出、不再依赖主代理事后记得收口；生成失败也绝不丢中间稿（退回全文 + 如实说明）。——

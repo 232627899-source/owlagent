@@ -17,7 +17,7 @@ import os
 import threading
 import time
 
-_TOOL_HEARTBEAT_S = 30.0  # 默认心跳间隔（秒）：远小于后端 15 分钟无进展阈值，又稀疏到几乎没噪音
+_TOOL_HEARTBEAT_S = 30.0  # 默认心跳间隔（秒）：远小于后端无进展阈值，又稀疏到几乎没噪音
 
 
 def heartbeat_interval() -> float:
@@ -53,3 +53,24 @@ def heartbeat_scope(name):
         yield
     finally:
         stop.set()
+
+
+def hidden_stream_progress():
+    """只在实际收到未向用户展示的非空增量时调用。无独立定时器，连接保活不能冒充进展。"""
+    from .execution_state import current_run_scope
+
+    last = time.monotonic()
+    scope = current_run_scope()
+
+    def note(fragment):
+        nonlocal last
+        if not fragment:
+            return
+        now = time.monotonic()
+        if now - last < 20 or (scope is not None and not scope.active):
+            return
+        last = now
+        from . import tools
+        tools._task_event({"type": "heartbeat"})
+
+    return note

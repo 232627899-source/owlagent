@@ -62,12 +62,46 @@ _PAGE_TARGET = 0   # 本轮Word / 演示文稿页数目标（0＝没给）
 _DOC_GAP = {}      # 本轮文档差额账：{"kind","unit","target","actual","gap","name","path","fmt"}
 
 
+# 只规范化篇幅提示中的量词和部分繁体字，不改写用户交付内容。
+_LENGTH_CHARS = str.maketrans("於萬兩頁報檔燈冊碼", "于万两页报档灯册码")
+_CONTINUE_DRAFT = re.compile(
+    r"(?:[请請]?(?:(?:继续|繼續|接[着著]|往下)(?:[写寫]|完成|[写寫]完|正文)?|[续續][写寫])"
+    r"|(?:please\s+)?(?:continue|keep going|go on))[。！!.…\s]*", re.I)
+
+
+def draft_targets(messages, *, plan_continuation=False):
+    """以最新实质请求为准。仅明确续写时才继承目标，并扣除同一稿已交付的文字。"""
+    from .agentthink import _strip_think
+
+    history = reversed(messages or [])
+    continuing = False
+    # 后端明确标记的最后一句是调度指令，不是新的用户要求。不要通过匹配文本猜测。
+    if plan_continuation and messages and messages[-1].get("role") == "user":
+        next(history)
+        continuing = True
+    written = 0
+    for msg in history:
+        role, text = msg.get("role") or "user", msg.get("content")
+        if role == "assistant" and continuing and isinstance(text, str):
+            written += plain_len(_strip_think(text))
+        if role != "user":
+            continue
+        if not isinstance(text, str) or not text.strip():
+            break
+        if not msg.get("images") and _CONTINUE_DRAFT.fullmatch(text.strip()):
+            continuing = True
+            continue
+        return word_count_target([text]), page_count_target([text]), written
+    return 0, 0, 0
+
+
 def word_count_target(texts) -> int:
     """从用户文本里提取最高的明确字数要求（0＝没有明确要求）。中文数字与阿拉伯数字同权（chat-core-14）。"""
     best = 0
     for t in texts or []:
         if not isinstance(t, str):
             continue
+        t = t.translate(_LENGTH_CHARS)
         for m in WORD_REQ_RE.finditer(t):
             for num, wan in ((m.group(1), m.group(2)), (m.group(3), m.group(4))):
                 if num:
@@ -89,7 +123,10 @@ def page_count_target(texts) -> int:
     """
     best = 0
     for t in texts or []:
-        if not isinstance(t, str) or not _PAGE_INTENT_RE.search(t):
+        if not isinstance(t, str):
+            continue
+        t = t.translate(_LENGTH_CHARS)
+        if not _PAGE_INTENT_RE.search(t):
             continue
         for m in PAGE_REQ_RE.finditer(_PAGE_ORDINAL_RE.sub("", t)):
             n = int(m.group(1))

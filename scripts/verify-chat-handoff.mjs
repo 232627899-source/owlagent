@@ -236,6 +236,15 @@ async function test(browser, mode, n) {
       if (delayed) assert.equal(requests.length,0,'must wait for the complete history before sending')
       if (mode==='draft'||mode==='erase') await input.fill(mode==='draft'?draft:'')
       allowBody.release()
+      if (mode==='draft'||mode==='erase') {
+        // 正文尚未提交时用户修改或撤回，保留当下输入，等待明确重发。
+        stage='verify draft before explicit send'
+        await page.getByText('草稿或设置已更改，请确认后再发送。',{exact:true}).waitFor()
+        assert.equal(await input.inputValue(),mode==='draft'?draft:'')
+        assert.deepEqual([requests,writes,faults],[[],[],[]])
+        await input.fill(mark)
+        await send.click()
+      }
       if (mode==='offline') {
         await page.locator('.thread-empty').waitFor()
         assert.equal(await input.inputValue(),mark)
@@ -304,7 +313,7 @@ async function test(browser, mode, n) {
       assert.ok(await page.locator('.thread').evaluate(el=>el.scrollHeight-el.clientHeight-el.scrollTop>200))
       assert.equal(await input.inputValue(),draft)
     }
-    if (mode==='draft'||mode==='erase') assert.equal(await input.inputValue(),mode==='draft'?draft:'')
+    if (mode==='draft'||mode==='erase') assert.equal(await input.inputValue(),'')
     if (mode==='during'||(mode==='normal'&&n>120)) {
       stage='top'
       await page.locator('[aria-label="回到顶部"]').click()
@@ -337,7 +346,7 @@ async function test(browser, mode, n) {
     await page.close()
   }
 }
-const browser=await ({chromium,webkit})[engine].launch({headless:true})
+const browser=await ({chromium,webkit})[engine].launch({headless:true,executablePath:engine==='chromium'?process.env.OWLAGENT_TEST_CHROME||undefined:undefined})
 try {
   console.log(engine,browser.version())
   const defaults='normal-60,normal-300,normal-2000,slow-60,slow-61,slow-300,slow-2000,during-300,during-2000,draft-300,erase-300,edit-300,reading-300,active-300,switch-300,back-300,new-300,clear-300,role-300,user-300,offline-300'

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ui as uiText } from '../i18n/ui';
+import { ui as uiText, uiLocale } from '../i18n/ui';
 import { ref, computed, onMounted } from 'vue';
 import {
   listGateways,
@@ -53,7 +53,7 @@ function statusTitle(g: Gateway): string {
 }
 function fmtTime(ts?: number): string {
   if (!ts) return '';
-  return new Date(ts).toLocaleString('zh-CN', { hour12: false });
+  return new Date(ts).toLocaleString(uiLocale.value, { hour12: false });
 }
 /** 「重启全部」只汇总可重启（supportsRestart=true）的；一个没有就如实禁用。 */
 const restartableCount = computed(() => gateways.value.filter((g) => g.supportsRestart).length);

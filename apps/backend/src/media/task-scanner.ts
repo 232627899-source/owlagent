@@ -2,10 +2,12 @@ import { availableParallelism } from 'node:os';
 import { copyConversationSource } from './workspace-source.js';
 import { sha256 } from '../core/strbits.js';
 import { spawn } from 'node:child_process';
-import { onChildRawLines, stopEngineTree } from '../core/engine-run.js';
+import { onChildRawLines, stopEngineTree, guardEngineChild } from '../core/engine-run.js';
+import { enterBackground } from '../runtime/inflight.js';
+import { trackEngineChild } from '../runtime/engine-pids.js';
 import { createLogger } from '../core/logger.js';
 import { engineSpawnConfig } from '../jobs/executor.js';
-import type { MediaStore } from './store.js';
+import type { MediaStore, ModelTransfer } from './store.js';
 import type { MediaTaskStore, MediaTask } from './task-store.js';
 import { MediaTaskStore as MediaTaskStoreClass } from './task-store.js';
 import type { ConversationStore, StoredMessage } from '../chat/conversations.js';
@@ -15,7 +17,7 @@ const log = createLogger('media-scanner');
 
 /** 轮询间隔：3D 建模按分钟计，20 秒查一次足够灵敏又不猛敲平台（与前端定时收件箱 25s 轮询同量级）。 */
 const POLL_INTERVAL_MS = 20_000;
-/** 单次轮询硬超时：一次查询含成功时下载 ~16MB 产物，给足 5 分钟；超时杀子进程、当瞬时错误下跳再试（任务多半仍在后台跑）。 */
+/** 单次查询或下载停滞的上限。只在接收到更多字节时重新计时。 */
 const POLL_TIMEOUT_MS = 5 * 60_000;
 
 /** 提交时的 3D 连接（只取轮询要用的两项；密钥由扫描器实时解析、用完即弃，绝不进台账落盘）。 */
@@ -27,7 +29,7 @@ export interface ThreedConn {
 /** 引擎 `media-poll` 单次轮询的结果（与 cli.py cmd_media_poll 吐的 media_task 事件同形）。 */
 export interface PollResult {
   status: 'running' | 'succeeded' | 'failed' | 'error';
-  file?: { b64?: string; mime?: string; ext?: string; wheelResult?: MediaTask['wheelResult'] };
+  file?: { bytes?: number; b64?: string; mime?: string; ext?: string; wheelResult?: MediaTask['wheelResult'] };
   error?: string;
   /** status=error 时：true＝网络/限流抖动可再试；false＝密钥无权限/任务不存在/不支持，终态。 */
   transient?: boolean;
@@ -66,10 +68,7 @@ export class MediaTaskScanner {
   private workers = 0;
   private readonly capacity = availableParallelism() >= 8 ? 3 : 2;
   /** 单次轮询实现：生产＝spawn 引擎 media-poll；测试可注入假实现确定性覆盖状态机（密钥/子进程都不碰）。 */
-  private readonly poll: (task: MediaTask, conn: ThreedConn) => Promise<PollResult>;
-  constructor(private readonly deps: MediaTaskScannerDeps) {
-    this.poll = deps.poll || ((task, conn) => this.pollOnce(task, conn));
-  }
+  constructor(private readonly deps: MediaTaskScannerDeps) {}
 
   /** 启动周期扫描（幂等：重复调用只保留一个定时器）。定时器 unref——绝不因它拖住进程退出。 */
   start(): void {
@@ -145,67 +144,87 @@ export class MediaTaskScanner {
       this.deps.store.update(task.id, { attempts: task.attempts + 1, lastError: '原三维服务连接不可用。请检查提交时的模型、地址和访问权限，连接恢复后会继续查询。' });
       return;
     }
-    const res = await this.poll(task, conn);
-    if (res.status === 'succeeded' && res.file?.b64) {
-      if (await this.deliverSuccess(task, res.file)) this.deps.store.remove(task.id);
-      return;
+    const leave = enterBackground();
+    let transfer: ModelTransfer | undefined;
+    try {
+      let res: PollResult;
+      if (this.deps.poll) {
+        res = await this.deps.poll(task, conn);
+      } else {
+        transfer = await this.deps.media.createModelTransfer(task.profileDir);
+        res = await this.pollOnce(task, conn, transfer.file);
+      }
+      if (res.status === 'succeeded' && (res.file?.b64 || res.file?.bytes)) {
+        if (await this.deliverSuccess(task, res.file, transfer)) this.deps.store.remove(task.id);
+        return;
+      }
+      if (res.status === 'failed' || (res.status === 'error' && res.transient === false)) {
+        if (await this.deliverFailure(task, res.error || (res.status === 'failed' ? '生成失败' : '无法查询任务状态')))
+          this.deps.store.remove(task.id);
+        return;
+      }
+      this.deps.store.update(task.id, {
+        attempts: task.attempts + 1,
+        lastError: res.status === 'error' ? res.error : undefined,
+      });
+    } finally {
+      leave();
+      await transfer?.close().catch(() => log.warn('三维模型临时文件未能清理'));
     }
-    if (res.status === 'failed') {
-      if (await this.deliverFailure(task, res.error || '生成失败')) this.deps.store.remove(task.id);
-      return;
-    }
-    if (res.status === 'error' && res.transient === false) {
-      if (await this.deliverFailure(task, res.error || '无法查询任务状态')) this.deps.store.remove(task.id);
-      return;
-    }
-    this.deps.store.update(task.id, {
-      attempts: task.attempts + 1,
-      lastError: res.status === 'error' ? res.error : undefined,
-    });
   }
 
   /** spawn 引擎 `media-poll` 查一次状态（从 stdin 喂 {kind,baseURL,apiKey,taskId,format}，读一条 media_task 事件）。绝不抛——统一以 PollResult 返回。 */
-  private pollOnce(task: MediaTask, conn: ThreedConn): Promise<PollResult> {
+  private pollOnce(task: MediaTask, conn: ThreedConn, output: string): Promise<PollResult> {
     return new Promise((resolve) => {
       const { engineDir, py, childEnv } = engineSpawnConfig();
       let child;
       try {
-        child = spawn(py, ['-m', 'owlagent_engine.cli', 'media-poll'], { cwd: engineDir, env: childEnv, windowsHide: true });
+        child = spawn(py, ['-m', 'owlagent_engine.cli', 'media-poll'], {
+          cwd: engineDir, env: { ...childEnv, OWLAGENT_3D_PENDING_OUTPUT: output }, windowsHide: true,
+        });
+        trackEngineChild(child);
       } catch (e) {
         resolve({ status: 'error', error: '引擎启动失败：' + (e as Error).message, transient: true });
         return;
       }
+      let received = 0;
       let result: PollResult | null = null;
       let settled = false;
       const done = (r: PollResult): void => {
         if (settled) return;
         settled = true;
-        clearTimeout(timer);
+        guard();
         resolve(r);
       };
       const consume = (line: string): void => {
         const s = line.trim();
         if (!s) return;
         try {
-          const ev = JSON.parse(s) as { type?: string; status?: string; file?: PollResult['file']; error?: string; transient?: boolean };
-          if (ev.type === 'media_task' && ev.status) {
+          const ev = JSON.parse(s) as { type?: string; status?: string; bytes?: number; file?: PollResult['file']; error?: string; transient?: boolean };
+          if (ev.type === 'media_task' && ev.status === 'downloading') {
+            if (typeof ev.bytes === 'number' && Number.isSafeInteger(ev.bytes) && ev.bytes > received) {
+              received = ev.bytes;
+              guard.touch();
+            }
+          } else if (ev.type === 'media_task' && ev.status) {
             result = { status: ev.status as PollResult['status'], file: ev.file, error: ev.error, transient: ev.transient };
           }
         } catch {
           /* 非 JSON 行忽略 */
         }
       };
-      // 硬超时：查询含成功时下载 ~16MB，给足 5 分钟；卡住就杀掉、当瞬时错误下跳再试（任务多半仍在后台跑）。
-      const timer = setTimeout(() => {
-        stopEngineTree(child);
-        done({ status: 'error', error: '查询超时', transient: true });
-      }, POLL_TIMEOUT_MS);
+      const guard = guardEngineChild(child, {
+        label: '后台三维任务', timeoutMs: POLL_TIMEOUT_MS,
+        onTimeout: (_message, stopping) => {
+          void stopping.then(() => done({ status: 'error', error: '查询或下载长时间没有进展', transient: true }));
+        },
+        log: (line) => log.warn(line),
+      });
       const readLines = onChildRawLines(child.stdout, consume);
       child.stdin.on('error', () => {
         if (!settled) stopEngineTree(child);
         done({ status: 'error', error: '轮询引擎提前关闭了输入', transient: true });
       });
-      child.stderr.on('data', (d: Buffer) => log.warn('media-poll stderr：' + d.toString('utf-8').slice(0, 160)));
       child.on('error', (e) => done(result || { status: 'error', error: '引擎运行失败：' + e.message, transient: true }));
       child.on('close', () => {
         const restTs = readLines.takeRest();
@@ -250,16 +269,19 @@ export class MediaTaskScanner {
     }
   }
 
-  private async deliverSuccess(task: MediaTask, file?: PollResult['file']): Promise<boolean> {
+  private async deliverSuccess(task: MediaTask, file?: PollResult['file'], transfer?: ModelTransfer): Promise<boolean> {
     try {
       const base = task.title || '3D模型';
       if (!task.deliveryUrl) {
-        if (!file?.b64) throw new Error('缺少模型文件');
+        if (!file?.b64 && !(transfer && file?.bytes)) throw new Error('缺少模型文件');
         const ext = file.ext || task.format || 'glb';
         const mime = file.mime || 'model/gltf-binary';
         const name = this.receipt({ ...task, deliveryExt: ext }).docs[0].name;
         this.deps.store.update(task.id, { deliveryStage: 'saving' });
-        const url = this.deps.media.saveFileB64(task.profileDir, file.b64, ext, mime, name, undefined, `threed:${task.id}`);
+        const key = 'threed:' + task.id;
+        const url = transfer && file.bytes
+          ? await transfer.publish(file.bytes, ext, mime, name, key)
+          : this.deps.media.saveFileB64(task.profileDir, file.b64!, ext, mime, name, undefined, key);
         const saved = { deliveryStage: 'saved' as const, deliveryUrl: url, deliveryAt: Date.now(),
           deliveryExt: ext, deliveryMime: mime, wheelResult: file.wheelResult };
         Object.assign(task, saved);

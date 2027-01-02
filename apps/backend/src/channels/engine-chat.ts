@@ -9,12 +9,12 @@ import { spawn } from 'node:child_process';
 import { createLogger } from '../core/logger.js';
 import { newTraceId } from '../core/trace.js'; // 一次调用的关联 id（2026-10-18 A2：通道这条路没有作业 id）
 import { stripThink, extractThink } from '../core/text-clean.js';
-import { acquireEngineSlot } from '../core/fair-gate.js';
+import { GateAbortedError, sharedEngineGate, withFairSlot } from '../core/fair-gate.js';
 import { enterInflight } from '../runtime/inflight.js'; // T94：关停要等这条回复到检查点
 import { trackEngineChild } from '../runtime/engine-pids.js'; // T94：引擎子进程 pid 台账
 import { startEngineNoProgressWatchdog } from '../core/no-progress.js'; // P1-2：零输出看门狗（防引擎挂死永占名额）
 // engineCrashError：spawn 收尾诚实补错；engineSpawnConfig/conversationWorkspaceRoot：进程配置与按联系人隔离的工作区根。
-import { engineCrashError, engineSpawnConfig, conversationWorkspaceRoot, onChildRawLines, stopEngineTree } from '../core/engine-run.js';
+import { preventsRoundRetry, engineCrashError, engineSpawnConfig, conversationWorkspaceRoot, onChildRawLines, stopEngineTree } from '../core/engine-run.js';
 import { localModelName } from '../models/local-deploy.js'; // 部署本地模型：事件里的模型名归一（登记在 core impl 做）
 import type { MemoryExtra } from '../memory/store.js';
 import { memoryExtraFromEvent } from '../memory/store.js';
@@ -156,7 +156,7 @@ function spawnEngineChat(
     //   settle 永不发生、runEngineChat 的 finally 也就永不归还 sharedEngineGate 名额；池满后网页对话/定时任务一起饿死。
     //   口径是「零输出」不是「跑得久」：任何 stdout 行都算活动（onLine 里 touch），正常长任务绝不误杀。
     const watchdog = startEngineNoProgressWatchdog(() => {
-      error = '引擎长时间没有任何输出（超过 15 分钟），已中止这次回复——多半是模型服务端卡住了，重发一次通常就好';
+      error = '引擎长时间没有新进展，已停止这次回复。请先核对已完成的操作。';
       stopEngineTree(child); // 连它拉起的 ffmpeg 一起停；先结束父进程再找子孙，在 Windows 上就找不到了
     });
     // ★停止键（2026-08-28）：把「杀本子进程」登记进 feeder 的停止槽位——网页「停止」点了即杀、立即释放算力；
@@ -164,6 +164,8 @@ function spawnEngineChat(
     feeder?.arm(() => stopEngineTree(child));
     let text = '';
     let error: string | undefined;
+    let effects = false;
+    let completed = false;
     let errorTransient = false;  // 失败是否瞬时类（引擎 error 事件带 transient 字段；挂死退出码 75 也算）
     const files: EngineFile[] = [];
     const images: Array<{ b64?: string; mime?: string; url?: string }> = [];
@@ -188,7 +190,6 @@ function spawnEngineChat(
     const onLine = (line: string): void => {
       const t = line.trim();
       if (!t) return;
-      watchdog.touch(); // 有输出就不是「零输出」——刷新看门狗计时
       try {
         const ev = JSON.parse(t) as {
           type?: string;
@@ -218,6 +219,10 @@ function spawnEngineChat(
           query?: string;
           summary?: string; // ★过程可见：tool_result 事件的结果摘要
         };
+        if (!ev?.type) return;
+        watchdog.touch();
+        if (ev.type === 'done') { completed = true; return; }
+        if (preventsRoundRetry(ev)) effects = true;
         if (ev.type === 'delta' && ev.text) { text += ev.text; feeder?.delta(ev.text); }
         // 快通道升级重跑（2026-09-18·外部通道接快通道）：引擎发 turn_reset＝本轮已发的正文作废、马上用完整功能重来——
         //   收着的半截话清掉（回复是整轮收完才发，所以对面只会收到重跑后的完整答复），网页端直播同步清空。
@@ -371,7 +376,6 @@ function spawnEngineChat(
       // ★被用户停止（2026-08-28）：已流出的部分内容照常带回（text/files 全在）、不标错误（用户主动停的≠失败）、
       //   消费者据 r.aborted 诚实收尾。此路径优先于崩溃补错（被杀的 signal 会被 engineCrashError 误当异常）。
       if (feeder?.aborted()) {
-        feeder?.finish();
         resolve({ text: stripThink(text), files, images, videos, memories, profile, forgets, schedules, skillWrites, mcpStatus, think: extractThink(text).slice(0, 20000) || undefined, toolCalls: toolCalls.length ? toolCalls : undefined, statuses: statuses.length ? statuses : undefined, aborted: true, ...(webSources.length ? { sources: webSources } : {}), ...(plansData ? { plans: plansData } : {}), ...(codingPlanData ? { codingPlan: codingPlanData } : {}), ...(knowledgeWrites.length ? { knowledgeWrites } : {}), ...(todos.length ? { todos } : {}), ...(kbTaskStarts.length ? { kbTaskStarts } : {}), ...(bigdataCalls.length ? { bigdataCalls } : {}), ...(localModels.length ? { localModels } : {}), ...(kbTaskCancel ? { kbTaskCancel: true } : {}) });
         return;
       }
@@ -383,37 +387,59 @@ function spawnEngineChat(
       const finalErr = engineCrashError({
         code,
         signal,
-        hasOutput: !!(cleaned.trim() || files.length || images.length || videos.length),
-        existingError: error,
+        hasOutput: false,
+        existingError: error || (code === 0 && !completed ? '引擎未返回完成标记，请检查已有结果。' : undefined),
       });
       // 退出码 75（EX_TEMPFAIL：引擎主动发的「可整轮重跑」信号，见 cli.cmd_chat）即便事件没收到也按瞬时类算。
-      const finalTransient = errorTransient || code === 75;
-      feeder?.finish();
+      const finalTransient = (errorTransient || code === 75) && !effects && !cleaned.trim();
       resolve({ text: cleaned, files, images, videos, memories, profile, forgets, schedules, skillWrites, mcpStatus, think, toolCalls: toolCalls.length ? toolCalls : undefined, statuses: statuses.length ? statuses : undefined, error: finalErr, transient: finalErr ? finalTransient : undefined, ...(webSources.length ? { sources: webSources } : {}), ...(plansData ? { plans: plansData } : {}), ...(codingPlanData ? { codingPlan: codingPlanData } : {}), ...(knowledgeWrites.length ? { knowledgeWrites } : {}), ...(todos.length ? { todos } : {}), ...(kbTaskStarts.length ? { kbTaskStarts } : {}), ...(bigdataCalls.length ? { bigdataCalls } : {}), ...(localModels.length ? { localModels } : {}), ...(kbTaskCancel ? { kbTaskCancel: true } : {}) });
     });
     try {
       child.stdin.write(JSON.stringify(payload));
       child.stdin.end();
     } catch (e) {
-      resolve({ text, files, images, error: '写入引擎失败：' + (e as Error).message });
+      error = '写入引擎失败：' + (e as Error).message;
+      stopEngineTree(child);
     }
   });
 }
 
-/**
- * 跑一次引擎 chat（**过全后端共享的公平并发闸**）：外部通道（微信/企微/钉钉/飞书/QQ）每来一条都先按
- * convKey（≈一个联系人/一条对话）排队拿名额，再 spawn 引擎；无论成败/异常，finally 必定归还名额
- * （spawnEngineChat 永远 resolve、自吞异常 → 名额绝不泄漏、绝不死锁）。占满时按对话公平排队
- * （绝不丢消息、绝不限制谁的量/时长）。这样外部通道与网页对话/接口服务**共用同一个名额池**：
- * 哪怕有人在外部群里狂发，也占不满机器、挤不死别人。签名与旧版完全一致 → 所有调用方零改动。
- */
+// 排队和退避都能立即取消。只有实际运行引擎时才占共享名额。
+type Feeder = import('./progress.js').LiveFeeder;
+
+async function waitBeforeRetry(ms: number, feeder?: Feeder): Promise<void> {
+  if (feeder?.aborted()) return;
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    feeder?.arm(() => { clearTimeout(timer); resolve(); });
+  });
+  feeder?.disarm();
+}
+
+async function channelAttempt(
+  payload: unknown, onProgress?: (text: string) => void, convKey?: string, feeder?: Feeder,
+): Promise<EngineChatResult> {
+  try {
+    return await withFairSlot(sharedEngineGate(), convKey || 'external',
+      () => spawnEngineChat(payload, onProgress, convKey, feeder),
+      feeder && {
+        get destroyed() { return feeder.aborted(); },
+        once: (_, cancel) => feeder.arm(cancel),
+        off: () => feeder.disarm(),
+      }, onProgress);
+  } catch (e) {
+    if (e instanceof GateAbortedError) return { text: '', files: [], images: [], aborted: true };
+    throw e;
+  }
+}
+
+/** 运行外部通道一轮请求。整个过程计入在途任务，重试时重新按账号排队。 */
 export async function runEngineChat(
   payload: unknown,
   onProgress?: (text: string) => void,
   convKey?: string,
   feeder?: import('./progress.js').LiveFeeder,
 ): Promise<EngineChatResult> {
-  const release = await acquireEngineSlot(convKey || 'external');
   // T94：登记为「在跑的活」——关停时要等这条回复到检查点，绝不半路砍掉用户的答复（含瞬时失败自动重试的整段等待）。
   const leaveInflight = enterInflight('channel');
   try {
@@ -421,16 +447,17 @@ export async function runEngineChat(
     //   隔 45s/90s 自动重试至多 2 次——通道回复只在**最后统一发出**（spawnEngineChat 全部收完才 resolve），重试绝不重复回消息；
     //   且每轮全新子进程+全新连接，对持续几分钟的 API 抖动最有效。非瞬时失败（鉴权/参数/地区）照旧一次即收尾、绝不空烧。
     const WAITS_MS = [45_000, 90_000];
-    let r = await spawnEngineChat(payload, onProgress, convKey, feeder);
+    let r = await channelAttempt(payload, onProgress, convKey, feeder);
     for (let i = 0; r.error && r.transient && i < WAITS_MS.length; i += 1) {
       // ★用户已停止（2026-08-28）：等待重试期间被停也一样停——不再开新一轮（子进程已被杀/这轮没开）、不再空烧。
       //   停止≠失败：抹掉这轮的瞬时错误、标 aborted，消费者据此诚实收尾（别发「抱歉没生成」的致歉）。
       if (feeder?.aborted()) { r = { ...r, error: undefined, transient: undefined, aborted: true }; break; }
       log.warn(`外部通道引擎遇到瞬时失败（${r.error.slice(0, 120)}），${Math.round(WAITS_MS[i] / 1000)} 秒后自动重试（第 ${i + 2} 轮）`);
       onProgress?.(`模型暂时不稳定，${Math.round(WAITS_MS[i] / 1000)} 秒后自动重试（第 ${i + 2} 次）…`);
-      await new Promise((res) => setTimeout(res, WAITS_MS[i]));
+      feeder?.status(`等待模型恢复，${Math.round(WAITS_MS[i] / 1000)} 秒后重试。`);
+      await waitBeforeRetry(WAITS_MS[i], feeder);
       if (feeder?.aborted()) { r = { ...r, error: undefined, transient: undefined, aborted: true }; break; } // 等待期间用户点了停止 → 不再重跑
-      const next = await spawnEngineChat(payload, onProgress, convKey, feeder);
+      const next = await channelAttempt(payload, onProgress, convKey, feeder);
       // T146：上一轮虽然失败，模型额度是真烧了的——把两轮的账合并带走，绝不因为「只留最后一轮」少算钱。
       const merged = mergeUsageBits(r.usage, next.usage);
       // 部署本地模型：失败那一轮里已经拉好的模型也是真下到本机的——两轮的一并带走去登记，绝不因为「只留最后一轮」漏登。
@@ -450,8 +477,13 @@ export async function runEngineChat(
         const round = 1;
         log.info(`通道侧续跑：计划还有 ${open} 步没做完，整轮再跑一次（会话 ${convKey || 'external'}）`);
         onProgress?.(`计划还有 ${open} 步没做完，正在自动接着做…`);
-        const contPayload = { ...(payload as object), messages: withContinuation(pobj.messages, r.text || '', serverContinuationText(round)) };
-        const next = await spawnEngineChat(contPayload, onProgress, convKey); // 不传 feeder：上一轮已 finish，避免重复收线
+        const contPayload = {
+          ...(payload as object),
+          messages: withContinuation(pobj.messages, r.text || '', serverContinuationText(round)),
+          plan_continuation: true,
+          plan_has_product: !!(r.files?.length || r.images?.length),
+        };
+        const next = await channelAttempt(contPayload, onProgress, convKey, feeder);
         // 两轮的产出/副作用一律**合并**（mergeChatRounds：纯函数、逐字段列清，单测按字段钉着）
         r = mergeChatRounds(r as unknown as Record<string, unknown>, next as unknown as Record<string, unknown>) as unknown as EngineChatResult;
         if (process.env.OWL_DEBUG_MERGE) log.info(`通道续跑合并：${r.text.length} 字 · 图 ${(r.images || []).length} · 文件 ${(r.files || []).length}`);
@@ -460,6 +492,6 @@ export async function runEngineChat(
     return r;
   } finally {
     leaveInflight();
-    release();
+    feeder?.finish();
   }
 }

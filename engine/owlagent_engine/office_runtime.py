@@ -194,29 +194,42 @@ def _conversion_slots() -> int:
 
 
 @contextlib.contextmanager
-def _conversion_permit():
-    root = Path(os.environ.get("OWLAGENT_APP_DATA") or (Path.home() / ".owlagent" / "app")) / "office-cache"
-    root.mkdir(parents=True, exist_ok=True)
-    slots = _conversion_slots()
-    started = time.monotonic()
-    while True:
-        for index in range(slots):
-            local = _CONVERT_LOCKS[index]
-            if not local.acquire(blocking=False):
+def _try_profile(root, _resource, slots):
+    # 沿用原来的锁名，与升级时仍在收尾的旧进程互斥。
+    for index in range(slots):
+        local = _CONVERT_LOCKS[index]
+        if not local.acquire(blocking=False):
+            continue
+        suffix = f"-{index + 1}" if index else ""
+        try:
+            ticket = filelock.try_lock(root / f"convert{suffix}.lock")
+            if ticket is None:
                 continue
-            suffix = f"-{index + 1}" if index else ""
-            try:
-                ticket = filelock.try_lock(root / f"convert{suffix}.lock")
-                if ticket is None:
-                    continue
-                with ticket:
-                    yield root / f"lo-profile{suffix}"
-                    return
-            finally:
-                local.release()
-        if time.monotonic() - started > 90:
-            raise OfficeRuntimeError("等待 LibreOffice 转换名额超过 90 秒")
-        time.sleep(0.12)
+            with ticket:
+                yield root / f"lo-profile{suffix}"
+                return
+        finally:
+            local.release()
+    yield None
+
+
+@contextlib.contextmanager
+def _conversion_permit():
+    from . import media_budget
+
+    root = Path(os.environ.get("OWLAGENT_APP_DATA") or (Path.home() / ".owlagent" / "app")) / "office-cache"
+    # 在等待期间通知对话或创作台。空闲时无需加载工具注册表。
+    def status(message):
+        from . import tools
+        tools._task_status(message)
+
+    permit = media_budget.slot("office", _conversion_slots(), queue_dir=root, reserve=_try_profile,
+                               status=media_budget._queue_status.get() or status, idle_timeout=600)
+    try:
+        with permit as profile:
+            yield profile
+    except media_budget.QueueTimeout as exc:
+        raise OfficeRuntimeError("文档转换排队已连续 10 分钟没有进展，请检查转换服务后重试") from exc
 
 
 def convert_to_pdf(source: Path, out_dir: Path, *, timeout: float = 120) -> Path:
@@ -229,31 +242,34 @@ def convert_to_pdf(source: Path, out_dir: Path, *, timeout: float = 120) -> Path
     out_dir.mkdir(parents=True, exist_ok=True)
     soffice = find_soffice(required=True)
     result = out_dir / (source.stem + ".pdf")
-    with _conversion_permit() as profile, tempfile.TemporaryDirectory(dir=out_dir, prefix="office-") as stage:
-        args = [
-            soffice,
-            "--headless",
-            "--norestore",
-            "--nolockcheck",
-            "--nodefault",
-            "--nologo",
-            "--nofirststartwizard",
-            f"-env:UserInstallation={profile.as_uri()}",
-            "--convert-to",
-            "pdf",
-            "--outdir",
-            stage,
-            str(source),
-        ]
-        run_process(args, timeout=timeout, cwd=out_dir)
-        candidate = Path(stage) / result.name
-        if not candidate.is_file():
-            raise OfficeRuntimeError(f"LibreOffice 没有生成有效 PDF：{source.name}")
-        with candidate.open("rb") as pdf:
-            if pdf.read(5) != b"%PDF-":
-                raise OfficeRuntimeError(f"LibreOffice 没有生成有效 PDF：{source.name}")
-        os.replace(candidate, result)
-    return result
+    with _conversion_permit() as profile:
+        # 只在进程正常退出但没有交付 PDF 时重试一次，两个转换共用同一个截止时间。
+        deadline = time.monotonic() + max(1, timeout)
+        for attempt in range(2):
+            left = deadline - time.monotonic()
+            if attempt and left < 1:
+                break
+            with tempfile.TemporaryDirectory(dir=out_dir, prefix="office-") as stage:
+                current = profile if not attempt else Path(stage) / "fresh-profile"
+                args = [
+                    soffice, "--headless", "--norestore", "--nolockcheck", "--nodefault",
+                    "--nologo", "--nofirststartwizard", f"-env:UserInstallation={current.as_uri()}",
+                    "--convert-to", "pdf", "--outdir", stage, str(source),
+                ]
+                run_process(args, timeout=max(1, left), cwd=out_dir)
+                candidate = Path(stage) / result.name
+                if not candidate.is_file():
+                    continue
+                with candidate.open("rb") as pdf:
+                    if pdf.read(5) != b"%PDF-":
+                        continue
+                    # 转换程序异常退出也可能留下带文件头的截断文档。只读尾部，避免大文件常驻内存。
+                    pdf.seek(max(0, os.fstat(pdf.fileno()).st_size - 1024))
+                    if not pdf.read().rstrip().endswith(b"%%EOF"):
+                        continue
+                os.replace(candidate, result)
+                return result
+    raise OfficeRuntimeError(f"LibreOffice 没有生成有效 PDF：{source.name}")
 
 
 def _pdfium_if_missing(pdf: Path, tool_name: str):

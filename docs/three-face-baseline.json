@@ -168,6 +168,7 @@
       "chat"
     ],
     "event-recoverable_restart": [
+      "chat",
       "channel",
       "job"
     ],
@@ -277,7 +278,7 @@
     ]
   },
   "todos": 0,
-  "decided": 81,
+  "decided": 80,
   "registries": {
     "notEngineEvent": 4,
     "eventsIgnored": 0,
@@ -285,6 +286,6 @@
     "helperFiles": 11,
     "sourceOfTruth": 1,
     "nameCollisions": 0,
-    "typeUseWaivers": 25
+    "typeUseWaivers": 17
   }
 }

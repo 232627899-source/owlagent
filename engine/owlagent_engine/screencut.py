@@ -118,8 +118,8 @@ DEFAULT_NOISE_DB = -30                                    # silencedetect 静音
 DEFAULT_FREEZE_DB = -60                                   # freezedetect 静止容差（ffmpeg 默认 ~ -60dB）
 DEFAULT_PAD_MS = 250                                      # 每段废片两端各留 0.25s「呼吸」，别把话尾/动作起手剪掉
 
-_DETECT_TIMEOUT_S = 1800   # 单趟检测（解码整片到 null）最长 30 分钟——大片也够，纯防失控挂死
-_RENDER_TIMEOUT_S = 3600   # 拼接重编码最长 60 分钟
+_DETECT_TIMEOUT_S = 1800   # 连续 30 分钟没有新的解码进展才停止
+_RENDER_TIMEOUT_S = 3600   # 连续 60 分钟没有新的编码进展才停止
 
 # 静态图片当作「画中画叠加素材」并入合成时用：图片本身没有时长，探测会读出 ~0 秒而被 probe_failed 拦下。
 # 做法是跳过探测、给它一个足够大的哨兵时长，再用 -loop 1 -t <秒> 把静图循环成「定长视频流」，
@@ -226,9 +226,9 @@ def _decode_duration(ff: str, src: str) -> float:
     时，真解码一遍 video 流到 null，取进度里最后一条 `time=` 当真时长。
     任何能解码的文件都量得出，专治「录屏创作」自己录的 WebM 一律「读不出视频时长」。只读视频流：音频略长略短不影响按画面裁剪。"""
     try:
-        p = procutil.run(
+        p = media_budget.run_ffmpeg(
             [ff, "-hide_banner", "-i", src, "-map", "0:v:0", "-f", "null", "-"],
-            capture_output=True, timeout=_DETECT_TIMEOUT_S,
+            timeout=_DETECT_TIMEOUT_S,
         )
         err = (p.stderr or b"").decode("utf-8", "ignore")
     except Exception:  # noqa: BLE001
@@ -257,10 +257,10 @@ def probe(ff: str, src: str) -> tuple[float, bool]:
 def detect_silence_stderr(ff: str, src: str, noise_db: float, min_s: float) -> str:
     """跑一趟静音检测，回 stderr 全文。无音轨时 ffmpeg 无静音输出（自然得空）。"""
     try:
-        p = procutil.run(
+        p = media_budget.run_ffmpeg(
             [ff, "-hide_banner", "-nostats", "-i", src,
              "-af", f"silencedetect=noise={noise_db}dB:d={min_s}", "-f", "null", "-"],
-            capture_output=True, timeout=_DETECT_TIMEOUT_S,
+            timeout=_DETECT_TIMEOUT_S,
         )
         return (p.stderr or b"").decode("utf-8", "ignore")
     except Exception:  # noqa: BLE001
@@ -270,10 +270,10 @@ def detect_silence_stderr(ff: str, src: str, noise_db: float, min_s: float) -> s
 def detect_freeze_stderr(ff: str, src: str, freeze_db: float, min_s: float) -> str:
     """跑一趟画面静止检测，回 stderr 全文。"""
     try:
-        p = procutil.run(
+        p = media_budget.run_ffmpeg(
             [ff, "-hide_banner", "-nostats", "-i", src,
              "-vf", f"freezedetect=n={freeze_db}dB:d={min_s}", "-map", "0:v", "-f", "null", "-"],
-            capture_output=True, timeout=_DETECT_TIMEOUT_S,
+            timeout=_DETECT_TIMEOUT_S,
         )
         return (p.stderr or b"").decode("utf-8", "ignore")
     except Exception:  # noqa: BLE001
@@ -296,7 +296,7 @@ def _run_render(cmd: list, out: str, *, on_wait=None, **options) -> bool:
     else:
         guard = media_budget.slot("video", media_budget.video_jobs(), on_wait)
     with guard:
-        p = procutil.run(media_budget.ffmpeg_cmd(cmd), capture_output=True, bind_lifetime=True, timeout=_RENDER_TIMEOUT_S, **options)
+        p = media_budget.run_ffmpeg(cmd, timeout=_RENDER_TIMEOUT_S, **options)
     ok = p.returncode == 0 and os.path.exists(out) and os.path.getsize(out) > 0
     if not ok:
         try:

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ui as uiText } from '../i18n/ui';
+import { ui as uiText, uiLocale } from '../i18n/ui';
 // 实时翻译（独立功能·用户 2026-08-04 明令「打开麦克风说话，实时显示翻译后的文字」）：
 // 麦克风常开 → VAD 自动切句（micvad·与语音输入同一套）→ /api/chat/asr 出原文 → /api/chat/translate 出译文，
 // 说一句翻一句、原文上小字译文下大字滚动上屏。识别走本机 SenseVoice/云端语音识别（与语音输入同一路），翻译走当前对话模型。
@@ -66,8 +66,11 @@ async function saveSession() {
   }
   savingDoc.value = true;
   const now = new Date();
-  const title = '实时翻译记录 ' + now.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
-  const md = ['# ' + title, '', '> 目标语言：' + (target.value || '中英互译') + ' · 共 ' + segs.value.length + ' 句 · ' + now.toLocaleString('zh-CN'), '', '## 译文', '', dstAll || '（无）', '', '## 原文', '', srcAll || '（无）', ''].join(String.fromCharCode(10));
+  const title = uiText('实时翻译记录') + ' ' + now.toLocaleString(uiLocale.value, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const head = uiText('> 目标语言：') + (uiLocale.value === 'en' ? ': ' : '') + (target.value || uiText('中英互译'));
+  const count = uiText('共') + ' ' + segs.value.length + ' ' + uiText('句');
+  const md = ['# ' + title, '', [head, count, now.toLocaleString(uiLocale.value)].join(' · '), '',
+    uiText('## 译文'), '', dstAll || uiText('（无）'), '', uiText('## 原文'), '', srcAll || uiText('（无）'), ''].join('\n');
   try {
     const r = await fetch('/api/chat/translate/docs', { method: 'POST', headers: headers(), signal: lifetime.signal, body: JSON.stringify({ title, markdown: md, count: segs.value.length }) });
     const j = (await r.json()) as { ok?: boolean; error?: string };
@@ -437,7 +440,7 @@ onBeforeUnmount(() => {
               <div v-for="d in docs" :key="d.id" class="tl-seg tl-docrow">
                 <div class="tl-docrow-info">
                   <div class="tl-doctitle">{{ d.title }}</div>
-                  <div class="tl-htime">{{ new Date(d.at).toLocaleString('zh-CN') }} · {{ d.count }} 句</div>
+                  <div class="tl-htime">{{ new Date(d.at).toLocaleString(uiLocale) }} · {{ d.count }} 句</div>
                 </div>
                 <div class="tl-docrow-acts">
                   <button type="button" class="tl-hbtn" @click="viewDocContent(d.id)">查看</button>

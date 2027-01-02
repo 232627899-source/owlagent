@@ -51,8 +51,8 @@ function onPickFolder(e: Event): void {
   if (kbBusy.value || !input.files?.length) return;
   const top = input.files[0].webkitRelativePath.split('/')[0] || '';
   const files = withoutSystemFiles(input.files);
-  if (!kbTitle.value.trim() || kbTitle.value === pickedFolderName.value + '知识库') {
-    kbTitle.value = top ? top + '知识库' : '';
+  if (!kbTitle.value.trim() || kbTitle.value === pickedFolderName.value + uiText('知识库')) {
+    kbTitle.value = top ? top + uiText('知识库') : '';
   }
   pickedFiles.value = files;
   pickedFolderName.value = top;
@@ -108,7 +108,7 @@ async function onBrowseSrc(): Promise<void> {
       // 知识库名留空时，用所选文件夹名兜个默认（可改）——少敲一步。
       if (!kbTitle.value.trim()) {
         const b = baseName(path);
-        if (b) kbTitle.value = b + '知识库';
+        if (b) kbTitle.value = b + uiText('知识库');
       }
     }
   } finally {

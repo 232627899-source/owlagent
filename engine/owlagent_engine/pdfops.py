@@ -248,6 +248,9 @@ def _lead_note(out, note):
     """把一句说明贴到工具回执最前面（字符串 / 带 text 的回执都认；别的形态原样返回）。"""
     if not note:
         return out
+    if isinstance(out, (fsafety.FileRefusal, fsafety.FileFailure)):
+        # 对话要知道读的是替代文件。保留失败信号，回放也不附加其他路径。
+        return out if _t._RPA_REPLAY["on"] else type(out)(note + "\n" + out)
     if isinstance(out, str):
         return note + "\n" + out
     if isinstance(out, dict) and isinstance(out.get("text"), str):
@@ -391,7 +394,9 @@ def _pdf_ocr_fn(status_cb=None, backend=None):
             resp = _digest._vision_describe(
                 _t._CHAT_PROVIDERS, sys_prompt, user_prompt, [data_url], status_cb=status_cb
             )
-        except Exception:  # noqa: BLE001 识别整页失败 → 这页只留原图（绝不崩、绝不编造）
+        except Exception as exc:  # noqa: BLE001 识别整页失败 → 这页只留原图（绝不崩、绝不编造）
+            if getattr(exc, "process_restart_required", False):
+                raise
             return []
         return _pdfocr.parse_ocr_grounding(resp or "", img_w_px, img_h_px)
 

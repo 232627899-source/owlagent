@@ -1,4 +1,4 @@
-# OwlAgent QA22 Windows 依赖安装
+# OwlAgent QA24 Windows 依赖安装
 
 适用于 Windows x64 的本机版和云服务器版。只需解压完整主程序和此目录，不必另装 Node.js、Python 或开发工具。
 

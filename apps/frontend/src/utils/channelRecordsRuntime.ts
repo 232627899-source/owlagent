@@ -115,6 +115,8 @@ export interface ChannelSseOptions {
   channelId: string;
   generation: number;
   onData: (data: ChannelProgressData) => void;
+  /** 数据和保活注释都说明传输正常，注释不触发进度更新。 */
+  onActivity?: () => void;
   onSettled?: (controller: AbortController) => void;
 }
 
@@ -124,6 +126,7 @@ export function startChannelSse(options: ChannelSseOptions): AbortController | n
   if (!controller) return null;
   const current = () => gate.isCurrent(channelId, generation) && !controller.signal.aborted;
   void (async () => {
+    let completed = false;
     let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
     try {
       const response = await fetch(`/api/channels/${encodeURIComponent(channelId)}/stream`, {
@@ -138,7 +141,8 @@ export function startChannelSse(options: ChannelSseOptions): AbortController | n
       for (;;) {
         const { done, value } = await reader.read();
         if (!current()) return;
-        if (done) break;
+        if (done) { completed = true; break; }
+        if (value.length) options.onActivity?.();
         buffer += decoder.decode(value, { stream: true });
         const parts = buffer.split('\n\n');
         buffer = parts.pop() || '';
@@ -158,7 +162,10 @@ export function startChannelSse(options: ChannelSseOptions): AbortController | n
     } catch {
       // 断流由当前通道的快速轮询兜底；旧连接不直接重连。
     } finally {
-      try { await reader?.cancel(); } catch { /* 已关闭 */ }
+      if (reader) {
+        if (!completed) try { await reader.cancel(); } catch { /* 已关闭 */ }
+        reader.releaseLock();
+      }
       gate.finishRequest(controller);
       options.onSettled?.(controller);
     }

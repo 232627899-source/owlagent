@@ -123,6 +123,19 @@ class TestSubstituteNote(_Root):
         self.assertEqual(pdfops._lead_note({"x": 1}, n), {"x": 1}, "认不出的形态原样返回")
         self.assertEqual(pdfops._lead_note("正文", ""), "正文")
 
+    def test_substitution_keeps_error_kind_and_redacts_hint_in_replay(self):
+        from unittest.mock import patch
+        from owlagent_engine import fsafety
+
+        for kind in (fsafety.FileRefusal, fsafety.FileFailure):
+            receipt = kind("读取失败")
+            with patch.dict(tools._RPA_REPLAY, {"on": False}):
+                out = pdfops._lead_note(receipt, "替代文件")
+                self.assertIsInstance(out, kind)
+                self.assertEqual(out, "替代文件\n读取失败")
+            with patch.dict(tools._RPA_REPLAY, {"on": True}):
+                self.assertIs(pdfops._lead_note(receipt, "替代文件"), receipt)
+
     def test_transform_document_receipt_leads_with_note(self):
         from owlagent_engine import digest
 

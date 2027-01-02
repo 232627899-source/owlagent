@@ -49,6 +49,37 @@ class TestCapabilityPolicy(unittest.TestCase):
         policy.set_permit(base)
 
     # ── 路径 ──
+    def test_expired_chat_lease_needs_confirmation_and_retains_scope(self):
+        from owlagent_engine import capability_permit as cp
+        import time
+        import concurrent.futures
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            permit = {"expires_at": 1, "fs": {"enabled": True, "roots": [folder], "actions": ["read"]},
+                      "procs": {"enabled": True, "allowed": ["python"]}}
+            req = {"capabilityPermit": permit, "job_id": "original", "fileLease": "round"}
+            with mock.patch.object(cp, "_refresh_file_lease", return_value=(time.time() + 1800) * 1000) as renew:
+                cp.apply_capability_permit(req)
+                with concurrent.futures.ThreadPoolExecutor(max_workers=6) as workers:
+                    results = list(workers.map(lambda _: policy.check_path("read", root / "a.txt")[0], range(12)))
+                self.assertTrue(all(results))
+                renew.assert_called_once_with("original", "round")
+                self.assertFalse(policy.check_path("write", root / "a.txt")[0])
+                self.assertFalse(policy.check_path("read", root.parent / "b.txt")[0])
+                self.assertFalse(policy.check_proc(["python"])[0])
+                self.assertEqual(permit["expires_at"], 1)
+                cp.apply_capability_permit({"capabilityPermit": permit})
+                self.assertFalse(policy.check_path("read", root / "a.txt")[0])
+
+    def test_failed_or_invalid_renewal_cannot_grant_files(self):
+        from owlagent_engine import capability_permit as cp
+        req = {"capabilityPermit": {"expires_at": 1, "fs": {"enabled": True, "roots": ["."]}},
+               "job_id": "original", "fileLease": "key"}
+        for answer in (None, -50, "bad", float("inf"), TimeoutError("offline")):
+            cp.apply_capability_permit(req)
+            with mock.patch.object(cp, "_refresh_file_lease", side_effect=[answer]):
+                self.assertFalse(policy.check_path("read", "allowed-in-scope.txt")[0])
+
     def test_path_escape_and_out_of_root_write(self):
         root = tempfile.mkdtemp(prefix="oa_s03_")
         self.addCleanup(os.rmdir, root)

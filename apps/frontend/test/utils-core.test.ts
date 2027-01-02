@@ -37,7 +37,10 @@ check('已停止在最前', friendlyError('aborted by user').msg === '已停止�
 check('登录过期给「请重新登录」', friendlyError('未登录或登录已过期').msg.includes('重新登录'));
 check('模型通道回 401 给密钥提示、不让人去重新登录本产品', (() => { const m = friendlyError('401 session expired, unauthorized').msg; return m.includes('密钥') && !m.includes('重新登录'); })());
 check('网络断给网络提示', friendlyError('TypeError: Failed to fetch').msg.includes('网络'));
-check('超时给断点续接提示', friendlyError('Request timed out after 30s').msg.includes('断点'));
+check('通用超时请用户核对结果，不承诺自动续接', (() => {
+  const { msg } = friendlyError('Request timed out after 30s');
+  return msg.includes('核对已有结果') && !msg.includes('断点');
+})());
 check('限流给限流提示', friendlyError('429 Too Many Requests').msg.includes('限流'));
 check('地区限制给代理提示（不误导成密钥）', friendlyError('403 unsupported_country_region_territory').msg.includes('代理') || friendlyError('403 unsupported_country_region_territory').msg.includes('网络'));
 check('密钥失效给更新密钥提示（不点名哪家）', friendlyError('401 Invalid API key provided').msg.includes('密钥') && !friendlyError('401 Invalid API key provided').msg.includes('重新登录'));

@@ -110,3 +110,19 @@ test('关闭后返回的请求不再更新列表，也不重启轮询', async t 
   assert.equal(calls, 1);
   assert.equal(feed.kbTasks.value.length, 0);
 });
+
+test('繁体知识库后缀与任务状态跟随界面，保留自定义标题中的原字', async () => {
+  const { setUiLocale } = await import('../src/i18n/ui');
+  const { deriveKbType, kbStatusText } = mk();
+  try {
+    await setUiLocale('zh-TW', false);
+    assert.equal(deriveKbType('客戶服務知識庫'), '客戶服務');
+    assert.equal(deriveKbType('業務 · 知識手冊'), '業務');
+    assert.equal(deriveKbType('生产資料'), '生产');
+    assert.equal(deriveKbType('知識庫'), '銷售');
+    assert.equal(deriveKbType(''), '銷售');
+    assert.equal(kbStatusText('error'), '出錯');
+  } finally {
+    await setUiLocale('zh-CN', false);
+  }
+});

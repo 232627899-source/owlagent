@@ -1,6 +1,13 @@
 import type { Express } from 'express';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
+
+/** 对外仍声明空闲 5 秒。客户机恢复运行时，可能还没处理到关闭通知就发出下一条请求。
+ * 仅给已完成响应的空闲连接多留 20 秒，不延长读请求头、收包或等待模型的时限。 */
+export function createBackendHttpServer(app: Express): http.Server {
+  return http.createServer({ keepAliveTimeout: 5_000, keepAliveTimeoutBuffer: 20_000 }, app);
+}
 
 /** 服务可以早于网页启动。缺文件时仍保留 API，等入口和它引用的资源都可用再放行到静态服务。 */
 export async function waitForFrontend(app: Express, dist: string, render: () => string): Promise<boolean> {

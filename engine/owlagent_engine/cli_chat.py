@@ -429,10 +429,12 @@ def run_chat_payload(req: dict) -> None:
     #   ① 与下面聊天窗的自动补写层同吃 wordcount 那一把尺（绝不各写一份正则）；
     #   ② 交付口径记忆（T121）里长期写着的「不少于 N 字」经**同一入口**补进来——但它**只作文档链路的默认篇幅**，
     #      绝不参与聊天窗的自动补写判定（否则一句「今天几号」也会被逼着写一万字＝误触）。
-    _tgt_now = _wc.word_count_target(_user_texts)
+    from .agentthink import _strip_think
+    _plan_cont = req.get("plan_continuation") is True
+    _tgt_now, _pages_now, _already_written = _wc.draft_targets(user_messages, plan_continuation=_plan_cont)
     _tgt_mem = _wc.word_count_target([req.get("memory") or ""])
     _tools.set_word_target(_tgt_now or _tgt_mem)
-    _tools.set_page_target(_wc.page_count_target(_user_texts))
+    _tools.set_page_target(_pages_now)
     _tools.clear_doc_gap()  # 本轮差额账清零（一次性进程天然干净；常驻工作进程靠 roundreset + 这一处双保险）
     # "AI 自建定时任务"工具：仅网页对话开（payload.allow_scheduling），网关侧不开——避免无法落库却谎称已安排。
     _tools.set_scheduling(bool(req.get("allow_scheduling")))
@@ -619,7 +621,8 @@ def run_chat_payload(req: dict) -> None:
         #   收尾时 → 本轮自动关快通道、整轮用完整功能重跑——用户无感、无需重发，误判自愈。
         #   配套：快通道的收尾标记本身**不进对话**（尾部暂扣 24 字；判定升级就丢弃标记段，只留它前面那句人话）。
         # T115 轮末守卫账本：本轮到底有没有「实打实的产出」。只记类型、绝不记内容。
-        _seen = {"products": False, "tools": False, "error": "", "status": ""}
+        _seen = {"products": _plan_cont and req.get("plan_has_product") is True, "tools": False,
+                 "error": "", "status": "", "open_plan": False}
         from . import prompt as _prompt_mod
         from . import agenttextcall as _tcx  # 快通道里模型把工具调用写成文字＝这条要用工具（2026-09-26 云端微信真机）
         _answer_parts = []            # 模型吐出来的原始草稿（字数核对/空回合判定用）
@@ -627,6 +630,8 @@ def run_chat_payload(req: dict) -> None:
         _stripped_all = []            # 本轮就地清掉的套话短语（收尾如实报）
         _plain = _tools.is_fast_lane() == "plain"  # 后台纯文字加工：结果原样交回（见 set_fast_lane 那几行）
         _fast_lane_on = bool(req.get("fastLane")) and not _plain
+        from .toolheartbeat import hidden_stream_progress
+        _held_progress = hidden_stream_progress()
         _hold_mark = _fast_lane_on
         _tail = ""
         _held = []
@@ -636,6 +641,7 @@ def run_chat_payload(req: dict) -> None:
             """普通正文立即发。只保留可能跨块的标记、待判定的工具调用和待清洗的短语。"""
             nonlocal _tail
             if _held and not final:
+                _held_progress(s)
                 _held.append(s)  # 代码示例或工具参数可能很长，只在收尾时拼接一次
                 return
             if final:
@@ -689,21 +695,35 @@ def run_chat_payload(req: dict) -> None:
                         # 升级、补写、空答重试和成稿自查结束后，只发送最终一次完成事件。
                         _pending_done = ev
                         continue
-                    if not _hold_mark:
+                    if _t0 == "error" and _hold_mark:
+                        # 已完成的正文（包括跨分片暂扣的尾字）必须先于中断提示送达。
+                        # 未执行的升级标记、工具调用留在本轮，不能作为恢复后的回答。
+                        if _held:
+                            held = "".join(_held)
+                            if _prompt_mod.FAST_LANE_ESCALATION_MARK in held or _tcx.interrupted_call(held):
+                                _held.clear()
+                        _drain_tail()
+                    elif not _hold_mark:
                         _drain_tail()  # 正文先发完再发这个事件（次序不变·done 恒最后）
                     _t = ev.get("type")
                     if _t in ("file", "image", "video", "docs", "pending3d", "local_model_deploy"):
                         _seen["products"] = True
                     elif _t in ("tool", "tool_result"):
                         _seen["tools"] = True
+                    elif _t == "coding_plan" and isinstance(ev.get("steps"), list):
+                        # 与后端 openStepsOfPlan 保持一致。分批执行期间只更新进度，最后再核对全文。
+                        _seen["open_plan"] = any(
+                            isinstance(step, dict) and (step.get("status") or "") in ("", "pending", "doing", "unchecked")
+                            for step in ev["steps"]
+                        )
                     elif _t == "error":
-                        _seen["error"] = str(ev.get("error") or "")
+                        _seen["error"] = str(ev.get("error") or ev.get("reason") or "error")
                     elif _t == "status":
                         _seen["status"] = str(ev.get("text") or "")
                     _emit(ev)
 
         _pump_events()
-        if _fast_lane_on:
+        if _fast_lane_on and not _seen["error"]:
             _ans = "".join(_answer_parts)
             from .prompt import FAST_LANE_ESCALATION_MARK as _MARK
             if _MARK in _ans or _tcx.leaked(_ans):  # 以那句话收尾，或在结尾写出了工具调用（它本轮没有工具可用）→ 都是要完整功能
@@ -721,16 +741,25 @@ def run_chat_payload(req: dict) -> None:
                 _stripped_all.clear()
                 _hold_mark = False                       # 重跑即完整通道：事件前照常抢发正文
                 _pump_events()
-                _drain_tail()
-            else:
-                _drain_tail()  # 没升级：把暂扣的尾部照常补发（同样过一遍就地清洗）
-        else:
-            _drain_tail()
+        _drain_tail()
         # ★成品纪律·自动补写（T22·2026-09-03《升级优化方案》P1，用户真机痛点：「不少于10000字」同类叮嘱累计 64 次）：
         #   用户明确要了字数（不少于N字/至少N/N字以上），而本轮是**纯文本作答**（没出文件）且没写够 92% →
         #   自动追加一轮「从断点续写、写够为止」再交——不是拒绝、不是缩水、也不是注水（提示词层同步要求用内容撑字数）。
         #   守卫：出了文件（docx/pdf/pptx/xlsx/已生成）不掺和（成品在文件里，字数由文档链路负责）；最多补 2 轮防打转。
+        _sent_parts = 0
+
+        def _remember_reply():
+            # 每次补写只追加本段新交付的可见文字，早先段落已经在历史中。
+            nonlocal _sent_parts
+            section = _strip_think("".join(_emitted_parts[_sent_parts:]))
+            _sent_parts = len(_emitted_parts)
+            if section.strip() and (not user_messages or user_messages[-1].get("role") != "assistant"):
+                user_messages.append({"role": "assistant", "content": section})
+
         for _cont_round in range(0 if _plain else 2):  # 纯文字加工不补写：资料里恰好写着「不少于 N 字」不该把提炼稿撑长
+            # 字数或页数不足不代表可以重发失败的请求。每轮都要重新检查。
+            if _seen["error"]:
+                break
             # ★T125 文件字数/页数闭环（2026-09-05）：文件已出但**没写够/没够页** → 文档链路会在 wordcount 记一笔差额账。
             #   有账＝「从断点续写并入同一份」（绝不在聊天窗凑字、绝不另起一份、更绝不截断已交付的成品）——
             #   闭环的意思是**数出来不够就接着写**，不是数出来不够只报个数；补不齐才在回执里如实说还差多少。
@@ -743,27 +772,24 @@ def run_chat_payload(req: dict) -> None:
                     % (_gap.get("name") or "成品", _gap.get("target") or 0, _gap.get("unit") or "字",
                        _gap.get("actual") or 0, _gap.get("unit") or "字",
                        _gap.get("gap") or 0, _gap.get("unit") or "字"))})
-                _prev_doc_ans = "".join(_emitted_parts).strip()
-                if _prev_doc_ans and (not user_messages or user_messages[-1].get("role") != "assistant"):
-                    user_messages.append({"role": "assistant", "content": _prev_doc_ans})
+                _remember_reply()
                 user_messages.append({"role": "user", "content": _wc.continue_instruction(_gap)})
                 _pump_events()
                 _drain_tail()
                 continue
-            _tgt = _word_count_target(_user_texts)
+            if _seen["products"] or _seen["open_plan"]:
+                break  # 计划尚未完成，或文件已交付且没有差额。聊天里的短回执不能当成正文长度。
+            _tgt = _tgt_now
             if not (_tgt and _tgt >= 500):
                 break
-            _ans_all = "".join(_answer_parts)
+            _ans_all = _strip_think("".join(_emitted_parts))
             if any(_k in _ans_all for _k in (".docx", ".pdf", ".pptx", ".xlsx", "已生成", "已成稿", "文件已")):
                 break  # 本轮交付物是文件——字数由文档生成链路负责，不在这里逼聊天窗凑字
-            import re as _re_mod
-            _char_cnt = len(_re_mod.sub(r"\s", "", _ans_all))
-            if _char_cnt >= int(_tgt * 0.92):
+            _char_cnt = _already_written + _wc.plain_len(_ans_all)
+            if _char_cnt >= int(_tgt * _wc.SHORTFALL_RATIO):
                 break
             _emit({"type": "status", "text": "成稿约 %d 字、未到目标 %d 字，正在自动补写…（不重复已写内容，写够为止）" % (_char_cnt, _tgt)})
-            _prev_ans = "".join(_emitted_parts) or _ans_all
-            if _prev_ans and (not user_messages or user_messages[-1].get("role") != "assistant"):
-                user_messages.append({"role": "assistant", "content": _prev_ans})
+            _remember_reply()
             user_messages.append({
                 "role": "user",
                 "content": "继续把成稿写完：当前约 %d 字，目标 %d 字。直接从断点接着写正文——不要重复已写内容、不要道歉、不要解释你在做什么，用新内容把字数写够。" % (_char_cnt, _tgt),
@@ -775,7 +801,7 @@ def run_chat_payload(req: dict) -> None:
         #   仍然空 → 落一条诚实正文说清为什么没有，绝不给用户留一条空气泡（后端据此才有正文可权威落库）。
         #   四条不掺和：① 本轮已 emit 过 error（诚实错误已送达、前端已有重试入口，再补一句只是噪音）；
         #   ② 用户按了急停；③ 出了任何产物/工具事件；④ 正文够长（>_EMPTY_PROMISE_MAX 字）。
-        if not _plain and _is_empty_round("".join(_answer_parts), _seen) and not _seen["error"]:  # 纯文字加工交回空，由调用方自己的兜底接（重试 / 拼原文 / 回落）
+        if not _plain and not _seen["open_plan"] and _is_empty_round("".join(_answer_parts), _seen) and not _seen["error"]:  # 纯文字加工交回空，由调用方自己的兜底接（重试 / 拼原文 / 回落）
             _stopped = False
             try:
                 from . import csafety as _cs
@@ -785,9 +811,7 @@ def run_chat_payload(req: dict) -> None:
             if not _stopped:
                 _mark = len(_answer_parts)  # 只看补跑那一轮**自己**吐了什么（首轮那句空承诺不能算进来）
                 _emit({"type": "status", "text": "这轮没拿到结果，正在直接再要一次…"})
-                _empty_prev = "".join(_emitted_parts).strip()
-                if _empty_prev and (not user_messages or user_messages[-1].get("role") != "assistant"):
-                    user_messages.append({"role": "assistant", "content": _empty_prev})
+                _remember_reply()
                 user_messages.append({
                     "role": "user",
                     "content": "请直接给出结果——不要只回复「正在处理/稍候」之类的承诺，"
@@ -802,8 +826,8 @@ def run_chat_payload(req: dict) -> None:
         #   剩下**不能安全删**的（如「本章主要分析了……」整句旁白）与**用户自己声明**的禁用短语，
         #   这里如实报一句——绝不偷偷删用户的字（那是缩字数）、也绝不假装干净。
         try:
-            _final = "".join(_emitted_parts)
-            if not _plain and len(_final.strip()) >= 200:  # 只核对「成稿」，一两句轻量直答不掺和（不给短问答加噪音）；纯文字加工的结果不是给人看的成稿，尾注会混进知识库 / 摘要
+            _final = _strip_think("".join(_emitted_parts))
+            if not _seen["error"] and not _plain and len(_final.strip()) >= 200:  # 只核对「成稿」，一两句轻量直答不掺和（不给短问答加噪音）；纯文字加工的结果不是给人看的成稿，尾注会混进知识库 / 摘要
                 _left = _prompt_mod.scan_forbidden(_final, _forbidden_from_memory(req.get("memory")))
                 if _stripped_all or _left:
                     _bits = []
@@ -822,7 +846,7 @@ def run_chat_payload(req: dict) -> None:
         except Exception:  # noqa: BLE001 自查只是加分项，绝不连累交付
             pass
     except Exception as e:  # noqa: BLE001
-        # FatalModelTimeout（单次模型调用越过 300s 墙钟、API 慢到挂死，用户 2026-08-12「API 不稳定任务就失败」）：
+        # FatalModelTimeout（单次模型调用长时间没有有效进展、API 慢到挂死，用户 2026-08-12「API 不稳定任务就失败」）：
         #   urllib 线程无法保证取消，必须退出进程清掉遗留线程——发 recoverable_restart 告诉后端「这轮可整轮重跑」
         #   （定时任务据此自动重试），退出码 75＝EX_TEMPFAIL，与 cmd_knowledge_base 同口径。其余异常原样上抛、绝不吞。
         from . import digest as _digest_mod
@@ -851,7 +875,7 @@ def run_chat_payload(req: dict) -> None:
         # 回合收尾清场：本轮不管怎么结束（正常 / 异常 / SystemExit），绝不把还按着的修饰键、鼠标键留给用户。
         # 只在本轮真加载过执行层时才做——没操作过电脑的轮次零开销、绝不为此冷导入 cexec（首响加速）。
         _release_pressed_keys()
-    if _pending_done is not None:
+    if _pending_done is not None and not _seen["error"]:
         _emit(_pending_done)
 
 
@@ -868,7 +892,8 @@ def cmd_chat(_args: argparse.Namespace) -> None:
         fetchledger.sweep_stale()
     except Exception:  # noqa: BLE001
         pass
-    raw = sys.stdin.read()
+    from .capability_permit import delegated_pipe
+    raw = sys.stdin.readline() if delegated_pipe() else sys.stdin.read()
     try:
         req = json.loads(raw)
     except json.JSONDecodeError:

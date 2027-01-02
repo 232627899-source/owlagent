@@ -12,11 +12,16 @@ const {
   downloadImage, downloadSelectedImages, gallery, galleryBusy, galleryDone, galleryInvert, galleryList, galleryLoaded, gallerySel, gallerySelectAll, galleryTotal, lightbox, lightboxDim, lightboxNav, onGalleryCellClick, onLightboxLoad, openGallery, zipBusy, zipSelectedImages,
   overviewFiles,
   changesOverview,
+  overviewReadOnlyReason,
+  canRestoreOverview,
+  canRestoreSelection,
   closeFileDiff,
   convImages,
   copyDiffPath,
   copyImage,
   diffModal,
+  diffReadOnlyReason,
+  revertDiffFile,
   diffMode,
   diffNavCount,
   diffSideRows,
@@ -147,13 +152,14 @@ const diffStats = computed(() => {
               <button type="button" :class="{ on: diffMode === 'unified' }" @click="diffMode = 'unified'">统一</button>
               <button type="button" :class="{ on: diffMode === 'side' }" @click="diffMode = 'side'">并排</button>
             </span>
+            <span v-if="diffReadOnlyReason" class="ov-nobak">{{ diffReadOnlyReason }}</span>
             <button
-              v-if="diffModal.backup"
+              v-else-if="diffModal.backup"
               type="button"
               class="diff-tool-btn"
-              :disabled="revertingFiles.has(diffModal.target)"
+              :disabled="diffModal.loading || revertingFiles.has(diffModal.target)"
               title="把覆盖前备份恢复回原文件"
-              @click="revertFile(diffModal.target, diffModal.backup)"
+              @click="revertDiffFile"
             >{{ revertingFiles.has(diffModal.target) ? '还原中…' : (revertedFiles.has(diffModal.target) ? '✓ 已还原' : '↩ 还原') }}</button>
             <button class="diff-close" type="button" @click="closeFileDiff" aria-label="关闭" title="关闭（Esc）" v-html="ICONS.close"></button>
           </div>
@@ -210,7 +216,7 @@ const diffStats = computed(() => {
       </div>
     </Teleport>
     <Teleport to="body">
-      <div v-if="changesOverview.open" class="diff-backdrop" @click="changesOverview.open = false">
+      <div v-if="changesOverview.open" v-show="!diffModal.open" class="diff-backdrop" @click="changesOverview.open = false">
         <div class="diff-modal ov-modal" @click.stop>
           <div class="diff-head">
             <span class="diff-title">{{ changesOverview.scoped ? '本任务' : '本次对话' }}改动总览 · {{ overviewFiles.length }} 个文件</span>
@@ -221,7 +227,7 @@ const diffStats = computed(() => {
               <input
                 type="checkbox"
                 :checked="changesOverview.sel.has(f.path)"
-                :disabled="!f.backup || changesOverview.busy"
+                :disabled="changesOverview.busy || (!changesOverview.sel.has(f.path) && !canRestoreOverview(f.path, f.backup))"
                 @change="toggleOverviewSel(f.path)"
               />
               <span class="ov-op" aria-hidden="true" v-html="changeGlyph(f.op)"></span>
@@ -229,22 +235,26 @@ const diffStats = computed(() => {
               <span class="ov-path" :title="f.path">{{ f.path }}</span>
               <button v-if="f.op !== 'delete' && /\.html?$/i.test(f.path)" class="ov-act" type="button" @click.stop.prevent="previewHtml(f.path)" title="在内置浏览器里真打开这个网页">▶ 预览</button>
               <button v-if="f.backup" class="ov-act" type="button" @click.stop.prevent="openFileDiff(f.path, f.backup!)">⇄ 对比</button>
+              <span v-if="f.backup && overviewReadOnlyReason(f.path, f.backup)" class="ov-nobak">
+                {{ overviewReadOnlyReason(f.path, f.backup) }}
+              </span>
               <button
-                v-if="f.backup"
+                v-else-if="f.backup"
                 class="ov-act"
                 type="button"
-                :disabled="changesOverview.busy || revertingFiles.has(f.path)"
+                :disabled="!canRestoreOverview(f.path, f.backup)"
                 @click.stop.prevent="revertFile(f.path, f.backup!)"
                 title="把覆盖前备份恢复回原文件"
               >{{ revertingFiles.has(f.path) ? '还原中…' : (revertedFiles.has(f.path) ? '✓ 已还原' : '↩ 还原') }}</button>
               <button
-                v-if="f.backup2"
+                v-if="f.backup2 && !overviewReadOnlyReason(f.path, f.backup2, true)"
                 class="ov-act"
                 type="button"
-                :disabled="changesOverview.busy || revertingFiles.has(f.path)"
-                @click.stop.prevent="revertFile(f.path, f.backup2!)"
+                :disabled="!canRestoreOverview(f.path, f.backup2, true)"
+                @click.stop.prevent="revertFile(f.path, f.backup2!, true)"
                 title="还原到更早一版（覆盖前的上一代备份）"
               >↩ 还原到更早一版</button>
+              <span v-else-if="!f.backup && f.backup2" class="ov-nobak">{{ overviewReadOnlyReason(f.path, f.backup2, true) }}</span>
               <span v-else-if="!f.backup" class="ov-nobak">无备份</span>
             </label>
             <div v-if="!overviewFiles.length" class="diff-empty">没有可显示的文件改动</div>
@@ -254,7 +264,7 @@ const diffStats = computed(() => {
             <button
               class="ov-revert-all"
               type="button"
-              :disabled="!changesOverview.sel.size || changesOverview.busy"
+              :disabled="!canRestoreSelection"
               @click="revertSelectedFiles"
             >{{ changesOverview.busy ? '还原中…' : '↩ 批量还原所选' }}</button>
           </div>

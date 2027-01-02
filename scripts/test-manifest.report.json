@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-30T20:58:15.114Z",
+  "generatedAt": "2027-01-01T02:59:14.837Z",
   "baseline": {
-    "engineStd": 409,
+    "engineStd": 410,
     "engineLegacy": 6,
     "backendRoot": 25,
     "backendTest": 563,
-    "frontend": 124
+    "frontend": 125
   },
   "floor": {
     "engineStd": 133,
@@ -15,35 +15,35 @@
     "frontend": 1
   },
   "ratchet": {
-    "engineStd": 410,
+    "engineStd": 413,
     "engineLegacy": 6,
     "backendRoot": 25,
-    "backendTest": 563,
-    "frontend": 125
+    "backendTest": 567,
+    "frontend": 127
   },
   "counts": {
-    "engineStd": 410,
+    "engineStd": 413,
     "engineLegacy": 6,
     "backendRoot": 25,
-    "backendTest": 563,
+    "backendTest": 567,
     "backendTool": 35,
-    "frontend": 125
+    "frontend": 127
   },
-  "total": 1165,
+  "total": 1174,
   "byLevel": {
-    "ci": 1129,
+    "ci": 1138,
     "daily": 1,
     "tool": 35
   },
   "byRunner": {
-    "engine-discover": 410,
+    "engine-discover": 413,
     "legacy": 30,
     "none": 36,
-    "npm-test-glob": 447,
+    "npm-test-glob": 451,
     "e2e-parallel": 114,
     "verify": 1,
     "fault-tests": 1,
-    "frontend": 125,
+    "frontend": 127,
     "windows-native": 1
   },
   "coveredByRequired": [
@@ -197,6 +197,7 @@
     "apps/backend/test/jobs/scheduler-data-corruption.test.ts",
     "apps/backend/test/jobs/scheduler-fairness.test.ts",
     "apps/backend/test/jobs/scheduler-finalization-recovery.test.ts",
+    "apps/backend/test/jobs/scheduler-long.test.ts",
     "apps/backend/test/jobs/scheduler-priority.test.ts",
     "apps/backend/test/jobs/scheduler-refresh-nextrun.test.ts",
     "apps/backend/test/jobs/scheduler-stagger.test.ts",
@@ -383,6 +384,7 @@
     "apps/backend/test/unit/job-persist-retry.test.ts",
     "apps/backend/test/unit/job-persist-sweep.test.ts",
     "apps/backend/test/unit/job-stall-tree.test.ts",
+    "apps/backend/test/unit/job-stream.test.ts",
     "apps/backend/test/unit/journal-prune.test.ts",
     "apps/backend/test/unit/journal-think-apart.test.ts",
     "apps/backend/test/unit/kb-section-end.test.ts",
@@ -418,6 +420,7 @@
     "apps/backend/test/unit/log-noise.test.ts",
     "apps/backend/test/unit/logger-control-chars.test.ts",
     "apps/backend/test/unit/logger-error.test.ts",
+    "apps/backend/test/unit/long-jobs.test.ts",
     "apps/backend/test/unit/loop-watchdog.test.ts",
     "apps/backend/test/unit/macos-verification.test.mjs",
     "apps/backend/test/unit/master-data-corruption.test.ts",
@@ -556,6 +559,7 @@
     "apps/backend/test/unit/static-cache.test.ts",
     "apps/backend/test/unit/strbits.test.ts",
     "apps/backend/test/unit/studio-fair-gate.test.ts",
+    "apps/backend/test/unit/studio-queue-cancel.test.ts",
     "apps/backend/test/unit/studio-upload.test.ts",
     "apps/backend/test/unit/supervisor-archive.test.ts",
     "apps/backend/test/unit/supervisor-gate.test.mjs",
@@ -731,9 +735,11 @@
     "apps/frontend/test/sources-note.test.ts",
     "apps/frontend/test/speakrun.test.ts",
     "apps/frontend/test/stopped-badge.test.ts",
+    "apps/frontend/test/stream-long.test.ts",
     "apps/frontend/test/stream-recover.test.ts",
     "apps/frontend/test/studio-close-guard.test.ts",
     "apps/frontend/test/studio-oneclick-src.test.ts",
+    "apps/frontend/test/studio-tracker.test.ts",
     "apps/frontend/test/studioformat.test.ts",
     "apps/frontend/test/system-update.test.ts",
     "apps/frontend/test/systemFiles.test.ts",
@@ -853,6 +859,7 @@
     "engine/tests/test_cutout_dry_run.py",
     "engine/tests/test_deckgen.py",
     "engine/tests/test_deep_listing_suggestions.py",
+    "engine/tests/test_delegate_drafts.py",
     "engine/tests/test_delegate_task.py",
     "engine/tests/test_deliverable_no_think.py",
     "engine/tests/test_delivery_preference.py",
@@ -931,6 +938,7 @@
     "engine/tests/test_lingke_current.py",
     "engine/tests/test_lock_markers.py",
     "engine/tests/test_lock_reconciliation.py",
+    "engine/tests/test_long_continuation.py",
     "engine/tests/test_loop_breaker.py",
     "engine/tests/test_make_image_diffusion_overlay.py",
     "engine/tests/test_make_image_poster_copy.py",
@@ -1121,6 +1129,7 @@
     "engine/tests/test_stream_latency.py",
     "engine/tests/test_studio.py",
     "engine/tests/test_studio_cli.py",
+    "engine/tests/test_studio_queue.py",
     "engine/tests/test_subagent_isolation.py",
     "engine/tests/test_system_checkup_tool.py",
     "engine/tests/test_system_dirs_walks.py",
@@ -2693,6 +2702,15 @@
     },
     {
       "path": "apps/backend/test/jobs/scheduler-finalization-recovery.test.ts",
+      "suite": "backend",
+      "level": "ci",
+      "platform": "any",
+      "timeoutMs": 900000,
+      "module": "backend",
+      "runner": "npm-test-glob"
+    },
+    {
+      "path": "apps/backend/test/jobs/scheduler-long.test.ts",
       "suite": "backend",
       "level": "ci",
       "platform": "any",
@@ -4519,6 +4537,15 @@
       "runner": "npm-test-glob"
     },
     {
+      "path": "apps/backend/test/unit/job-stream.test.ts",
+      "suite": "backend",
+      "level": "ci",
+      "platform": "any",
+      "timeoutMs": 900000,
+      "module": "backend",
+      "runner": "npm-test-glob"
+    },
+    {
       "path": "apps/backend/test/unit/journal-prune.test.ts",
       "suite": "backend",
       "level": "ci",
@@ -4826,6 +4853,15 @@
     },
     {
       "path": "apps/backend/test/unit/logger-error.test.ts",
+      "suite": "backend",
+      "level": "ci",
+      "platform": "any",
+      "timeoutMs": 900000,
+      "module": "backend",
+      "runner": "npm-test-glob"
+    },
+    {
+      "path": "apps/backend/test/unit/long-jobs.test.ts",
       "suite": "backend",
       "level": "ci",
       "platform": "any",
@@ -6068,6 +6104,15 @@
     },
     {
       "path": "apps/backend/test/unit/studio-fair-gate.test.ts",
+      "suite": "backend",
+      "level": "ci",
+      "platform": "any",
+      "timeoutMs": 900000,
+      "module": "backend",
+      "runner": "npm-test-glob"
+    },
+    {
+      "path": "apps/backend/test/unit/studio-queue-cancel.test.ts",
       "suite": "backend",
       "level": "ci",
       "platform": "any",
@@ -7651,6 +7696,15 @@
       "runner": "frontend"
     },
     {
+      "path": "apps/frontend/test/stream-long.test.ts",
+      "suite": "frontend",
+      "level": "ci",
+      "platform": "any",
+      "timeoutMs": 120000,
+      "module": "frontend",
+      "runner": "frontend"
+    },
+    {
       "path": "apps/frontend/test/stream-recover.test.ts",
       "suite": "frontend",
       "level": "ci",
@@ -7670,6 +7724,15 @@
     },
     {
       "path": "apps/frontend/test/studio-oneclick-src.test.ts",
+      "suite": "frontend",
+      "level": "ci",
+      "platform": "any",
+      "timeoutMs": 120000,
+      "module": "frontend",
+      "runner": "frontend"
+    },
+    {
+      "path": "apps/frontend/test/studio-tracker.test.ts",
       "suite": "frontend",
       "level": "ci",
       "platform": "any",
@@ -8758,6 +8821,15 @@
       "runner": "engine-discover"
     },
     {
+      "path": "engine/tests/test_delegate_drafts.py",
+      "suite": "engine",
+      "level": "ci",
+      "platform": "any",
+      "timeoutMs": 600000,
+      "module": "engine",
+      "runner": "engine-discover"
+    },
+    {
       "path": "engine/tests/test_delegate_task.py",
       "suite": "engine",
       "level": "ci",
@@ -9452,6 +9524,15 @@
     },
     {
       "path": "engine/tests/test_lock_reconciliation.py",
+      "suite": "engine",
+      "level": "ci",
+      "platform": "any",
+      "timeoutMs": 600000,
+      "module": "engine",
+      "runner": "engine-discover"
+    },
+    {
+      "path": "engine/tests/test_long_continuation.py",
       "suite": "engine",
       "level": "ci",
       "platform": "any",
@@ -11153,6 +11234,15 @@
     },
     {
       "path": "engine/tests/test_studio_cli.py",
+      "suite": "engine",
+      "level": "ci",
+      "platform": "any",
+      "timeoutMs": 600000,
+      "module": "engine",
+      "runner": "engine-discover"
+    },
+    {
+      "path": "engine/tests/test_studio_queue.py",
       "suite": "engine",
       "level": "ci",
       "platform": "any",

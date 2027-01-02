@@ -34,3 +34,12 @@ test('带语言标记、或内容像代码的围栏 → 编程任务；报错栈
     assert.equal(r.signal, 'code-block-or-trace', t.slice(0, 40));
   }
 });
+
+test('繁體程式設計會選編程鏈，製作簡報和報告仍走一般對話', () => {
+  for (const text of ['請審查程式碼', '用 Python 讀取這份資料', '重構模組並執行單元測試', '請寫一個函式', '請幫我除錯']) {
+    assert.equal(classifyCodingTask(text).coding, true, text);
+  }
+  for (const text of ['請用三頁簡報介紹 Python', '寫一份關於 Java 的報告', '請製作一份試算表']) {
+    assert.equal(classifyCodingTask(text).coding, false, text);
+  }
+});

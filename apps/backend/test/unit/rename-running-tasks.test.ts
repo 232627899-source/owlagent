@@ -25,7 +25,7 @@ import { MaterialsTaskManager } from '../../src/materials/executor.js';
 import { MaterialsTaskStore } from '../../src/materials/store.js';
 import { ModelStore } from '../../src/models/store.js';
 import { ExecutionAttemptStore } from '../../src/runtime/execution-attempt.js';
-import { StudioJobsManager } from '../../src/studio/jobs.js';
+import { StudioJobsManager, StudioJobsStore } from '../../src/studio/jobs.js';
 
 let fakePid = 2_000_400_000; // 真机上不可能有的进程号
 
@@ -96,15 +96,17 @@ test('四种整理任务：在跑的都点得出名字；别人名下的不算�
   assert.equal(runningTasksReason('u', families), undefined, '引擎早没了、状态没人改的，不能把改名一直拦住');
 });
 
-test('视频成片、定时任务正在执行时也算在跑，做完就放行', (t) => {
+test('视频成片、定时任务正在执行时也算在跑，做完就放行', async (t) => {
   const root = tempRoot(t);
   const mine = (id: string) => ({ list: (u: string) => (u === 'u' ? [{ id }] : []) }) as never;
-  const studio = new StudioJobsManager(mine('v1'), undefined as never, undefined as never);
-  const inflight = Reflect.get(studio, 'inflight') as Set<string>;
+  const studio = new StudioJobsManager(new StudioJobsStore(root), { resolveRole: () => null } as never, undefined as never);
   assert.equal(studio.hasRunningOf('u'), false);
-  inflight.add('v1');
+  const film = studio.startTextVideo('u', 'w', 'p', { text: '交接说明' });
+  assert.ok('id' in film);
   assert.deepEqual([studio.hasRunningOf('u'), studio.hasRunningOf('别人'), studio.runningCount()], [true, false, 1]);
-  inflight.delete('v1');
+  studio.cancel('u', film.id, 'w');
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(studio.get('u', film.id, 'w')?.status, 'cancelled');
   assert.equal(studio.hasRunningOf('u'), false);
 
   const attempts = new ExecutionAttemptStore(root);

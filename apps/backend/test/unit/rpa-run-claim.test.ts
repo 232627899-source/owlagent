@@ -117,10 +117,25 @@ const running = async (): Promise<string[]> =>
 type Rec = { status?: string; not_started?: boolean; error?: string; steps?: unknown[]; chain?: Array<{ flow_id: string; flow_name: string; status: string; reason?: string }> };
 /** 流式执行最后推来的那份结果。 */
 const doneOf = (text: string): Rec => {
-  const ev = text.split('\n\n').filter(Boolean).map((f) => JSON.parse(f.replace(/^data: /, '')) as { type: string; run?: Rec }).at(-1)!;
+  // 慢机器上会收到保活注释。只解析数据帧，坏 JSON、缺失结果和尾部错误仍须让测试失败。
+  const ev = text.split(/\r?\n\r?\n/)
+    .map((frame) => frame.split(/\r?\n/).filter((line) => line.startsWith('data:'))
+      .map((line) => line.slice(5).replace(/^ /, '')).join('\n'))
+    .filter(Boolean)
+    .map((data) => JSON.parse(data) as { type: string; run?: Rec }).at(-1);
+  assert.ok(ev, text);
   assert.equal(ev.type, 'done', text);
-  return ev.run!;
+  assert.ok(ev.run, text);
+  return ev.run;
 };
+
+test('执行流：跳过首尾保活和注释，仍校验数据与最终结果', () => {
+  const done = 'data: {"type":"done","run":{"status":"ok"}}\r\n\r\n';
+  assert.deepEqual(doneOf(': ping\n\n: keep\r\n' + done + ': ping\n\n'), { status: 'ok' });
+  assert.throws(() => doneOf('data: invalid\n\n' + done), SyntaxError);
+  assert.throws(() => doneOf(': ping\n\n'), assert.AssertionError);
+  assert.throws(() => doneOf(done + 'data: {"type":"error"}\n\n'), assert.AssertionError);
+});
 /** 后端替这条流程补记的那条运行账。 */
 const recorded = (id: string): Rec => {
   const files = fs.readdirSync(calls).filter((n) => n.startsWith(`record-stopped.${id}.`));

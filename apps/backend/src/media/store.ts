@@ -8,6 +8,19 @@ import { ensureDir, resolveAppDataRoot } from '../config/paths.js';
 import { foldNameKey } from '../core/platform/fs-case.js';
 import { MediaStorage } from './storage.js';
 
+export interface ModelTransfer {
+  readonly file: string;
+  publish: (bytes: number, ext: string, mime: string, name: string, key: string) => Promise<string>;
+  close: () => Promise<void>;
+}
+
+async function digestFile(filename: string): Promise<string> {
+  const hash = createHash('sha256');
+  for await (const chunk of fs.createReadStream(filename)) hash.update(chunk);
+  return hash.digest('hex');
+}
+
+
 /** 单个上传文件大小上限（流式落盘，不进内存）。默认 4GB，容纳"几个 G 的视频"；可 env 覆盖。 */
 const DEFAULT_MAX_UPLOAD_BYTES = Number(process.env.OWLAGENT_MAX_UPLOAD_BYTES) || 4 * 1024 * 1024 * 1024;
 
@@ -318,6 +331,48 @@ export class MediaStore {
       }
     }
     return { files, bytes };
+  }
+
+  /** 给本机 3D 子进程独立的原始文件通道。回执只接收长度和类型，不信任外部路径。 */
+  async createModelTransfer(profileDir: string): Promise<ModelTransfer> {
+    const user = this.safeSeg(profileDir, 'default');
+    const home = path.join(this.root, user);
+    this.storage.ensure(home);
+    const stage = await fs.promises.mkdtemp(path.join(home, '.model-'));
+    const file = path.join(stage, 'output.bin');
+    const publish = async (bytes: number, ext: string, mime: string, name: string, key: string) => {
+      const st = await fs.promises.lstat(file);
+      if (!st.isFile() || st.nlink !== 1 || st.size !== bytes || !bytes || bytes > 800 * 1024 * 1024)
+        throw new Error('模型文件不完整，已停止交付');
+      const cat = this.category(mime);
+      const dir = path.join(home, cat);
+      this.storage.ensure(dir);
+      const suffix = ext.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'bin';
+      const diskName = 'task-' + createHash('sha256').update(key).digest('hex').slice(0, 32) + '.' + suffix;
+      const target = path.join(dir, diskName);
+      try {
+        // 同一存储盘直接发布完整文件，避免复制数百 MB 并占用事件循环。
+        await fs.promises.link(file, target);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+          const prior = await fs.promises.lstat(target);
+          if (!prior.isFile() || prior.size !== bytes || await digestFile(target) !== await digestFile(file))
+            throw new Error('幂等保存键已对应不同文件，已拒绝覆盖');
+        } else {
+          // 不支持硬链接的卷沿用独占占位、同卷重命名的交付方式。
+          const handle = await fs.promises.open(target, 'wx');
+          await handle.close();
+          try { await fs.promises.rename(file, target); }
+          catch (e) {
+            await fs.promises.unlink(target).catch(() => {});
+            throw this.storage.writeError(e);
+          }
+        }
+      }
+      this.writeFileMetadata(dir, diskName, suffix, name);
+      return '/api/media/' + user + '/' + cat + '/' + diskName;
+    };
+    return { file, publish, close: () => fs.promises.rm(stage, { recursive: true, force: true, maxRetries: 3 }) };
   }
 
   /**

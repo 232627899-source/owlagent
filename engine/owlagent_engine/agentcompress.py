@@ -14,6 +14,7 @@ agent.py 顶部原样再导出（两个循环调用面与既有测试直读零�
   ③ **阈值随窗口只涨不缩**：推断档与现状 80000/30000 取 max（绝不比现状更早压缩）；只有用户/部署显式配了窗口才照配
      （小窗模型上不早压＝直接吃接口上下文溢出、能力归零，照配才是保住能力那条路）。
 """
+from .agentnotes import HandoffNote, InternalNote, WorkNote
 import json
 import os
 import re
@@ -234,7 +235,7 @@ def _openai_msg_len(m):
 # ============== 归档摘要（被裁的往返压成一条可读摘要，全文落盘可回读）==============
 
 
-class _ArchiveNote(dict):
+class _ArchiveNote(InternalNote):
     """只在本轮消息列表里标识归档。JSON 仍是普通消息，不靠用户或工具能写出的前缀判别。"""
     requests = ()
 
@@ -433,7 +434,7 @@ def _archive_note(dropped, n_rounds, path, *, requests=(), pinned=(), cap=_ARCHI
     for rec in reversed(dropped):
         if remaining < 16:
             break
-        if id(rec) in pinned or (rec.get("role") == "user" and _is_real_user_anthropic(rec)):
+        if isinstance(rec, InternalNote) or id(rec) in pinned or (rec.get("role") == "user" and _is_real_user_anthropic(rec)):
             continue  # 已保留的原文、用户摘录和工具截图不再重复列入
         line = _round_digest(rec)
         if line:
@@ -444,7 +445,7 @@ def _archive_note(dropped, n_rounds, path, *, requests=(), pinned=(), cap=_ARCHI
 
 def _is_real_user_openai(m):
     """openai：真实用户消息＝role=user（该通道的工具结果 role=tool，天然不混）。"""
-    if m.get("role") != "user":
+    if m.get("role") != "user" or isinstance(m, InternalNote):
         return False
     content = m.get("content")
     if isinstance(content, list) and len(content) > 1:
@@ -457,7 +458,7 @@ def _is_real_user_openai(m):
 
 def _is_real_user_anthropic(m):
     """anthropic：真实用户消息＝role=user 且 content 块里**没有** tool_result（含 tool_result 的是工具回灌，不算）。"""
-    if m.get("role") != "user":
+    if m.get("role") != "user" or isinstance(m, InternalNote):
         return False
     c = m.get("content")
     if isinstance(c, list):
@@ -553,8 +554,11 @@ def _compress(messages, size_of, is_real, archive_errors, meter=None, force_leve
 
     dropped = clean[head:cut]
     pin = _pin_of(clean, is_real)
+    # 续轮、换家会在末尾补一条工作记录。用户最近的真实要求与最新进展需要分别保留。
+    progress = next((m for m in reversed(clean) if isinstance(m, WorkNote)), None)
+    handoff = next((m for m in reversed(clean) if isinstance(m, HandoffNote)), None)
     pinned = [m for m in dropped
-              if m is pin or (_is_volatile_carrier(m) and is_real(m)) or m.get("role") in ("system", "developer")]
+              if m is pin or m is progress or m is handoff or (_is_volatile_carrier(m) and is_real(m)) or m.get("role") in ("system", "developer")]
     if len(dropped) == len(pinned):
         return messages
     # 大体积固定前缀或最后一轮把阈值撑满时，裁掉几个短句反而会让归档说明更长。
@@ -579,8 +583,9 @@ def _compress(messages, size_of, is_real, archive_errors, meter=None, force_leve
         meter.reset()
     front = clean[:head] + pinned
     # 最新补充早于一长串工具回执时也应排在旧摘录之后。再次压缩时它可能已经在 head 里。
-    if front and front[-1] is pin and any(is_real(m) for m in front[:-1]):
-        front.insert(-1, note)
+    pin_at = next((i for i, m in enumerate(front) if m is pin), -1)
+    if pin_at > 0 and any(is_real(m) for m in front[:pin_at]):
+        front.insert(pin_at, note)
     else:
         front.append(note)
     return front + clean[cut:]

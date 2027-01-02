@@ -15,7 +15,6 @@ import { fileURLToPath } from 'node:url';
 import { copyDirSync } from '../../src/core/copy-dir.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
-const sh = process.platform === 'win32';
 
 /** 门禁真正要读的最小面（其余文件对判定毫无影响，拷了只是拖慢）。 */
 const FIXTURE_FILES = [
@@ -44,7 +43,7 @@ const FIXTURE_DIRS = ['apps/backend/src'];
 const fixtures: string[] = [];
 
 function makeFixture(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'owl-gates-fx-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'owl gates-fx-'));
   fixtures.push(dir);
   for (const rel of FIXTURE_DIRS) {
     const src = path.join(root, rel);
@@ -63,7 +62,7 @@ function makeFixture(): string {
 
 function runGates(fxRoot?: string) {
   const args = ['scripts/source-gates.mjs', ...(fxRoot ? ['--root', fxRoot] : [])];
-  return spawnSync('node', args, { cwd: root, encoding: 'utf8', shell: sh });
+  return spawnSync(process.execPath, args, { cwd: root, encoding: 'utf8', shell: false, windowsHide: true });
 }
 
 function writeFx(dir: string, rel: string, text: string): void {

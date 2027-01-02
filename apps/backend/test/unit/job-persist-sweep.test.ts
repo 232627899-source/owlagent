@@ -235,3 +235,73 @@ test('P1-10 过期记录对账失败保留唯一 NDJSON，成功后才允许清�
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('断电截断半行时能接着读，偏移不跳位，再启动不重复追加中断说明', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'owl-jobs-torn-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'torn.ndjson');
+  fs.writeFileSync(file, [
+    JSON.stringify({ __meta__: { id: 'torn', username: 'u', convId: 'c', assistantAt: 1700000123456 } }),
+    JSON.stringify({ type: 'delta', text: '已完成的前半段' }),
+    '{"type":"delta","text":"断',
+  ].join('\n'));
+  const read = () => scanPersistedDir(dir, 10).jobs[0];
+  const first = read();
+  const frames = first.lines.map(line => JSON.parse(line));
+  assert.equal(frames[0].text, '已完成的前半段');
+  assert.equal(frames[1].type, 'status', '损坏帧也保留一个偏移量');
+  assert.equal(frames.at(-1).type, 'end');
+  assert.equal(frames.filter(f => f.type === 'end').length, 1);
+  assert.equal(first.assistantAt, 1700000123456);
+  const length = fs.statSync(file).size;
+  assert.deepEqual(read().lines, first.lines);
+  assert.equal(fs.statSync(file).size, length);
+});
+
+test('回复正文里的 __ack__ 不是送达回执，启动扫描和每小时清理使用相同规则', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'owl-ack-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const events = [{ type: 'delta', text: '__ack__' }, { type: 'status', __ack__: 1, text: '运行中' }];
+  const file = writeJob(dir, 'not-acked', { events, ageMs: 2 * DAY });
+  assert.deepEqual(sweepPersistedDir(dir).removed, []);
+  const scan = scanPersistedDir(dir, 1);
+  assert.equal(scan.jobs.length, 1);
+  assert.equal(scan.jobs[0].ackedEnd, false);
+  assert.equal(scan.jobs[0].lines.length, 3);
+  assert.equal(fs.existsSync(file), true);
+});
+
+test('在途任务的留档即使时间异常也不做中断修复和删除', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'owl-live-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = writeJob(dir, 'running', { ageMs: 9 * DAY });
+  const before = fs.statSync(file);
+  const reads = t.mock.method(fs, 'readFileSync');
+  assert.deepEqual(sweepPersistedDir(dir, Date.now(), () => true, id => id === 'running').removed, []);
+  assert.equal(reads.mock.calls.some(call => call.arguments[0] === file), false);
+  const after = fs.statSync(file);
+  assert.equal(after.size, before.size);
+  assert.equal(after.mtimeMs, before.mtimeMs);
+});
+
+test('已返回结果后、正式会话写入前重启，带回原回复时间和实际模型，不采信多余字段', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'owl-model-recovery-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const conv = new ConversationStore(dir);
+  const jobs = path.join(dir, 'chat-jobs');
+  fs.mkdirSync(jobs);
+  const replyModel = { provider: '业务服务', model: 'test-vision', fallback: true };
+  const data = [
+    { __meta__: { id: 'end', username: 'alice', workspaceKey: 'a', convId: 'c', assistantAt: 1700000123456 } },
+    { type: 'delta', text: '答复' },
+    { type: 'end', replyModel: { ...replyModel, extra: 'drop' } },
+  ];
+  fs.writeFileSync(path.join(jobs, 'end.ndjson'), data.map(o => JSON.stringify(o, null, 0).replaceAll('":', '": ')).join('\n'));
+  const scan = scanPersistedDir(jobs, 10, realReconcile(conv));
+  assert.equal(scan.interrupted, 0);
+  assert.equal(scan.jobs[0].lines.at(-1), JSON.stringify({ type: 'end', replyModel }));
+  const msg = conv.getOne('a', 'c')?.messages[0];
+  assert.equal(msg?.at, 1700000123456);
+  assert.deepEqual(msg.replyModel, replyModel);
+  assert.equal(conv.getOne('b', 'c'), undefined);
+});

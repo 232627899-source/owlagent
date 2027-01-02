@@ -175,23 +175,23 @@ export function useSkillBackups(deps: SkillBackupsDeps, api?: SkillBackupsApi) {
   function originLabel(b: { origin?: SkillBackup['origin']; reason?: string }): string {
     switch (b.origin) {
       case 'manual-edit':
-        return '手动编辑前的版本';
+        return uiText('手动编辑前的版本');
       case 'import-overwrite':
-        return '导入覆盖前的版本';
+        return uiText('导入覆盖前的版本');
       case 'role-copy':
-        return '复制覆盖前的版本';
+        return uiText('复制覆盖前的版本');
       case 'admin-dispatch':
-        return '管理员下发覆盖前的版本';
+        return uiText('管理员下发覆盖前的版本');
       case 'rollback':
-        return '回滚前的版本';
+        return uiText('回滚前的版本');
       case 'knowledge-sync':
-        return '知识库同步刷新前的版本';
+        return uiText('知识库同步刷新前的版本');
       case 'evolve':
         // FR5 自我进化·确认闸：你点「确认应用」自我进化（删过宽/脏触发词）之前的版本，随时可回滚。
-        return '自我进化优化前的版本';
+        return uiText('自我进化优化前的版本');
       case 'chat-update':
         // AI 经对话再存同名技能时更新了这一份（不再多存一份）——这是更新之前的样子，随时可回滚。
-        return '经对话更新前的版本';
+        return uiText('经对话更新前的版本');
       default:
         // 旧数据：reason 可能是机器串 'overwrite-import'，或已是人话；都给出可读兜底。
         return b.reason === 'overwrite-import' || !b.reason ? uiText('导入覆盖前的版本') : b.reason;

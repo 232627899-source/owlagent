@@ -20,12 +20,40 @@ export interface KnowledgeGrant extends KnowledgeScope {
 const GRANT_TTL_MS = 6 * 60 * 60_000;
 const MAX_GRANTS = 5000;
 const grants = new Map<string, KnowledgeGrant>();
+// 长对话只保护确实绑定本次作业的检索票。普通票继续遵守原来的过期时间。
+type OwnerState = boolean | 'paused';
+const live = new WeakMap<KnowledgeGrant, () => OwnerState>();
+
+function ownerState(g: KnowledgeGrant): OwnerState {
+  try {
+    const state = live.get(g)?.();
+    return state === 'paused' ? state : state === true;
+  } catch { return false; }
+}
+
+export function bindActiveKnowledgeGrant(
+  id: string | undefined, account: string, workspace: string, active: () => OwnerState, now = Date.now(),
+): (() => void) | undefined {
+  if (!id) return;
+  const grant = grants.get(id);
+  if (!grant || grant.expiresAt <= now || live.has(grant) ||
+      grant.account !== account || grant.workspaceKey !== workspace || grant.channel !== 'web') return;
+  live.set(grant, active);
+  return () => {
+    live.delete(grant);
+    if (grants.get(id) === grant) grants.delete(id);
+  };
+}
+
 
 function sweep(now: number): void {
-  for (const [id, g] of grants) if (g.expiresAt <= now) grants.delete(id);
+  for (const [id, g] of grants) if (g.expiresAt <= now && ownerState(g) === false) grants.delete(id);
   // 仍超封顶（极端高并发）：按签发先后淘汰最老的——最老的多半早已跑完
   if (grants.size > MAX_GRANTS) {
-    const ids = [...grants.entries()].sort((a, b) => a[1].issuedAt - b[1].issuedAt).slice(0, grants.size - MAX_GRANTS).map(([id]) => id);
+    const ids = [...grants.entries()]
+      .map(([id, g]) => ({ id, active: ownerState(g) !== false, issued: g.issuedAt }))
+      .sort((a, b) => Number(a.active) - Number(b.active) || a.issued - b.issued)
+      .slice(0, grants.size - MAX_GRANTS).map(({ id }) => id);
     for (const id of ids) grants.delete(id);
   }
 }
@@ -43,7 +71,9 @@ export function resolveKnowledgeGrant(id: unknown, now: number = Date.now()): Kn
   if (typeof id !== 'string' || !/^[0-9a-f]{48}$/.test(id)) return undefined;
   const g = grants.get(id);
   if (!g) return undefined;
-  if (g.expiresAt <= now) {
+  const state = live.has(g) ? ownerState(g) : g.expiresAt > now;
+  if (state === 'paused') return undefined;
+  if (!state) {
     grants.delete(id);
     return undefined;
   }

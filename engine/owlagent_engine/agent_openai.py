@@ -2,6 +2,7 @@ import json
 import urllib.request
 
 from .execution_state import StreamReply
+from .toolheartbeat import hidden_stream_progress
 from .requestcache import request_bytes
 
 
@@ -78,6 +79,7 @@ def _one_openai_call(url, api_key, model, messages, allow_tools=True, temperatur
         agentturn.mark_answer_started()
         return evs + [{"type": "text", "text": d}]
 
+    hidden = hidden_stream_progress()
     with resp, StreamReply(_state) as reply:
         for raw in _net_guard(resp):
             line = raw.decode("utf-8", "replace").strip()
@@ -117,9 +119,11 @@ def _one_openai_call(url, api_key, model, messages, allow_tools=True, temperatur
             c = delta.get("content")
             if c:
                 _timer.first()
-                c = _hold.feed(c)
-                if c:
-                    yield from _vis(c)
+                visible = _hold.feed(c)
+                if visible:
+                    yield from _vis(visible)
+                else:
+                    hidden(c)
             tcs = delta.get("tool_calls") or []
             if tcs:
                 _timer.first()
@@ -138,6 +142,7 @@ def _one_openai_call(url, api_key, model, messages, allow_tools=True, temperatur
                     slot["name"] = fn["name"]
                 if fn.get("arguments"):
                     slot["arguments"].append(fn["arguments"])
+                    hidden(fn["arguments"])
         _fl = _hold.finish(bool(acc))
         if _fl:
             yield from _vis(_fl)

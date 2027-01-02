@@ -5,7 +5,7 @@ import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { apiGet, apiPost } from '../api/client';
 import { historyHeaders } from '../utils/conversationHistory';
 import { stepIcon, stepLabel } from '../utils/chatfmt'; // 步骤计划那几行的状态图标和说法：别在这儿另造一套
-import { modelCallText, toolTimesText } from '../utils/journalfmt'; // 「模型调用」「工具耗时」写成人话（首字 / 共多久 / 工具各花多久·2026-09-25 自检 F-22）
+import { journalSource, journalSourceLabel, modelCallText, toolTimesText } from '../utils/journalfmt'; // 「模型调用」「工具耗时」写成人话（首字 / 共多久 / 工具各花多久·2026-09-25 自检 F-22）
 import { ICONS } from '../utils/icons';
 
 /**
@@ -58,14 +58,17 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onEsc, true));
 
 const sources = computed(() => {
   const set = new Map<string, number>();
-  for (const ev of events.value) set.set(ev.source || ev.kind || '其它', (set.get(ev.source || ev.kind || '其它') || 0) + 1);
+  for (const ev of events.value) {
+    const source = journalSource(ev);
+    set.set(source, (set.get(source) || 0) + 1);
+  }
   return [...set.entries()].sort((a, b) => b[1] - a[1]);
 });
 const shown = computed(() => {
   let list = events.value;
-  if (activeSource.value) list = list.filter((e) => (e.source || '') === activeSource.value);
+  if (activeSource.value) list = list.filter((e) => journalSource(e) === activeSource.value);
   const kw = q.value.trim().toLowerCase();
-  if (kw) list = list.filter((e) => JSON.stringify(e).toLowerCase().includes(kw));
+  if (kw) list = list.filter(e => journalSourceLabel(journalSource(e)).toLowerCase().includes(kw) || JSON.stringify(e).toLowerCase().includes(kw));
   // 会话日志最新的在上；运行过程（只读模式）按发生顺序从上往下读——回看一次运行，先开跑、后收尾才顺。
   //   只读模式留最近 2000 条（单跑日志本就有 512KB 上限；收尾与「没记下 N 条」的截断说明都在末尾，绝不被截掉）。
   return readonlyView.value ? list.slice(-2000) : list.slice(-800).reverse();
@@ -132,7 +135,7 @@ async function fork(): Promise<void> {
         <button v-if="!readonlyView" class="fork" title="复制对话和日志，保留当前对话" :disabled="forking || !events.length" @click="fork">{{ forking ? '分叉中…' : '分叉对话' }}</button>
       </div>
       <div v-if="activeSource" class="filter-on">
-        只看「{{ activeSource }}」 <button class="mini" @click="activeSource = ''">看全部</button>
+        只看「{{ journalSourceLabel(activeSource) }}」 <button class="mini" @click="activeSource = ''">看全部</button>
       </div>
       <p v-if="err" class="err">{{ err }}</p>
       <div v-if="loading" class="empty">读取中…</div>
@@ -153,12 +156,12 @@ async function fork(): Promise<void> {
             class="src" :aria-pressed="activeSource === name"
             :class="{ on: activeSource === name }"
             @click="activeSource = activeSource === name ? '' : name"
-          >{{ name }}（{{ n }}）</button>
+          >{{ journalSourceLabel(name) }}（{{ n }}）</button>
         </div>
         <div class="stream">
           <div v-for="({ e, plan }, i) in rows" :key="e.seq || i" class="ev">
             <div class="ev-head">
-              <span class="ev-kind">{{ e.source || e.kind }}</span>
+              <span class="ev-kind">{{ journalSourceLabel(journalSource(e)) }}</span>
               <span class="ev-ts">{{ fmt(e.ts) }}</span>
             </div>
             <div v-if="plan" class="ev-body">

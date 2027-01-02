@@ -1667,7 +1667,11 @@ test('源码门禁·四类即时对话入口必须共用同一道闸（防有人
   // ②③④ 接口服务 / 外部通道 / 定时任务：必须经 acquireEngineSlot 排队拿名额（外部通道的闸在 engine-chat.ts——2026-08-30 驱动族拆出·闸随族走）
   for (const p of ['../src/apiservice/routes.ts', '../src/channels/engine-chat.ts', '../src/jobs/executor.ts']) {
     const s = read(p);
-    assert.ok(/acquireEngineSlot\(/.test(s), `${p} 应经 acquireEngineSlot 过共享闸（并入同一名额池）`);
+    const queued = p.includes('/channels/');
+    const acquire = queued ? /withFairSlot\(sharedEngineGate\(\), convKey/ : /acquireEngineSlot\(/;
+    assert.match(s, acquire, p + ' 必须按账号共用引擎名额池');
+    // withFairSlot 的归还与取消另有长任务真实进程回归，覆盖排队、退避和副作用。
+    if (queued) continue;
     assert.ok(/finally\s*\{[\s\S]*?release\(\)/.test(s), `${p} 必须在 finally 里归还名额（永不泄漏、永不死锁）`);
   }
 });
@@ -1870,7 +1874,7 @@ test('方案卡：首发+重连双路注册 onPlans，且卡片在工作台容�
   assert.ok(plansBranch.includes('obj.steps') && plansBranch.includes('steps,'), 'consumeSSE plans 分支必须透传 steps 多步负载（绝不掐字段）');
   // ④未知事件类型零丢失（升级方案 4.1「界面静默忽略」收口·2026-08-22）：dispatch 链末尾必须有留痕分支——
   //   引擎/后端加了新事件而前端没跟上时，每种类型控制台告警一次（带字段轮廓），绝不无声吞掉。
-  assert.match(chatApi, /obj\.type === 'end'\)\s*\{[^{}]*ended = true;\s*\}\s*else if \(obj\.type\)/, 'consumeSSE 结束分支标记结束后必须紧接未知类型兜底分支');
+  assert.match(chatApi, /obj\.type === 'end'\)\s*\{[^{}]*return true;\s*\}\s*else if \(obj\.type\)/, 'consumeSSE 收到结束帧立即返回，之后必须紧接未知类型兜底分支');
   assert.ok(/unknownSseTypes[\s\S]{0,300}?console\.warn/.test(chatApi), '未知事件类型必须每种告警一次留痕（用户无感·排障有据）');
 });
 

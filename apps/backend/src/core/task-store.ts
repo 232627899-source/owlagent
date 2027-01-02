@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createLogger } from './logger.js';
-import { isBusyError, isDiskFull, readJsonSafe, writeJsonAtomic } from './safe-store.js';
-import { readReferenceJson, referenceArray, referenceObject, referenceUrl } from '../cleanup/reference-store.js';
+import { isBusyError, isDiskFull, writeJsonAtomic } from './safe-store.js';
+import { referenceArray, referenceObject, referenceUrl } from '../cleanup/reference-store.js';
 
 const log = createLogger('task-store');
 
@@ -14,6 +14,7 @@ export interface StoredTask {
   message?: string;
   error?: string;
   updatedAt: number;
+  createdAt?: number;
 }
 
 interface TaskFileStore<T> {
@@ -39,51 +40,105 @@ process.on('exit', () => {
 export abstract class JsonTaskStore<T extends StoredTask> {
   protected readonly file: string;
   protected readonly maxTasks: number;
-  /** 没写进盘的改动，按任务号留在内存里：读的时候盖上去，写得进了一起落盘。 */
-  private readonly unsaved = new Map<string, Partial<T>>();
-  /** 为什么写不进，给用户看的。 */
+  /** 按属主和任务号合并未写入的改动。只有对应记录确实写入后才能清理它的断点。 */
+  private readonly unsaved = new Map<string, {
+    id: string; username: string; change: Partial<T>; afterSave: Array<() => void>;
+  }>();
   private trouble = '';
-  /** 有没写进盘的，隔一会儿再写一次，不用等人打开面板。 */
   private retry: ReturnType<typeof setInterval> | undefined;
-  /** 等记录写进盘才能做的收尾，见 whenSaved。 */
-  private afterSave: Array<() => void> = [];
+  private seen = false;
+  private readWarning = false;
 
   constructor(appDataRoot: string, filename: string, maxTasks = 50) {
     this.file = path.join(appDataRoot, filename);
     this.maxTasks = maxTasks;
   }
 
-  protected load(): TaskFileStore<T> {
-    const d = readJsonSafe<TaskFileStore<T>>(this.file, { users: {} });
-    d.users ||= {};
-    if (this.unsaved.size) for (const t of Object.values(d.users).flat()) Object.assign(t, this.unsaved.get(t.id));
+  private key(username: string, id: string): string {
+    return JSON.stringify([username, id]);
+  }
+
+  /** 首次使用才允许缺少文件。写入、补存和清理都依据一次读取的同一份有效快照。 */
+  protected load(mustExist = false, applyPending = true): TaskFileStore<T> {
+    let d: TaskFileStore<T>;
+    try {
+      d = JSON.parse(fs.readFileSync(this.file, 'utf8')) as TaskFileStore<T>;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT' && !mustExist && !this.seen && !this.unsaved.size) {
+        return { users: Object.create(null) as Record<string, T[]> };
+      }
+      if (e instanceof SyntaxError) throw new Error('任务记录不完整，已保留原文件，暂时无法读写。', { cause: e });
+      throw e;
+    }
+    const invalid = () => new Error('任务记录格式异常，已保留原文件，暂时无法读写。');
+    if (!d?.users || typeof d.users !== 'object' || Array.isArray(d.users)) throw invalid();
+    Object.setPrototypeOf(d.users, null);
+    for (const [username, list] of Object.entries(d.users)) {
+      if (!username || !Array.isArray(list)) throw invalid();
+      const ids = new Set<string>();
+      for (const task of list) {
+        if (!task || typeof task.id !== 'string' || !task.id.trim() || ids.has(task.id)
+          || task.username !== username || typeof task.status !== 'string' || !task.status) throw invalid();
+        ids.add(task.id);
+        if (applyPending && this.unsaved.size) {
+          const pending = this.unsaved.get(this.key(username, task.id));
+          if (pending) Object.assign(task, pending.change);
+        }
+      }
+    }
+    this.seen = true;
+    this.readWarning = false;
     return d;
   }
-  /** retries：文件被占用时重试几次，每次都会让整个后台停下来等。不给就按默认的，最多停一秒多。 */
-  protected save(d: TaskFileStore<T>, retries?: number): void {
-    writeJsonAtomic(this.file, d, { retries, dropTmp: true });
-    this.unsaved.clear();
+
+  private stopRetryIfSaved(): void {
+    if (this.unsaved.size) return;
     clearInterval(this.retry);
     this.retry = undefined;
     unsavedStores.delete(this.flush);
-    for (const fn of this.afterSave.splice(0)) fn();
   }
+
+  protected save(d: TaskFileStore<T>, retries?: number): void {
+    writeJsonAtomic(this.file, d, { retries, dropTmp: true });
+    this.seen = true;
+    if (!this.unsaved.size) return;
+    const callbacks: Array<() => void> = [];
+    for (const [key, pending] of this.unsaved) {
+      if (!d.users[pending.username]?.some((t) => t.id === pending.id)) continue;
+      callbacks.push(...pending.afterSave);
+      this.unsaved.delete(key);
+    }
+    this.stopRetryIfSaved();
+    for (const fn of callbacks) this.runCleanup(fn);
+  }
+
   private readonly flush = (): void => {
-    if (!this.knownIds()) return; // 文件没了、坏了或者读不出来：这时写，会拿一份空的盖上去
     try {
-      this.save(this.load(), 0);
+      const d = this.load(true);
+      for (const { username, id } of this.unsaved.values()) {
+        if (d.users[username]?.some((t) => t.id === id)) {
+          this.save(d, 0);
+          break;
+        }
+      }
     } catch {
-      /* 还是写不进，下次再试 */
+      // 临时失联或记录不完整时不改原文件，也不提前清断点。
     }
   };
 
-  /** 这个任务的改动写进盘之后才做 fn，已经写进去了就马上做。删断点这类事要等记账成功：账没记上、断点又没了，重启后只能从头再来。 */
-  whenSaved(id: string, fn: () => void): void {
-    if (this.unsaved.has(id)) this.afterSave.push(fn);
-    else fn();
+  private runCleanup(fn: () => void): void {
+    try { fn(); }
+    catch (e) { log.warn('任务已保存，收尾操作未完成', e); }
   }
 
-  /** 读出归一（补老记录缺省字段之类）；默认原样。list/get/findById 走这里；unfinished/patch 保持库内原样。 */
+  whenSaved(id: string, fn: () => void, username?: string): void {
+    const pending = username === undefined
+      ? [...this.unsaved.values()].find((item) => item.id === id)
+      : this.unsaved.get(this.key(username, id));
+    if (pending) pending.afterSave.push(fn);
+    else this.runCleanup(fn);
+  }
+
   protected view(t: T): T {
     return t;
   }
@@ -91,7 +146,7 @@ export abstract class JsonTaskStore<T extends StoredTask> {
   /** 还没写进盘的要告诉用户：现在重启 OwlAgent，这条进度就没了。界面先显示 error，没有才显示 message。 */
   private shown(t: T): T {
     const v = this.view(t);
-    if (!this.unsaved.has(t.id)) return v;
+    if (!this.unsaved.has(this.key(t.username, t.id))) return v;
     const field = v.error ? 'error' : 'message';
     return { ...v, [field]: `${v[field] ?? ''}（${this.trouble}）` };
   }
@@ -100,8 +155,20 @@ export abstract class JsonTaskStore<T extends StoredTask> {
     return (this.load().users[username] || []).map((t) => this.shown(t));
   }
   get(username: string, id: string): T | undefined {
-    const t = (this.load().users[username] || []).find((x) => x.id === id);
+    // 各引擎退出/进度回调也在这里读取当前值。读盘错误不得从事件回调抛出，后续 patch 负责补存。
+    let d: TaskFileStore<T>;
+    try { d = this.load(); }
+    catch (e) {
+      this.noteReadFailure(e);
+      return undefined;
+    }
+    const t = d.users[username]?.find((x) => x.id === id);
     return t ? this.shown(t) : undefined;
+  }
+
+  private noteReadFailure(e: unknown): void {
+    if (!this.readWarning) log.warn('任务记录暂不可读，保留原文件及断点', e);
+    this.readWarning = true;
   }
 
   /** RWR-S01：跨用户按 id 找任务（只回属主+任务本体，供路由层统一验权；查无此 id → undefined＝与不是你的同罪）。 */
@@ -119,8 +186,11 @@ export abstract class JsonTaskStore<T extends StoredTask> {
    */
   knownIds(): Set<string> | null {
     try {
-      const { users } = JSON.parse(fs.readFileSync(this.file, 'utf-8')) as Partial<TaskFileStore<T>>;
-      return users && typeof users === 'object' ? new Set(Object.values(users).flatMap((list) => list.map((t) => t.id))) : null;
+      const { users } = this.load(true);
+      const ids = new Set<string>();
+      for (const list of Object.values(users)) for (const t of list) ids.add(t.id);
+      for (const pending of this.unsaved.values()) ids.add(pending.id);
+      return ids;
     } catch {
       return null;
     }
@@ -134,55 +204,38 @@ export abstract class JsonTaskStore<T extends StoredTask> {
     }
     return out;
   }
-  /** 未完成判定（各族不同：多数＝running；kbtask 把 paused 也算——满员腾位随之只淘汰「非未完成」的）。 */
   protected abstract isTaskUnfinished(t: T): boolean;
 
-  /**
-   * 本族任务产出物引用的媒体 URL 全集（垃圾清理的**引用护栏**用·只读）。
-   * 四族共用这一处：带 `files` 的（聊天记录整理成品 Word / 知识库汇编成品 Word）自然有值，不带的返回空——
-   * 天然安全，哪天它们开始落成品也不必再改 store。
-   * 这些成品在各自面板里还挂着下载链接，被清理掉就是当场死链，必须算「仍被引用」。读不出 → 空数组。
-   */
-  allFileUrls(): string[] {
-    try {
-      const out: string[] = [];
-      for (const list of Object.values(this.load().users || {})) {
-        for (const t of list || []) {
-          const files = (t as unknown as { files?: Array<{ url?: string }> }).files;
-          for (const f of files || []) if (f?.url) out.push(f.url);
-        }
-      }
-      return out;
-    } catch {
-      return [];
+  protected collectFileUrls(task: Partial<T>, out: string[]): void {
+    const files = referenceObject(task, '整理任务').files;
+    for (const rawFile of referenceArray(files ?? [], '整理任务.files')) {
+      const url = referenceObject(rawFile, '整理任务.files').url;
+      if (url !== undefined) out.push(referenceUrl(url, '整理任务.files'));
     }
   }
 
+  // 真清理必须完整拿到引用，读失败时向上抛。补存期间同时保住旧记录和新产物。
   allFileUrlsForCleanup(): string[] {
-    const data = referenceObject(readReferenceJson(this.file, { users: {} }), '整理任务');
+    const { users } = this.load(false, false);
     const out: string[] = [];
-    for (const [username, rawTasks] of Object.entries(referenceObject(data.users, '整理任务 users'))) {
-      for (const rawTask of referenceArray(rawTasks, `整理任务 ${username}`)) {
-        const files = referenceObject(rawTask, `整理任务 ${username}`).files;
-        for (const rawFile of referenceArray(files ?? [], `整理任务 ${username}.files`)) {
-          const url = referenceObject(rawFile, `整理任务 ${username}.files`).url;
-          if (url !== undefined) out.push(referenceUrl(url, `整理任务 ${username}.files`));
-        }
-      }
+    for (const tasks of Object.values(users)) {
+      for (const task of tasks) this.collectFileUrls(task, out);
     }
+    for (const { change } of this.unsaved.values()) this.collectFileUrls(change, out);
     return out;
   }
 
   /** create 第一步：验属主非空 → 读库 → 拿（必要时建）该用户列表 → 满员腾位（淘汰最旧的「已结束」＝非未完成
    *  任务，绝不删未完成的；满员全是未完成 → null 不再新建）。子类把新任务 unshift 进 list 后 save(d)。 */
-  protected beginCreate(username: string): { d: TaskFileStore<T>; list: T[] } | null {
+  protected beginCreate(username: string, d = this.load()): { d: TaskFileStore<T>; list: T[] } | null {
     if (!username) return null;
-    const d = this.load();
     const list = (d.users[username] ||= []);
+    // 旧版成片记录按追加顺序保存，不能假定数组末尾一定最旧。
+    if (list.length >= this.maxTasks) list.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
     while (list.length >= this.maxTasks) {
       let removed = false;
       for (let i = list.length - 1; i >= 0; i--) {
-        if (!this.isTaskUnfinished(list[i])) {
+        if (!this.isTaskUnfinished(list[i]) && !this.unsaved.has(this.key(username, list[i].id))) {
           list.splice(i, 1);
           removed = true;
           break;
@@ -199,6 +252,8 @@ export abstract class JsonTaskStore<T extends StoredTask> {
    */
   patch(username: string, id: string, fields: Partial<T>): T | null {
     const change: Partial<T> = { ...fields, updatedAt: Date.now() };
+    delete change.username;
+    delete change.id;
     let t: T | undefined;
     try {
       const d = this.load();
@@ -207,19 +262,52 @@ export abstract class JsonTaskStore<T extends StoredTask> {
       Object.assign(t, change);
       this.save(d, this.unsaved.size ? 0 : undefined); // 上一次就没写进去的，不再停下来等
     } catch (e) {
-      const { code, message } = e as NodeJS.ErrnoException;
-      this.trouble = isDiskFull(e) ? '磁盘满了，这条还没存下来，腾出空间后会自动补存'
-        : isBusyError(e) ? '任务记录正被别的程序占用，或者设成了只读，这条还没存下来，放开后会自动补存'
-        : `任务记录写不进去（${code || '原因在日志里'}），这条还没存下来`;
-      if (!this.unsaved.size) log.warn(`${this.trouble}：${message}`);
-      this.unsaved.set(id, Object.assign({}, this.unsaved.get(id), change));
-      unsavedStores.add(this.flush);
-      if (!this.retry) {
-        this.retry = setInterval(this.flush, 10_000);
-        this.retry.unref();
-      }
+      this.deferPatch(username, id, change, e);
     }
     return t ?? null;
+  }
+
+  private deferPatch(username: string, id: string, change: Partial<T>, e: unknown): void {
+    const { code, message } = e as NodeJS.ErrnoException;
+    this.trouble = isDiskFull(e) ? '磁盘满了，这条还没存下来，腾出空间后会自动补存'
+      : isBusyError(e) ? '任务记录正被别的程序占用，或者设成了只读，这条还没存下来，放开后会自动补存'
+      : `任务记录写不进去（${code || '原因在日志里'}），这条还没存下来`;
+    if (!this.unsaved.size) log.warn(`${this.trouble}：${message}`);
+    const key = this.key(username, id);
+    const pending = this.unsaved.get(key);
+    if (pending) Object.assign(pending.change, change);
+    else this.unsaved.set(key, { id, username, change, afterSave: [] });
+    unsavedStores.add(this.flush);
+    if (!this.retry) {
+      this.retry = setInterval(this.flush, 10_000);
+      this.retry.unref();
+    }
+  }
+
+  /** 重启恢复只做一次读写，避免 N 个任务反复解析、序列化、刷盘整个任务库。 */
+  recoverUnfinished(fields: Partial<T>): number {
+    let d: TaskFileStore<T>;
+    try { d = this.load(); }
+    catch (e) {
+      this.noteReadFailure(e);
+      return 0;
+    }
+    const change: Partial<T> = { ...fields, updatedAt: Date.now() };
+    const tasks: T[] = [];
+    for (const list of Object.values(d.users)) {
+      for (const t of list) {
+        if (!this.isTaskUnfinished(t)) continue;
+        tasks.push(t);
+        Object.assign(t, change);
+      }
+    }
+    if (tasks.length) {
+      try { this.save(d); }
+      catch (e) {
+        for (const t of tasks) this.deferPatch(t.username, t.id, { ...change }, e);
+      }
+    }
+    return tasks.length;
   }
 
   remove(username: string, id: string): boolean {
@@ -229,6 +317,8 @@ export abstract class JsonTaskStore<T extends StoredTask> {
     if (i < 0) return false;
     list.splice(i, 1);
     this.save(d);
+    this.unsaved.delete(this.key(username, id));
+    this.stopRetryIfSaved();
     return true;
   }
 }
@@ -239,14 +329,7 @@ export abstract class JsonTaskStore<T extends StoredTask> {
  * status 按各族任务的状态字面量联合类型校验（传错状态名直接编译红）。
  */
 export function markUnfinishedOnReboot<T extends StoredTask>(store: JsonTaskStore<T>, status: T['status'], message: string): number {
-  let n = 0;
-  for (const t of store.unfinished()) {
-    // {status, message} 都是 T 的合法字段（StoredTask 带 status；四族任务都带可选 message）——
-    // 泛型上 TS 证不了这层包含关系，落一针窄化断言（运行时字段真实存在）。
-    store.patch(t.username, t.id, { status, message } as unknown as Partial<T>);
-    n++;
-  }
-  return n;
+  return store.recoverUnfinished({ status, message } as unknown as Partial<T>);
 }
 
 /**
@@ -275,11 +358,13 @@ export function removeDirOfDeletedTask(store: { knownIds(): ReadonlySet<string> 
  * 不然它一直算在跑，界面一直停在「进行中」。
  */
 export function runTask<T extends StoredTask>(store: JsonTaskStore<T>, runtimes: { delete(id: string): boolean }, task: T, run: (task: T) => Promise<void>): void {
-  run(task).catch((e: unknown) => {
+  const fail = (e: unknown) => {
     log.error(`后台任务 ${task.id} 中途出错`, e);
     runtimes.delete(task.id);
-    store.patch(task.username, task.id, { status: 'error', error: `没能做下去：${(e as Error).message}` } as unknown as Partial<T>);
-  });
+    store.patch(task.username, task.id, { status: 'error', error: `没能做下去：${e instanceof Error ? e.message : String(e)}` } as unknown as Partial<T>);
+  };
+  try { void run(task).catch(fail); }
+  catch (e) { fail(e); }
 }
 
 /** 这个用户名下有没有正在跑的任务：只认运行时真的在册的，库里写着「进行中」、引擎早没了的不算。 */

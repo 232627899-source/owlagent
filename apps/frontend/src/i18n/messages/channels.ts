@@ -270,5 +270,6 @@ export default {
   "），请稍后再试。": "). Try again later.",
   "＋ 接入新通道": "＋ Connect channel",
   "＋ 新建工作组": "＋ New group",
-  "🖼 图片没加载出来 · 点击重试": "🖼 Couldn’t load image · Retry"
+  "🖼 图片没加载出来 · 点击重试": "🖼 Couldn’t load image · Retry",
+  "无法连接服务器，请检查网络。": "Unable to reach the server. Check your network connection."
 } as Readonly<Record<string, string>>;

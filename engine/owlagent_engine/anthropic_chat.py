@@ -12,6 +12,7 @@
 agentretry → agent._open_with_retry 那条唯一对外拨号（代理/重试/超时一分不变），只是组包这段不再散在 agent.py。
 """
 
+from .agentnotes import WorkNote
 import json
 import sys
 import urllib.request
@@ -245,7 +246,7 @@ def build_messages(user_messages):
                     content.append({"type": "text", "text": "【附件：%s】" % name})  # 没抽到正文也报出文件名，绝不静默丢
         if not content:
             content.append({"type": "text", "text": "（空消息）"})  # 整条空消息：垫最小非空白占位，免接口 400
-        out.append({"role": "user", "content": content})
+        out.append(type(m)(role="user", content=content) if isinstance(m, WorkNote) else {"role": "user", "content": content})
     return out
 
 
@@ -462,7 +463,7 @@ def drop_cache_breakpoints(payload) -> bool:
     return removed > 0
 
 
-def send(url, api_key, payload, timeout=240, system_stable_blocks=None, unrelated=None):
+def send(url, api_key, payload, timeout=agentretry.MODEL_STREAM_IDLE_S, system_stable_blocks=None, unrelated=None):
     """带缓存断点发一次 Messages 请求；被顶回来就摘掉断点**原样重发**（正文一个字不少）。
 
     兜底判据只看**我方事实**：一次「我们确实带了断点」的请求以某个 HTTP 状态告终 → 摘掉断点重发一次，

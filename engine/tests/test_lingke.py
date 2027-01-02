@@ -951,6 +951,8 @@ class _FakeClock:
     def time(self):
         return self.now
 
+    monotonic = time
+
     def sleep(self, s):
         self.now += float(s or 0)
 

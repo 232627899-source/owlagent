@@ -12,7 +12,7 @@ fail() { printf '\n%s\n' "$*" >&2; exit 1; }
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --help|-h)
-            printf '%s\n' 'OwlAgent QA22 · macOS 14+ · [--check] [path/to/archive.tar.gz]' \
+            printf '%s\n' 'OwlAgent QA24 · macOS 14+ · [--check] [path/to/archive.tar.gz]' \
                 '请将对应芯片的压缩包放在脚本旁边，或放进“下载”目录。' \
                 'Place the matching archive beside this script or in Downloads.' \
                 'Stop the previous version and back up ~/.owlagent and ~/.owlagent-server before switching.' \
@@ -40,8 +40,8 @@ for h in "$expected" "$manifest" "$nodehash" "$verifier"; do
 done
 here=$(cd -P -- "$(/usr/bin/dirname "$0")" && pwd -P)
 apps="$HOME/Applications"
-target="$apps/OwlAgent-QA22"
-name="OwlAgent-public-macos-$arch.tar.gz"
+target="$apps/OwlAgent-QA24"
+name="OwlAgent-QA24-macos-$arch.tar.gz"
 [[ ! -L "$apps" && ! -L "$target" ]] || fail '安装目录不可为链接。 Use an independent application directory.'
 if [[ -e "$apps" ]]; then
     [[ -d "$apps" && -O "$apps" && -w "$apps" ]] || fail 'Check permissions on ~/Applications.'
@@ -77,14 +77,14 @@ if [[ -e "$target" ]]; then
     [[ "$check" != yes ]] || exit 0
 else
     [[ "$check" != yes ]] || exit 0
-    printf '%s\n' "OwlAgent QA22 · $arch · $mode" "$target" \
+    printf '%s\n' "OwlAgent QA24 · $arch · $mode" "$target" \
        '请先停止旧版本并备份数据。旧程序会保留，数据目录继续沿用。' \
        'Stop the previous version and back up your data. The old program stays in place.' \
        '输入 y 安装并继续。 Press y to install and continue.'
     IFS= read -r answer || exit 0
     [[ "$answer" == y || "$answer" == Y ]] || exit 0
     if [[ ! -d "$apps" ]]; then /bin/mkdir -m 700 "$apps"; fi
-    lock="$apps/.OwlAgent-QA22-install"
+    lock="$apps/.OwlAgent-QA24-install"
     /bin/mkdir -m 700 "$lock" || fail '安装任务已存在。 Check for an unfinished installation.'
     stage=''
     finish() {

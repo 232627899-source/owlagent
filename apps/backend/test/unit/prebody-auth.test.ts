@@ -541,3 +541,36 @@ test('启动状态回读：markReady 后 isReady 为真，重复标记保持幂�
   markReady();
   assert.equal(isReady(), true);
 });
+
+test('对外接口保留半段正文并报告中断，流式和整包响应都不写正常结束标记', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'owl-api-partial-'));
+  try {
+    const { store, key } = enabledKey(dir);
+    const auth = new AuthService(dir, { publicMode: false });
+    auth.accounts.createUser({ username: 'alice', password: 'pw123456', role: 'user' } as never);
+    const models = new ModelStore(dir, new Vault(dir));
+    models.upsertProvider('alice', { type: 'openai-compatible', name: '测试', baseURL: 'http://127.0.0.1:1/v1', models: ['test-chat'], apiKey: 'TEST-KEY' });
+    let calls = 0;
+    const app = express();
+    app.use(express.json());
+    app.use('/api/v1', createOpenAICompatRouter(store, models, undefined, undefined,
+      undefined, undefined, undefined, auth, undefined, undefined, undefined, async (_payload, _user, delta) => {
+        calls++;
+        delta?.('未完');
+        return { text: '未完', error: '处理进程提前退出' };
+      }));
+    const call = (stream: boolean) => post(app, '/api/v1/chat/completions', { authorization: 'Bearer ' + key },
+      { stream, messages: [{ role: 'user', content: '核对装配方案' }] });
+    const normal = await call(false);
+    assert.equal(normal.json.choices[0].message.content, '未完');
+    assert.equal(normal.json.choices[0].finish_reason, null);
+    assert.equal(normal.json.owlagent_error.type, 'engine_error');
+    const sse = await call(true);
+    assert.match(sse.json.raw, /未完/);
+    assert.match(sse.json.raw, /"type":"engine_error"/);
+    assert.doesNotMatch(sse.json.raw, /"finish_reason":"stop"/);
+    assert.equal(calls, 2);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

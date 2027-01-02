@@ -37,6 +37,11 @@ export function shouldAutoReload(now: number, lastAt: number): boolean {
 
 /** 温和提示条：直接操作 DOM（不依赖 Vue 是否正常——chunk 坏时页面可能半残），幂等复用同一个节点。 */
 function showRecoveryBanner(text: string): void {
+  // 更新时语言分包本身可能不可用，这条提示不能再依赖它。
+  const language = typeof document === 'undefined' ? undefined : document.documentElement?.lang;
+  const restoring = text === '系统已更新，正在恢复…';
+  if (language === 'zh-TW') text = restoring ? '系統已更新，正在還原…' : '系統已更新。如果頁面顯示異常，請重新整理。';
+  if (language === 'en') text = restoring ? 'Update installed. Restoring…' : 'Update installed. Reload the page if it still looks wrong.';
   try {
     let el = document.getElementById('owl-chunk-recovery');
     if (!el) {

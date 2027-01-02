@@ -1853,14 +1853,13 @@ test('T122 · 引擎工具心跳与批量可续做标记：heartbeat 拦下不�
 
 test('T122 · 看门狗接线门禁：任何一行输出（含心跳）都刷新计时、可续做作业才自动重开、其余仍如实报错', () => {
   const src = fs.readFileSync(fileURLToPath(new URL('../src/chat/jobs.ts', import.meta.url)), 'utf8');
-  // 心跳靠「任何输出都刷新 lastActivityAt」生效——这条不能被改没（两条 spawn 路各一处）
-  assert.ok((src.match(/lastActivityAt = Date\.now\(\)/g) || []).length >= 4,
+  assert.equal((src.match(/watchdog\.touch\(\)/g) || []).length, 2,
     '两条 spawn 路（一次性 / 常驻工作进程）都必须在 chunk 回调里刷新无进展计时');
   assert.ok(src.includes("if (ev.type === 'heartbeat') return;"), '心跳必须在 handleLine 里拦下（不转发前端、不落盘）');
   assert.ok(src.includes("ev.type === 'batch_resumable'"), '批量出图必须能置上可续做位');
   assert.ok(src.includes('const canResume = !!job.kbResumable'), '不可续做的普通作业仍走如实报错兜底（零回归）');
   // 阈值仍是唯一一套判据（绝不再立第二套「按工具类型算超时」的口径——两处口径迟早漂）
-  assert.ok(src.includes('const NO_PROGRESS_MS = 15 * 60_000'), '无进展阈值保持单一真源');
+  assert.ok(src.includes('ENGINE_NO_PROGRESS_MS as NO_PROGRESS_MS') && src.includes('startEngineNoProgressWatchdog(') && !src.includes('const NO_PROGRESS_MS ='), '无进展阈值保持单一真源');
   // 镜像白名单仍是这五类：heartbeat / batch_resumable 绝不外泄给旁观者
   assert.ok(src.includes("t === 'delta' || t === 'text' || t === 'tool' || t === 'tool_result' || t === 'status'"),
     '镜像白名单必须仍是这五类');
@@ -1973,7 +1972,22 @@ test('T115 权威落库 + 空回合补报 + 事件流保留：无订阅也落库
     await priv.finalizeWithWechat(jobE2);
     assert.equal((jobE2.lines as string[]).filter((l) => l.includes('"error"')).length, 1, '已有诚实错误就绝不再叠一条');
 
+    // 拥堵的原连接会比作业内存保留期更晚发完末帧。
+    const delayed = mk('jobLate-t115-x', 'conv-L');
+    let acknowledge: (() => void) | undefined;
+    assert.ok(mgr.subscribe('jobLate-t115-x', 'u', (_line, ack) => { if (ack) acknowledge = ack; }, 0, 'ws', true));
+    priv.emit(delayed, L({ type: 'delta', text: '完整内容' }));
+    priv.emit(delayed, END);
+    priv.finish(delayed);
+    assert.ok(acknowledge);
     await new Promise((r) => setTimeout(r, 300)); // 等 TTL（60ms）到点
+    assert.equal(priv.jobs.has('jobLate-t115-x'), false);
+    assert.ok(mgr.listForUser('u', ['conv-L'], undefined, 'ws').some(j => j.jobId === 'jobLate-t115-x'));
+    acknowledge();
+    acknowledge();
+    assert.equal(mgr.listForUser('u', ['conv-L'], undefined, 'ws').length, 0, '迟到确认不能留下未交付记录');
+    assert.equal(fs.existsSync(priv.jobFile('jobLate-t115-x')), false);
+    assert.equal(calls.filter(c => c.convId === 'conv-L').length, 1, '确认重入不重复提交正文');
 
     // ⑥ 没人接走的那份（jobA 从未被订阅过）：内存释放了，盘上还在、列表还列得出、订阅仍能重放到 end
     assert.equal(priv.jobs.has('jobA-t115-x'), false, 'TTL 到点必须释放内存（内存有界，绝不无界堆积）');

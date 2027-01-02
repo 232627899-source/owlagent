@@ -314,8 +314,13 @@ def cmd_media_poll(_args: argparse.Namespace) -> None:
     from .threed import poll_3d_task_once, _volces_tasks_base, _err_msg
 
     base = _volces_tasks_base(base_url)
+    # 目标由本机扫描器单独创建，绝不采纳模型参数、请求体或外部服务返回的路径。
+    staged = os.environ.get("OWLAGENT_3D_PENDING_OUTPUT")
+    def progress(n):
+        _emit({"type": "media_task", "status": "downloading", "bytes": n})
     try:
-        r = poll_3d_task_once(base, api_key, task_id, fileformat, req.get("model") or "")
+        extra = {"output_path": staged, "on_bytes": progress} if staged else {}
+        r = poll_3d_task_once(base, api_key, task_id, fileformat, req.get("model") or "", **extra)
     except _ue().HTTPError as e:
         # 401/403/404＝密钥无 3D 权限 / 任务不存在（真不通、别再空转）判 terminal；429/5xx＝限流 / 平台抖动判 transient。
         from .net import consuming_http_error
@@ -340,7 +345,7 @@ def cmd_media_poll(_args: argparse.Namespace) -> None:
     if r.get("status") == "succeeded":
         if req.get("wheelRig") is True:
             from .wheel_rig import finish
-            r["file"] = finish(r["file"], count=req.get("wheelCount"))
+            r["file"] = finish(r["file"], count=req.get("wheelCount"), staged=staged)
         _emit({"type": "media_task", "status": "succeeded", "file": r["file"]})
     else:
         _emit({"type": "media_task", "status": "running"})
@@ -526,6 +531,11 @@ def main(argv: list[str] | None = None) -> None:
     _pdf_hush()
     parser = sys.modules[__name__].build_parser()
     args = parser.parse_args(argv)
+    if args.command.startswith("studio-") or args.command == "video-format":
+        from . import media_budget
+        with media_budget.report_queue(lambda msg: _emit({"type": "status", "text": msg})):
+            args.func(args)
+        return
     args.func(args)
 
 

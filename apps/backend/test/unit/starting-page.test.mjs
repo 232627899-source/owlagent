@@ -8,7 +8,7 @@ const html = fs.readFileSync(new URL('../../../../starting.html', import.meta.ur
 const script = /<script>([\s\S]*)<\/script>/.exec(html)[1];
 
 /** note：launch-port.js 里写的端口，null 表示没有这份文件；notice：同一份文件里写的「这次为什么没启动」。tick 往前走一轮探测，返回这一轮探的地址。 */
-function open({ search = '', note = null, notice, image, onEnter } = {}) {
+function open({ search = '', language = 'zh-CN', note = null, notice, image, onEnter } = {}) {
   const state = { note, probes: [], entered: '', status: {}, dots: { style: {} } };
   const timers = [];
   let now = 0;
@@ -20,6 +20,7 @@ function open({ search = '', note = null, notice, image, onEnter } = {}) {
     this.onload();
   } });
   const window = {
+    navigator: { language },
     location: { search, replace: (url) => { state.entered = url; onEnter?.(url); } },
     document: { createElement: element, head: { appendChild() {} }, getElementById: () => state.status, querySelector: (q) => q === '.dots' ? state.dots : { appendChild() {} } },
     performance: { now: () => now },
@@ -91,7 +92,7 @@ test('改过端口的照着文件走；网址里指定的端口优先，文件�
 });
 
 test('这次没能启动：只说明原因，不再探测，也不会跳进占着端口的别的程序或正在停止的后台', () => {
-  for (const [notice, expected] of [
+  for (const [notice, expected, options = {}] of [
     [{ kind: 'busy', port: 8787, pid: 77, name: 'foo.exe' }, [
       /端口 8787 正被别的程序占用：foo\.exe（进程号 77）[\s\S]*先关闭那个程序[\s\S]*改成没人用的数字，例如 8788/,
       /\$env:OWLAGENT_PORT = "8788"/, /& "\.\\启动 OwlAgent\.cmd"/, /\.\\双击看首屏\.cmd/,
@@ -104,8 +105,16 @@ test('这次没能启动：只说明原因，不再探测，也不会跳进占�
     [{ kind: 'build' }, [/源码还没有编译完整/, /npm\.cmd ci[\s\S]*npm\.cmd run build/]],
     [{ kind: 'upgrade' }, [/升级或换回尚未完成/, /同一份升级包[\s\S]*一键升级\.cmd[\s\S]*换回上一版\.cmd[\s\S]*原安装目录/]],
     [{ kind: 'incomplete' }, [/保留 data/]],
+    // 繁體提示仍需顯示安裝包內的實際檔名，不能把檔名也翻譯了。
+    ...['zh-TW', 'zh-HK', 'zh-Hant-TW'].flatMap(language => [
+      [{ kind: 'busy', port: 8787, name: '程序甲', pid: 8 }, [
+        /連接埠 8787/, /程序甲/, /處理程序編號 8/, /启动 OwlAgent\.cmd/, /双击看首屏\.cmd/, /\$env:OWLAGENT_PORT = "8788"/,
+      ], { language }],
+      [{ kind: 'build' }, [/原始碼.*編譯/, /换机开发说明\.md/, /npm\.cmd run build/], { language }],
+    ]),
+    [{ kind: 'upgrade' }, [/升級/, /一键升级\.cmd/, /换回上一版\.cmd/], { language: 'zh-CN', search: '?lang=zh-TW' }],
   ]) {
-    const page = open({ note: notice.port, notice });
+    const page = open({ note: notice.port, notice, ...options });
     const { status, probes, dots } = page.state;
     const initial = status.textContent;
     for (const pattern of expected) assert.match(initial, pattern, notice.kind);

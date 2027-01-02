@@ -143,6 +143,7 @@
 </template>
 
 <script setup lang="ts">
+import { createStudioTracker } from '../utils/studioTracker';
 import { ui } from '../i18n/ui';
 import { systemAudioNote } from '../utils/deviceAccess';
 import { clientOs, macWindow } from '../utils/platform';
@@ -311,8 +312,10 @@ import {
   studioGrabFrame,
   studioAutoSubtitle,
   studioPickHighlights,
-  studioStartOneclickJob,
+  studioStartOneclickJob, UnconfirmedStudioJob,
   studioGetJob,
+  studioCancelJob,
+  type StudioJob,
   studioListJobs,
   type StudioOneclickStep,
   studioCreateProject,
@@ -2387,43 +2390,46 @@ const oneStage = ref('');
 const oneNote = ref('');
 const oneReport = ref<StudioOneclickStep[]>([]);
 
-/** 跟着一个后台一键成片任务轮询到出片（doOneclick 发起后与「关页回来恢复」共用这一处·同一逻辑只留一处）：
- *  逐步小结如实摆出、成片落 opResults（下载/查看）、失败诚实显示。 */
-async function watchOneJob(id: string) {
-  oneBusy.value = true;
-  try {
-    for (;;) {
-      await new Promise((r) => setTimeout(r, 2000));
-      const j = await studioGetJob(id);
-      oneStage.value = j.stage || ui('正在后台编排…');
-      if (j.status === 'running') continue;
-      const rep = Array.isArray(j.report) ? (j.report as StudioOneclickStep[]) : [];
-      oneReport.value = rep;
-      if (j.status === 'done' && j.url) {
-        const sizeMB = typeof j.bytes === 'number' ? Math.round((j.bytes / 1024 / 1024) * 10) / 10 : 0;
-        opResults.value.unshift({
-          key: 'oneclick-' + Date.now(), label: ui('一键成片'), kind: 'video', url: j.url,
-          dlName: opDlName('一键成片', 'mp4'), sizeMB,
-          note: ui('按「剪辑→字幕→解说→配乐→封面海报→画中画」自动编排出的成片（缺模型的步骤已诚实跳过，逐步小结见下方）。'),
-        });
-        oneNote.value = ui('已出片并存进「我的交付物」，可直接下载/查看；时间线上的工程不受影响，可继续编辑。');
-      } else {
-        oneNote.value = j.error || ui('这次没有产出成片——逐步小结见下方，可按提示补齐模型后重试。');
-      }
-      break;
-    }
-  } catch (e) {
-    oneNote.value = (e as Error)?.message || ui('一键成片进度查询失败，请稍后再看。');
-  } finally {
+const oneUpload = new AbortController();
+const oneTracker = createStudioTracker({
+  kind: 'oneclick', list: studioListJobs, read: studioGetJob, cancel: studioCancelJob,
+  onLost(message) {
     oneBusy.value = false;
     oneStage.value = '';
-  }
+    oneNote.value = message;
+  },
+  onUpdate(j) {
+    oneBusy.value = j.status === 'running';
+    oneStage.value = '';
+    if (oneBusy.value) return;
+    const report = Array.isArray(j.report) ? j.report as StudioOneclickStep[] : [];
+    oneReport.value = report;
+    if (j.status === 'cancelled') {
+      oneNote.value = ui('任务已停止。');
+    } else if (j.status === 'done' && j.url) {
+      const sizeMB = typeof j.bytes === 'number' ? Math.round((j.bytes / 1024 / 1024) * 10) / 10 : 0;
+      const key = 'oneclick-' + j.id;
+      if (!opResults.value.some((r) => r.key === key)) opResults.value.unshift({
+        key, label: ui('一键成片'), kind: 'video', url: j.url,
+        dlName: opDlName('一键成片', 'mp4'), sizeMB,
+        note: ui('按「剪辑→字幕→解说→配乐→封面海报→画中画」自动编排出的成片（缺模型的步骤已诚实跳过，逐步小结见下方）。'),
+      });
+      oneNote.value = ui('已出片并存进「我的交付物」，可直接下载/查看；时间线上的工程不受影响，可继续编辑。');
+    } else {
+      oneNote.value = j.error || ui('这次没有产出成片——逐步小结见下方，可按提示补齐模型后重试。');
+    }
+  },
+});
+
+const oneRestoring = oneTracker.restoring;
+function watchOneJob(job: StudioJob) {
+  if (!oneUpload.signal.aborted) oneTracker.watch(job);
 }
 
 /** 一键成片（4.4 + 4.3 后台化）：把素材先落盘成媒体 URL、发起后台任务（发起即回 id·引擎后台编排·关页/刷新不丢），
  *  轮询进度到出片——逐步小结如实摆出，成片落「我的交付物」。 */
 async function doOneclick() {
-  if (oneBusy.value || exporting.value || aiCutBusy.value) return;
+  if (oneBusy.value || oneRestoring.value || oneTracker.restoreError.value || oneUpload.signal.aborted || exporting.value || aiCutBusy.value) return;
   oneNote.value = '';
   oneReport.value = [];
   // 收集时间线引用的视频素材（去重保序）：composite 计划的 materialIds 含底轨+叠加层+音频素材引用，只留视频类（编排器要的是画面素材）。
@@ -2457,8 +2463,11 @@ async function doOneclick() {
         continue;
       }
       oneStage.value = ui('正在上传素材 {0}/{1}…', [i + 1, urls0.length]);
-      const blob = await (await fetch(u0)).blob();
-      const up = await studioUploadMaterial(blob, blob.type || 'video/webm');
+      const source = await fetch(u0, { signal: oneUpload.signal });
+      if (!source.ok) throw new Error(ui('未能读取视频素材，请重新选择。'));
+      const blob = await source.blob();
+      if (oneUpload.signal.aborted) return;
+      const up = await studioUploadMaterial(blob, blob.type || 'video/webm', oneUpload.signal);
       urls.push(up.url);
     }
     const durations = vidIds.map((id) => {
@@ -2469,19 +2478,19 @@ async function doOneclick() {
     // 字幕轨（若有）作语音转写时间轴交引擎：字幕步据它给成片配字幕、剪辑步据它剪停顿（毫秒·与引擎 alignment 口径一致）。
     const alignment = exportSubtitleCues(project.value).map((c) => ({ t: Math.round(c.start * 1000), end: Math.round(c.end * 1000), text: c.text, kind: 'asr' }));
     const totalMs = activeSrcDur.value > 0 ? Math.round(activeSrcDur.value * 1000) : undefined;
+    if (oneUpload.signal.aborted) return;
     const job = await studioStartOneclickJob(urls, {
       durations,
       canvas: { width: project.value.canvas.width, height: project.value.canvas.height, fit: canvasFit.value },
       totalMs,
       alignment: alignment.length ? alignment : undefined,
     });
-    oneStage.value = ui('已在后台开始编排（关掉页面也照常跑）…');
-    oneBusy.value = false; // 交给 watchOneJob 统一管 busy/stage（发起即返回·不再守着）
-    await watchOneJob(job.id);
+    watchOneJob(job);
   } catch (e) {
-    oneNote.value = (e as Error)?.message || ui('一键成片未成功，请稍后重试。');
     oneBusy.value = false;
     oneStage.value = '';
+    if (e instanceof UnconfirmedStudioJob) await oneTracker.restore(e.requestId);
+    else oneNote.value = (e as Error)?.message || ui('一键成片未成功，请稍后重试。');
   }
 }
 
@@ -4618,18 +4627,11 @@ onMounted(() => {
   document.addEventListener('fullscreenchange', onFullscreenChange);
   observeStageSize();
   // 恢复在跑的一键成片后台任务（4.3 后台化的意义所在）：发起后关掉剪辑器/刷新页面，回来接着看进度、出片照常落「我的交付物」。
-  void (async () => {
-    try {
-      const jobs = await studioListJobs();
-      const running = jobs.find((j) => j.kind === 'oneclick' && j.status === 'running');
-      if (running) {
-        oneNote.value = ui('检测到一条还在后台编排的一键成片——进度会接着显示，出片照常落「我的交付物」。');
-        void watchOneJob(running.id);
-      }
-    } catch { /* 列不出就先不管·不影响手动发起 */ }
-  })();
+  void oneTracker.restore();
 });
 onBeforeUnmount(() => {
+  oneTracker.dispose();
+  oneUpload.abort();
   previewDrag.cancel();
   window.removeEventListener('keydown', onEscCap, true);
   window.removeEventListener('keydown', onKey);
@@ -5033,7 +5035,7 @@ provide(STUDIO_AICUT_DRAWER_CTX, {
   applyAiCut, cancelAiCut, cancelAiCutPreflight, discardAiCut, confirmAiCut, doAiSmartCut,
   aiAutoBusy, aiAutoNote, aiAutoStage,
   caps, capsErr, capsLoading, capDialogue, capsSecondaryOff, loadCaps,
-  doOneclick, oneBusy, oneNote, oneReport, oneStage, exporting, opBusy,
+  doOneclick, oneBusy, oneNote, oneReport, oneStage, oneRestoring, oneTracker, exporting, opBusy,
 });
 
 // T53：快捷处理/素材字幕两抽屉已拆出（StudioOpsDrawer/StudioMaterialsDrawer）——状态机留这里，模板经 inject 取用（绑定名零改动）。

@@ -13,6 +13,11 @@
  *   子进程 + 管道 + 看门狗链路，而不是把被测逻辑重写一遍。
  */
 import test from 'node:test';
+import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { mintJobWorkspace, resolveJobWorkspace, unregisterJobWorkspace } from '../../src/runtime/job-workspace.js';
+import { renewFileLease } from '../../src/runtime/file-lease.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -55,6 +60,70 @@ async function withStub<T>(pyBody: string, fn: () => Promise<T>): Promise<T> {
   }
 }
 
+test('自动化执行中按原目录续期一次，不能新增写权限或在收尾后续期', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'owl-run-permit-'));
+  const owner = { username: 'test-user', workspaceKey: 'test-role', profileDir: 'test-profile' };
+  const job = mintJobWorkspace(owner);
+  const token = randomUUID();
+  let key = '';
+  let requests = 0;
+  const server = createServer(async (req, res) => {
+    requests++;
+    if (req.method !== 'POST' || req.url !== '/api/engine-internal/renew-files' ||
+        req.headers['x-owlagent-internal'] !== token) return res.writeHead(403).end();
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const data = JSON.parse(body);
+    key = data.key;
+    const until = renewFileLease(data.job, key, (user, profile) =>
+      user === owner.username && profile === owner.profileDir);
+    if (!until) return res.writeHead(403).end();
+    res.end(JSON.stringify({ expires_at: until }));
+  });
+  const body = [
+    'sys.path.insert(0,os.getcwd())',
+    'from owlagent_engine.capability_permit import apply_rpa_capability_permit',
+    'from owlagent_engine.tooling import policy',
+    'req=json.loads(sys.stdin.read())',
+    'permit=apply_rpa_capability_permit(req)',
+    'permit["expires_at"]=1',
+    'root=os.environ["OWLAGENT_FS_ROOT"]',
+    'inside=os.path.join(root,"file.txt")',
+    'outside=os.path.join(root,"..","outside.txt")',
+    'checks=[policy.check_path(a,p)[0] for a,p in [("read",inside),("read",inside),("read",outside),("write",inside)]]',
+    'print(json.dumps({"type":"result","data":{"status":"succeeded","checks":checks}}),flush=True)',
+    'os._exit(0)',
+  ].join('\n');
+  const names = ['OWLAGENT_INTERNAL_TOKEN', 'OWLAGENT_PORT', 'OWLAGENT_PUBLIC_MODE'];
+  const saved = names.map(k => process.env[k]);
+  try {
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const addr = server.address();
+    assert.ok(addr && typeof addr !== 'string');
+    process.env.OWLAGENT_INTERNAL_TOKEN = token;
+    process.env.OWLAGENT_PORT = String(addr.port);
+    process.env.OWLAGENT_PUBLIC_MODE = '1';
+    const result = await withStub(body, () => runRpaEngine('run', {
+      id: 'check', job_id: job, capabilityPermit: {
+        expires_at: Date.now() + 60_000, fs: { enabled: true, roots: [root], actions: ['read'] },
+      },
+    }, 10_000, undefined, undefined, owner.workspaceKey, root, owner));
+    assert.deepEqual(result, { ok: true, data: { status: 'succeeded', checks: [true, true, false, false] } });
+    assert.equal(requests, 1);
+    assert.ok(key);
+    assert.equal(resolveJobWorkspace(job), null);
+    assert.equal(renewFileLease(job, key, () => true), undefined);
+  } finally {
+    server.close();
+    names.forEach((k, i) => {
+      if (saved[i] === undefined) delete process.env[k]; else process.env[k] = saved[i];
+    });
+    unregisterJobWorkspace(job);
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('T130 长流程绝不被腰斩：每步都吐事件、总时长远超 idle，照样跑完拿到结果', async () => {
   // 12 步 × 每步 250ms ＝ 3 秒，idle 只给 900ms——「正在真干活」本身就是判据，绝不按总时长砍。
   const body = [
@@ -83,6 +152,26 @@ test('T130 真挂死才判死：吐了 3 步后彻底静默 → __timeout 且已
   const steps = (r.data as { steps?: unknown[] }).steps || [];
   assert.equal(steps.length, 3, '已经跑完的步骤必须原样带回来（丢了就只能从头再跑＝弱化）');
   assert.deepEqual(steps[0], { id: 's0' });
+});
+
+test('冷启动耗时超过短的步骤超时时间，首步后仍按真实静默时间判定', async () => {
+  const body = [
+    'time.sleep(0.75)',
+    'print(json.dumps({"type": "step", "step": {"id": "cold"}}), flush=True)',
+    'time.sleep(60)',
+  ].join('\n');
+  const result = await withStub(body, () => runRpaEngine('run', { id: 'cold' }, 350));
+  assert.equal(abortedKind(result.data), 'timeout');
+  assert.deepEqual((result.data as { steps?: unknown[] }).steps, [{ id: 'cold' }]);
+});
+
+test('结果已完整返回但子进程收尾卡住，不把已完成的操作误报为超时', async () => {
+  const body = [
+    'print(json.dumps({"type": "result", "data": {"status": "succeeded"}}), flush=True)',
+    'time.sleep(60)',
+  ].join('\n');
+  const result = await withStub(body, () => runRpaEngine('run', { id: 'complete' }, 700));
+  assert.deepEqual(result, { ok: true, data: { status: 'succeeded' } });
 });
 
 test('T130 心跳算活性：只吐 heartbeat 不吐步骤，也绝不被当成卡死', async () => {

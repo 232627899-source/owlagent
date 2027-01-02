@@ -1,3 +1,4 @@
+import { setNDJSON } from '../core/http.js';
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -664,10 +665,7 @@ export function createBrowserRouter(manager: BrowserManager, harvest: HarvestSto
       }
     }
     res.status(200);
-    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-cache, no-transform');
-    res.setHeader('X-Accel-Buffering', 'no');
-    res.flushHeaders();
+    setNDJSON(res);
     const writeLine = (obj: unknown) => {
       try {
         res.write(JSON.stringify(obj) + '\n');

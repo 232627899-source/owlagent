@@ -7,6 +7,7 @@
 //   ④上次下到一半留下的临时件（进程被杀）过了 6 小时会被顺手清掉，没到点的、别人的文件一律不碰。
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -25,7 +26,7 @@ const mk = (prefix: string): string => fs.realpathSync(fs.mkdtempSync(path.join(
 function seedHeavyRoot(root: string, mb: number): void {
   fs.mkdirSync(path.join(root, 'conversations'), { recursive: true });
   for (let i = 0; i < mb; i++) {
-    fs.writeFileSync(path.join(root, 'conversations', `c-${i}.bin`), Buffer.from(Array.from({ length: 1024 * 1024 }, () => Math.floor(Math.random() * 256))));
+    fs.writeFileSync(path.join(root, 'conversations', `c-${i}.bin`), randomBytes(1024 * 1024));
   }
   fs.writeFileSync(path.join(root, 'settings.json'), JSON.stringify({ hello: '用户' }), 'utf8');
 }

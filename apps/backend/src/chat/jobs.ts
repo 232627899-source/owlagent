@@ -2,6 +2,9 @@ import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'n
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { ChatJobGrants } from './job-grants.js';
+import { unregisterJobWorkspace } from '../runtime/job-workspace.js';
+import { ENGINE_NO_PROGRESS_MS as NO_PROGRESS_MS, engineIdleLabel, startEngineNoProgressWatchdog } from '../core/no-progress.js';
 import { createLogger } from '../core/logger.js';
 import { conversationScope, journalName } from '../core/strbits.js';
 import { sharedEngineGate, withExtractionSlot } from '../core/fair-gate.js';
@@ -39,7 +42,7 @@ import { closePlanSnapshot } from './plan-closure.js';
 import { HarnessLessonStore } from '../harness/lessons.js';
 import { injectLessons, recordLessonsFromLines, countRetries } from './job-lessons.js';
 import { interruptedToolsNote } from './interrupted-tools.js';
-import { shouldServerAutoContinue, serverContinuationText, openPlanStepsFromLines, planOpenFromStored, withContinuation, countToolCallsSince, userAskedToStop, payloadChars, isTransientEngineError, errorLinesText, isRecoverableRestart } from './auto-continue.js';
+import { shouldServerAutoContinue, serverContinuationText, openPlanStepsFromLines, currentPlanOpen, planOpenFromStored, withContinuation, countToolCallsSince, userAskedToStop, payloadChars, isTransientEngineError, errorLinesText, isRecoverableRestart } from './auto-continue.js';
 import { swallow } from '../core/swallow.js';
 import { wechatKeyFor } from '../core/workspace-key.js'; // T131：微信通道查找键（工作区键优先·单源）
 import { collectJobSources } from './retrieval-provenance.js';
@@ -59,7 +62,7 @@ import { raise as raiseAlert, clear as clearAlert } from '../core/alerts.js';
 import {
   resolveLocalSaveDir, saveDeliveryCopySync, localSaveFailure,
   wantsDesktop, wantsVerbatimTranscript, deliveryDesktopFallback, deliveryHintIsFirst,
-  boundedKnownTexts, type ExtractCandidate, applyExtractedCandidates, assembleAssistantReply, collectJobProducts,
+  boundedKnownTexts, type ExtractCandidate, applyExtractedCandidates, assembleAssistantReply, collectJobProducts, hasJobProduct,
 } from './delivery.js';
 import { videoFromEvent, resolveWorkspaceSourcePath } from './file-delivery.js';
 export {
@@ -70,12 +73,12 @@ export {
 } from './delivery.js';
 
 const log = createLogger('chat-jobs');
-type Listener = (line: string) => void;
+import { replayAndFollow, type JobListener as Listener } from './job-stream.js';
 
 export interface ChatJob {
   id: string;
   /** 2026-10-21：在飞的工具调用（名字 → 起始毫秒）。收尾时若还有没回来的，说明本轮被中断——必须留痕。 */
-  pendingTools?: Map<string, number>;
+  pendingTools?: Map<string, number[]>;
   /** 2026-10-21：本作业已经自动续跑过几轮（服务端，上限 3）——「任务没做完就停」的总闸。 */
   autoTurns?: number;
   /** 上一轮续跑开始时的 lines 长度：用来判断「这一轮到底有没有干活」（零工具调用就不再续）。 */
@@ -125,7 +128,7 @@ export interface ChatJob {
    *  故无子进程可杀、**不落盘**（纯内存瞬态·仅在线旁观期间存在、重启即弃）、**不计用量**（避免与真实执行链重复记账）。 */
   external?: boolean;
   /** ★ 无进展看门狗（用户 2026-08-08「彻底根治对话窗口长任务卡死」）：本作业是否为「可断点续做」的知识库长任务——
-   *  引擎在动模型前经 kb_resumable 事件置位。看门狗判「卡死」（连续 15 分钟引擎零输出）时，据此**自动有界续做**
+   *  引擎在动模型前经 kb_resumable 事件置位。看门狗判「卡死」（超过配置的静默时限）时，据此**自动有界续做**
    *  （重开引擎、从盘上断点接着炼），而非像普通对话作业那样杀了如实报错让用户重发。 */
   kbResumable?: boolean; // T122：批量出图作业（batch_resumable）也复用这条「可有界自动续做」通道
   /** 无进展看门狗已「自动续做」的次数（有界·防无限重开）。 */
@@ -140,6 +143,7 @@ export interface ChatJob {
   convTitle?: string;
   /** 启动时的真实用户消息快照；后续系统续跑指令不得替换它。 */
   leadUser?: StoredMessage;
+  restoredReplyModel?: ReplyModel;
   ackedEnd?: boolean;
   /** 经验账本本作业是否已注入过（防常驻进程路与重跑路重复注入）。 */
   lessonsApplied?: boolean;
@@ -175,15 +179,20 @@ export function lastUserText(messages: ReadonlyArray<{ role?: string; content?: 
   return '';
 }
 
-function originalLeadUser(messages: readonly ChatStdinMessage[]): StoredMessage | undefined {
-  const lastUser = [...messages].reverse().find((m) => m.role === 'user' && String(m.content || '').trim());
-  if (!lastUser) return undefined;
+export function originalLeadUser(messages: readonly ChatStdinMessage[], assistantAt?: number): StoredMessage | undefined {
+  const lastUser = messages.findLast((m) => m.role === 'user');
+  if (!lastUser || typeof lastUser.content !== 'string' || !lastUser.content.trim()) return undefined;
   return {
     id: typeof lastUser.id === 'string' && lastUser.id.length <= 256 ? lastUser.id : undefined,
     role: 'user',
     content: String(lastUser.content || ''),
-    at: Date.now() - 1,
+    at: Math.max(0, Math.min(Date.now(), assistantAt && assistantAt > 0 ? assistantAt : Infinity) - 1),
   };
+}
+
+function originalMessages(opts: ChatJobOpts) {
+  const messages = opts.payload.messages || [];
+  return opts.planHistoryLength === undefined ? messages : messages.slice(0, opts.planHistoryLength);
 }
 
 export interface ChatStdinMessage {
@@ -195,6 +204,8 @@ export interface ChatStdinMessage {
 }
 /** 启动作业所需参数：payload 是发给引擎 stdin 的结构化负载（作业内可能先改写 messages 再序列化）。 */
 export interface ChatJobOpts {
+  /** 消息注入技能和附件内容前的用户提问。只用于恢复本轮历史。 */
+  originalQuestion?: StoredMessage;
   replyModels?: (ReplyModel | undefined)[];
   minimal?: boolean;
   username: string;
@@ -223,6 +234,8 @@ export interface ChatJobOpts {
   timing?: { assembleMs: number; jobMs: number };
   /** 2026-10-21：这是「服务端自动续跑」起的引擎（不重复注入经验、不重复发微信）。 */
   continuation?: boolean;
+  /** 原请求消息数。后续轮的正文已在 job.lines 汇总，不能把上轮的快照再累加一遍。 */
+  planHistoryLength?: number;
   /** ★ 召回式注入可见化（需求文档 FR2 line157/192·开发文档 §五）：本轮**真正注入**给模型的技能（名 + 为什么触发了它的理由）。
    *  作业起始 emit 一次 skills 事件 → 前端在该回复上挂「本轮自动应用了技能：X（理由）」小标识，让"自动调用"看得见、可观测、可解释。
    *  由 routes.ts 用与 renderBlock 同一口径的 recall(onlyMatched) 算出 → 显示的 == 真注入的（口径统一，绝不谎报）。空数组＝本轮没有自动命中的技能、不发。 */
@@ -292,13 +305,6 @@ export interface ChatJobOpts {
 
 /** 保存落点：本机桌面（同事自己电脑） / 云端「用户+角色专属文件夹」（服务器后台归档）。 */
 const MAX_JOBS = 50;
-/** ★ 无进展看门狗（用户 2026-08-08「彻底根治对话窗口长任务卡死」·真机：汇总知识要点挂死近一小时、0 CPU 死等代理）：
- *  引擎子进程可能挂在一次永不返回的模型调用上（服务端慢滴漏·socket 级超时永不触发），或陷进不吐字的空转——
- *  本管理器**先前只监听 child 'close'**，引擎不退出就永远等。这里加一条与「文件夹整理成知识库」面板同款的无进展看门狗：
- *  引擎任何一行输出（正文/状态/工具事件/心跳…）都刷新计时；连续 NO_PROGRESS_MS 零输出＝判卡死。判定口径是「零输出」而非
- *  「跑得久」——正常干活时正文/状态/工具事件不断刷新计时、绝不误杀长任务。 */
-const NO_PROGRESS_MS = 15 * 60_000; // 15 分钟零输出＝卡死（单次模型调用引擎侧硬上限约 5 分钟、限流等待每几秒有状态播报，故 15 分钟全静默基本可确认挂死）
-const WATCHDOG_TICK_MS = 60_000;    // 看门狗每分钟巡一次
 const MAX_AUTO_RESTARTS = 3;        // 可断点续做的知识库任务：无进展看门狗最多自动重开续做几次（超上限如实报错、已炼内容留盘可手动继续）
 
 /**
@@ -310,6 +316,18 @@ export class ChatJobManager {
   /** 完成后**内存**保留时长；到点释放内存，盘上记录按送达与否分档保留（T115）。静态属性＝门禁可覆写成毫秒级。 */
   static DONE_TTL_MS = 5 * 60_000;
   private jobs = new Map<string, ChatJob>();
+  private readonly grants = new ChatJobGrants((job) => this.jobs.get(job.id) === job, (job, child) => this.ownsRound(job, child));
+
+  private engineRequest(job: ChatJob, child: ChildProcess, opts: ChatJobOpts) {
+    return {
+      ...opts.payload,
+      job_id: job.id,
+      ...(opts.planHistoryLength !== undefined ? { plan_continuation: true, plan_has_product: hasJobProduct(job.lines) } : {}),
+      fileLease: this.grants.issue(job, child, opts.payload.capabilityPermit),
+      toolAuth: this.toolAuth.toEnginePayload(job.id),
+    };
+  }
+
   /** 2026-10-21：哪些对话已经用过「回退读会话里那份计划」——每个进程只回退一次，防僵尸计划反复复活。 */
   private planFallbackUsed = new Set<string>();
   /**
@@ -320,27 +338,10 @@ export class ChatJobManager {
    *   这样一个人换个入口（猛刷接口、外部群狂发）也占不满机器——四类入口一起按人公平排队（见 fair-gate.ts）。
    */
   private engineGate = sharedEngineGate();
-  /** 无进展看门狗（两处拉起点同一骨架·2026-08-25 归一）：作业被顶替/已结束→退休；
-   *  连续 NO_PROGRESS_MS 零输出（以 getLastActivityAt 实读为准）→ 判卡死，杀引擎交 onEngineNoProgress 裁断
-   *  （可断点续做→自动续做 / 否则如实报错兜底）。返回句柄供收尾路径 clearInterval。 */
-  private startNoProgressWatchdog(
-    job: ChatJob,
-    child: ChildProcessWithoutNullStreams,
-    getLastActivityAt: () => number,
-  ): ReturnType<typeof setInterval> {
-    const watchdog = setInterval(() => {
-      // 子进程已被顶替（自动续做重开了新引擎）/ 作业已结束 → 本看门狗退休。
-      if (job.child !== child || job.done) {
-        clearInterval(watchdog);
-        return;
-      }
-      if (Date.now() - getLastActivityAt() > NO_PROGRESS_MS) {
-        clearInterval(watchdog);
-        this.onEngineNoProgress(job, child);
-      }
-    }, WATCHDOG_TICK_MS);
-    watchdog.unref?.();
-    return watchdog;
+  private startNoProgressWatchdog(job: ChatJob, child: ChildProcessWithoutNullStreams) {
+    return startEngineNoProgressWatchdog((idleMs) => {
+      if (this.ownsRound(job, child)) this.onEngineNoProgress(job, child, idleMs);
+    });
   }
   /**
    * 作业持久化目录（<应用数据根>/chat-jobs/）：把每个作业「发给前端的事件流」落盘（file/image 已 URL 化、
@@ -414,6 +415,7 @@ export class ChatJobManager {
     private models?: LocalModelRegistrar, // 部署本地模型的登记处（ModelStore）：引擎 local_model_deploy → 登记进这一轮的角色工作区（不注入＝如实说没登记上）
     // 经验账本（Harness² 借鉴·2026-10-19）：缺省 undefined ＝ 完全不注入、不记录（零回归）。
     private lessons?: HarnessLessonStore,
+    private activeProfile?: (user: string, profile: string) => boolean,
   ) {
     this.initPersistence();
   }
@@ -426,6 +428,7 @@ export class ChatJobManager {
       startPersistedSweep(this.persistDir, (ids) => ids.forEach((id) => this.persistedIndex.delete(id)), {
         onError: (e) => log.warn('清理作业留档失败：' + e.message),
         reconcile: (job) => this.reconcileJobToConversation(job),
+        protectedJob: (id) => this.jobs.has(id) || this.persistBuf.has(this.jobFile(id)),
       }); // P1-5 每小时清一次（尺同启动扫描）
     } catch (e) {
       this.persistDir = null;
@@ -454,6 +457,7 @@ export class ChatJobManager {
       this.toolAuth.revokeForeignPending(opts.convId, opts.username);
       this.toolAuth.transferPending(opts.convId, id); // RWR-S02：跨轮确认票挂到本次 Run
     } catch (e) { swallow('jobs:transferPending', e); }
+    const leadUser = 'originalQuestion' in opts ? opts.originalQuestion : originalLeadUser(opts.payload.messages, opts.assistantAt);
     const job: ChatJob = {
       id,
       username: opts.username,
@@ -471,12 +475,13 @@ export class ChatJobManager {
       deliveryHintPending: deliveryHintIsFirst(opts.payload.memory),
       // T115：权威落库用前端带来的同一个 at（与前端 PUT 的那条对得上）；会话在服务端还不存在时用首句话当标题。
       assistantAt: typeof opts.assistantAt === 'number' && opts.assistantAt > 0 ? opts.assistantAt : undefined,
-      convTitle: (lastUserText(opts.payload.messages) || '').slice(0, 24) || undefined,
-      leadUser: originalLeadUser(opts.payload.messages),
+      convTitle: leadUser?.content.trim().slice(0, 24) || undefined,
+      leadUser,
       startedAt: Date.now(), // T117：首事件毫秒的起点（作业创建这一刻）
       timing: opts.timing, // T117：装配/起作业两段（chat/routes.ts 带入；其它链路缺省＝不落这两列）
     };
     this.jobs.set(id, job);
+    this.grants.attach(job, opts.payload, this.activeProfile);
     this.persistInit(job); // 落盘「作业头」：之后每条事件 append；程序重启可据此恢复重连、不丢任务
     this.evictIfNeeded();
     void this.run(job, opts); // 异步：先（可能的）媒体转写 → 再 spawn 引擎
@@ -643,7 +648,7 @@ export class ChatJobManager {
         // 真排到队了才提示（日常没占满＝当场放行、零提示、行为同改造前）；让用户安心：没卡死、不会丢。
         this.emit(
           job,
-          JSON.stringify({ type: 'status', text: '正在排队，等待空闲算力…（高峰人多，您的请求已在队列中，绝不会丢失）' }),
+          JSON.stringify({ type: 'status', text: '任务已排队，正在等待空闲资源…' }),
         );
       }
       let release: () => void;
@@ -700,6 +705,31 @@ export class ChatJobManager {
     return this.pool.reapOnce(now);
   }
 
+  /** 模型在第一步超时可以重试一次。已经调过工具或生成文件时不能重跑整条命令。 */
+  private retryTimedOutRound(job: ChatJob, code: number | null): boolean {
+    if (job.done || job.cancelled || job.tempRestarts || !job.spawnOpts ||
+        !isRecoverableRestart(job.lines, code) || this.jobSawError(job)) return false;
+    job.tempRestarts = 1;
+    const open = currentPlanOpen(job.lines);
+    if (open !== undefined) return open > 0 && this.maybeAutoContinue(job);
+    if (job.pendingTools?.size || job.producedFiles?.length || countToolCallsSince(job.lines, 0) > 0 ||
+        hasJobProduct(job.lines) || assembleAssistantReply(job.lines).trim()) return false;
+    const opts = job.spawnOpts;
+    log.warn(`对话作业 ${job.id} 模型响应超时，在首个工具调用前重试一次`);
+    this.emit(job, JSON.stringify({ type: 'status', text: '模型响应超时，正在重试一次…' }));
+    const timer = setTimeout(() => {
+      if (job.done || job.cancelled) return;
+      try { this.spawnEngine(job, opts); } catch (e) {
+        log.warn('超时重试启动失败：' + (e as Error).message);
+        this.emit(job, JSON.stringify({ type: 'error', error: '重试时引擎未能启动，已保留本轮进度。', interrupted: true }));
+        this.emitEnd(job);
+        this.finish(job);
+      }
+    }, 1000);
+    timer.unref?.();
+    return true;
+  }
+
   private spawnEngine(job: ChatJob, opts: ChatJobOpts): void {
     opts.payload = { ...opts.payload, outboundPolicy: outboundPolicyFor(opts.role) };
     const threed = opts.payload.threedGen;
@@ -708,6 +738,7 @@ export class ChatJobManager {
     }
     this.applyLessons(job, opts);
     job.spawnOpts = opts; // 记下启动参数：无进展看门狗自动续做时据它原样重开引擎（只重 spawn 引擎，媒体/排队不重做）
+    job.engineRoundDone = false; // 后续轮也可能因常驻工位忙而切换到一次性进程。
     if (this.useWorker && this.spawnEngineWorker(job, opts)) return; // 常驻工作进程优先；不占/失败则下面一次性 spawn（零回归）
     const child = spawn(opts.py, ['-m', 'owlagent_engine.cli', 'chat'], {
       cwd: opts.engineDir,
@@ -718,71 +749,54 @@ export class ChatJobManager {
     job.child = child;
     try {
       // RWR-S02：票据摘要随负载下发（明文绝不过引擎）；job_id 随负载下发：引擎据此逐轮读 steers/<id>.jsonl 里的中途补充（用户 2026-07-31「随时补充不打断」）
-      child.stdin.write(JSON.stringify({ ...opts.payload, job_id: job.id, toolAuth: this.toolAuth.toEnginePayload(job.id) }));
+      child.stdin.write(JSON.stringify(this.engineRequest(job, child, opts)));
       child.stdin.end();
     } catch (e) {
       // 防 EOF（用户 2026-08-02 真机「处理程序中途退出了」）：子进程已死时写 stdin 抛错绝不能冒成未捕获异常杀后端。
       log.warn(`引擎 stdin 写入失败（作业 ${job.id}·子进程可能没起来）：` + (e as Error).message);
     }
 
-    // —— 无进展看门狗（用户 2026-08-08「彻底根治对话窗口长任务卡死」）：引擎任何一行输出都刷新 lastActivityAt；
-    //   连续 NO_PROGRESS_MS 零输出＝判卡死 → 杀引擎，随后据「是否可断点续做」决定自动续做 or 如实报错兜底。
-    //   与面板 kbcompile 同款；判定口径是「零输出」，正常干活时正文/状态/工具事件不断刷新、绝不误杀长任务。
-    let lastActivityAt = Date.now();
-    const watchdog = this.startNoProgressWatchdog(job, child, () => lastActivityAt);
+    const watchdog = this.startNoProgressWatchdog(job, child);
 
-    const onData = onChildLines(child.stdout, (line) => this.handleLine(job, line), () => {
+    let sawDone = false;
+    const onLine = (line: string): void => {
+      if (line.includes('"done"')) {
+        try {
+          const ev = JSON.parse(line) as { type?: string };
+          if (ev.type === 'done') sawDone = true;
+        } catch { /* 交给统一行处理 */ }
+      }
+      this.handleLine(job, line);
+    };
+    const onData = onChildLines(child.stdout, onLine, () => {
       if (!this.ownsRound(job, child)) return false; // 旧引擎被停掉 / 顶替后仍吐的尾部块：整块丢弃，绝不喂进新引擎接手的这一轮
-      lastActivityAt = Date.now(); // 有输出＝在干活，刷新无进展计时
+      watchdog.touch(); // 有输出＝在干活，刷新无进展计时
       return true;
     });
     child.stderr.on('data', (d: Buffer) =>
       log.warn(`引擎 stderr（作业 ${job.id}）：` + d.toString('utf-8').slice(0, 200)),
     );
     child.on('close', (code: number | null, signal: NodeJS.Signals | null) => {
-      clearInterval(watchdog);
+      watchdog.stop();
       if (!this.ownsRound(job, child)) return; // 自动续做正在换引擎 / 已经换过了：只让位，不收尾、不归还名额
       const rest = onData.takeRest(); // 残行 flush（引擎最后一行没带换行也绝不丢·与原手写分帧逐字等价）
-      if (rest.trim()) this.handleLine(job, rest.trim());
-      // ★ 绝不静默（用户「AI 出错也不能装没事」·五路 spawn 收口的最后一路：网页对话）：
-      //   引擎子进程**异常退出**（非 0 退出码 / 被信号杀死——内存爆了被系统 OOM-kill、原生库 PyMuPDF·onnxruntime
-      //   崩溃、run_agent 抛未捕获异常而 cmd_chat 只 try/finally 不 except、CLI main 也无顶层兜底）时，
-      //   stdout 上**没有** {type:'error'} 行；若只顾在 finalizeWithWechat 里补一个干净的 end，前端就把
-      //   「半截 / 空回复」当成正常结束（出错却装没事·让人干等或困惑）。故凡异常退出、且不是用户主动停止、
-      //   引擎也没自报过错误 → 诚实补一条可行动的错误，且必须赶在下面 finalizeWithWechat 补 end **之前**。
-      // 2026-10-21：模型单次调用挂死（退出码 75 / recoverable_restart）→ **整轮重来一次**（通道与定时任务早就是这个口径，网页此前没有）。
-      if (isRecoverableRestart(job.lines, code) && (job.tempRestarts || 0) < 1 && !job.cancelled) {
-        job.tempRestarts = (job.tempRestarts || 0) + 1;
-        // 有计划就**带计划续跑**（避免整轮重来把已做的一批重做一遍）；没计划才整轮重来。
-        if (openPlanStepsFromLines(job.lines) > 0 && this.maybeAutoContinue(job)) return;
-        log.warn(`对话作业 ${job.id} 模型调用挂死（EX_TEMPFAIL），整轮重来一次（对话 ${job.convId}）`);
-        this.emit(job, JSON.stringify({ type: 'status', text: '模型这一轮响应挂住了（单次调用超过 300 秒），正在整轮重来一次…' }));
-        const tr = setTimeout(() => {
-          if (job.done || job.cancelled) return;
-          try { this.spawnEngine(job, job.spawnOpts as ChatJobOpts); } catch (e) {
-            this.emit(job, JSON.stringify({ type: 'error', error: '整轮重来失败：' + (e as Error).message }));
-            this.emitEnd(job);
-            this.finish(job);
-          }
-        }, 1000);
-        tr.unref?.();
-        return;
-      }
-      if (shouldReportEngineCrash({ code, signal, cancelled: !!job.cancelled, sawError: this.jobSawError(job) })) {
+      if (rest.trim()) onLine(rest.trim());
+      job.engineRoundDone = true; // 重试和续跑都会提前返回，先暂停旧引擎的授权。
+      job.child = undefined;
+      if (this.retryTimedOutRound(job, code)) return;
+      if (shouldReportEngineCrash({ code, signal, cancelled: !!job.cancelled, sawError: this.jobSawError(job), missingJobDone: !sawDone })) {
         if (this.maybeAutoContinue(job)) {
           this.emit(job, JSON.stringify({ type: 'status', text: '引擎异常退出，已自动重开接着做…' }));
           return;
         }
         log.warn(`对话作业 ${job.id} 引擎异常退出（code=${code ?? '空'} signal=${signal || '无'}·对话 ${job.convId}）——已对用户诚实补报`);
-        this.emit(job, JSON.stringify({ type: 'error', error: formatEngineExitNotice(code, CHAT_ENGINE_CRASH_NOTICE) }));
+        this.emit(job, JSON.stringify({ type: 'error', error: formatEngineExitNotice(code, CHAT_ENGINE_CRASH_NOTICE), interrupted: true }));
       }
-      job.engineRoundDone = true;
-      job.child = undefined;
       this.maybeAutoExtract(job, opts);
       void this.finalizeWithWechat(job);
     });
     child.on('error', (e) => {
-      clearInterval(watchdog);
+      watchdog.stop();
       if (!this.ownsRound(job, child)) return; // 同上：让位，绝不误伤新引擎
       this.emit(job, JSON.stringify({ type: 'error', error: formatEngineStartError(e) }));
       this.emitEnd(job);
@@ -841,14 +855,12 @@ export class ChatJobManager {
     w.activeJobId = job.id;
     const child = w.child;
     job.child = child;
-    job.engineRoundDone = false;
-    let lastActivityAt = Date.now();
     let finished = false;
-    const watchdog = this.startNoProgressWatchdog(job, child, () => lastActivityAt);
+    const watchdog = this.startNoProgressWatchdog(job, child);
     const finishRound = (): void => {
       if (finished) return;
       finished = true;
-      clearInterval(watchdog);
+      watchdog.stop();
       child.stdout.off('data', onData);
       child.removeListener('close', onDown).removeListener('error', onDown);
       job.engineRoundDone = true;
@@ -871,7 +883,7 @@ export class ChatJobManager {
       this.handleLine(job, line);
     }, () => {
       if (finished || !this.ownsRound(job, child)) return false; // 已收尾 / 被停掉 / 被顶替：整块丢弃
-      lastActivityAt = Date.now();
+      watchdog.touch();
       return true;
     });
     // 常驻进程异常死亡（本轮在飞）→ 摘除出池 + 按崩溃同口径诚实补报（绝不装没事）
@@ -879,35 +891,24 @@ export class ChatJobManager {
       this.pool.deleteIf(key, w);
       if (finished) return;
       finished = true;
-      clearInterval(watchdog);
+      watchdog.stop();
       child.stdout.off('data', onData);
+      child.removeListener('close', onDown).removeListener('error', onDown);
       if (!this.ownsRound(job, child)) return; // 自动续做正在换引擎 / 已经换过了：旧进程迟到的 close 不许收掉新引擎正在做的这一轮
+      job.engineRoundDone = true;
+      job.child = undefined;
       this.pool.markIdle(w);
-      // 2026-10-21：常驻引擎同样可能在模型挂死后掉线——有痕迹就整轮重来一次（与一次性引擎同口径）
-      if (isRecoverableRestart(job.lines, null) && (job.tempRestarts || 0) < 1 && !job.cancelled) {
-        job.tempRestarts = (job.tempRestarts || 0) + 1;
-        if (openPlanStepsFromLines(job.lines) > 0 && this.maybeAutoContinue(job)) return;
-        log.warn(`对话作业 ${job.id} 常驻引擎因模型挂死掉线，整轮重来一次（对话 ${job.convId}）`);
-        this.emit(job, JSON.stringify({ type: 'status', text: '模型这一轮响应挂住了（单次调用超过 300 秒），正在整轮重来一次…' }));
-        const tr = setTimeout(() => {
-          if (job.done || job.cancelled) return;
-          try { this.spawnEngine(job, job.spawnOpts as ChatJobOpts); } catch (e) {
-            this.emit(job, JSON.stringify({ type: 'error', error: '整轮重来失败：' + (e as Error).message }));
-            this.emitEnd(job);
-            this.finish(job);
-          }
-        }, 1000);
-        tr.unref?.();
-        return;
-      }
-      if (shouldReportEngineCrash({ code: null, signal: null, cancelled: !!job.cancelled, sawError: this.jobSawError(job) })) {
+      if (this.retryTimedOutRound(job, null)) return;
+      if (shouldReportEngineCrash({
+        code: null, signal: null, cancelled: !!job.cancelled, sawError: this.jobSawError(job), missingJobDone: true,
+      })) {
         // 2026-10-21：常驻引擎异常死亡、计划还没做完 → 先续跑（与一次性引擎同口径）
         if (this.maybeAutoContinue(job)) {
           this.emit(job, JSON.stringify({ type: 'status', text: '对话引擎异常退出，已自动重开接着做…' }));
           return;
         }
         log.warn(`对话作业 ${job.id} 常驻引擎异常退出（对话 ${job.convId}）——已对用户诚实补报`);
-        this.emit(job, JSON.stringify({ type: 'error', error: CHAT_ENGINE_CRASH_NOTICE }));
+        this.emit(job, JSON.stringify({ type: 'error', error: CHAT_ENGINE_CRASH_NOTICE, interrupted: true }));
       }
       this.emitEnd(job);
       this.finish(job);
@@ -919,14 +920,12 @@ export class ChatJobManager {
       // 逐轮拼 _env：代理自带 15s TTL 缓存，取一次零成本（拼法见 core/proxy.ts engineEnv）
       child.stdin.write(
         JSON.stringify({
-          ...opts.payload,
-          job_id: job.id,
-          toolAuth: this.toolAuth.toEnginePayload(job.id),
+          ...this.engineRequest(job, child, opts),
           _env: engineEnv({ OWLAGENT_FS_ROOT: opts.childEnv.OWLAGENT_FS_ROOT || '' }), // 代理有值才带；无值不带→引擎按「上轮有本轮无」回收
         }) + '\n',
       );
     } catch (e) {
-      clearInterval(watchdog);
+      watchdog.stop();
       child.stdout.off('data', onData);
       child.removeListener('close', onDown).removeListener('error', onDown);
       this.pool.markIdle(w);
@@ -942,18 +941,19 @@ export class ChatJobManager {
    *    已炼内容全量沿用、绝不从头、绝不漏料）；重开有上限（MAX_AUTO_RESTARTS）防无限重开叠泄漏进程。
    *  · 其余（普通对话作业 / 续做已到顶）→ 杀引擎并**如实报错**（保留已生成内容、让用户重发），绝不无声挂着。
    */
-  private onEngineNoProgress(job: ChatJob, child: ChildProcess): void {
+  private onEngineNoProgress(job: ChatJob, child: ChildProcess, idleMs = NO_PROGRESS_MS): void {
     if (job.done || job.cancelled) return;
     if (job.child !== child) return; // 已被顶替（极少数并发）→ 不重复处置
+    const idle = engineIdleLabel(idleMs);
     const canResume = !!job.kbResumable && (job.autoRestarts || 0) < MAX_AUTO_RESTARTS && !!job.spawnOpts;
     if (canResume) {
       job.autoRestarts = (job.autoRestarts || 0) + 1;
-      log.warn(`对话作业 ${job.id} 连续 ${Math.round(NO_PROGRESS_MS / 60000)} 分钟零输出，判卡死→自动从断点续做（第 ${job.autoRestarts} 次）`);
+      log.warn(`对话作业 ${job.id} 连续 ${idle}零输出，判卡死→自动从断点续做（第 ${job.autoRestarts} 次）`);
       this.emit(
         job,
         JSON.stringify({
           type: 'status',
-          text: `这条任务约 ${Math.round(NO_PROGRESS_MS / 60000)} 分钟没有进展（多半是模型/网络卡住了），已自动重开、从已保存的断点接着做（已完成的部分不重来）…`,
+          text: `这条任务约 ${idle}没有进展（多半是模型/网络卡住了），已自动重开、从已保存的断点接着做（已完成的部分不重来）…`,
         }),
       );
       this.replaceEngine(job, child, job.spawnOpts as ChatJobOpts); // 参数原样：新引擎从盘上断点续做
@@ -964,34 +964,35 @@ export class ChatJobManager {
     {
       const open = openPlanStepsFromLines(job.lines);
       const used = job.autoTurns || 0;
-      if (open > 0 && used < 3 && job.spawnOpts) {
+      if (open > 0 && used < 3 && job.spawnOpts && !job.pendingTools?.size) {
         job.autoTurns = used + 1;
         job.roundMark = job.lines.length;
         const contOpts = this.continuationOpts(job, job.autoTurns);
-        log.warn(`对话作业 ${job.id} 卡死（连续 ${Math.round(NO_PROGRESS_MS / 60000)} 分钟零输出），计划仍有 ${open} 步未完成 → 按续跑重开（第 ${job.autoTurns}/3 轮）`);
-        this.emit(job, JSON.stringify({ type: 'status', text: `这条任务约 ${Math.round(NO_PROGRESS_MS / 60000)} 分钟没有进展（多半是模型/网络卡住了），已带上计划重开、接着做（第 ${job.autoTurns}/3 轮）…` }));
+        log.warn(`对话作业 ${job.id} 卡死（连续 ${idle}零输出），计划仍有 ${open} 步未完成 → 按续跑重开（第 ${job.autoTurns}/3 轮）`);
+        this.emit(job, JSON.stringify({ type: 'status', text: `这条任务约 ${idle}没有进展（多半是模型/网络卡住了），已带上计划重开、接着做（第 ${job.autoTurns}/3 轮）…` }));
         this.replaceEngine(job, child, contOpts);
         return;
       }
     }
 
     // 不可续做 / 续做已到顶 → 如实报错兜底（杀引擎；其 close 见已 sawError 不再重复报崩溃，照常补 end + finish）。
-    log.warn(`对话作业 ${job.id} 连续 ${Math.round(NO_PROGRESS_MS / 60000)} 分钟零输出，判卡死→如实报错收尾（不可自动续做${job.kbResumable ? '·续做已到顶' : ''}）`);
+    log.warn(`对话作业 ${job.id} 连续 ${idle}零输出，判卡死→如实报错收尾（不可自动续做${job.kbResumable ? '·续做已到顶' : ''}）`);
     this.emit(
       job,
       JSON.stringify({
         type: 'error',
+        interrupted: true,
+        reason: 'no_progress',
         error:
-          `这条任务约 ${Math.round(NO_PROGRESS_MS / 60000)} 分钟没有任何进展，已自动停止（多半是模型或网络卡住了）。` +
-          '上面已生成的内容都保留着；请把刚才的要求再发一次，我接着给你做。',
+          `这条任务约 ${idle}没有进展，已停止等待。请先核对已有结果，再决定是否继续。`,
       }),
     );
     stopEngineTree(child); // close 回调里会补 end + finish（sawError 已为真，不重复报崩溃）
     // 兜底：极少数 close 迟迟不来（管道卡死）→ 强杀并强制收尾，保证订阅者一定收到 end。
     const t = setTimeout(() => {
-      if (job.done) return;
+      if (!this.ownsRound(job, child)) return;
       try {
-        job.child?.kill('SIGKILL');
+        child.kill('SIGKILL');
       } catch {
         /* 已退出 */
       }
@@ -1006,7 +1007,7 @@ export class ChatJobManager {
     try {
       if (job.cancelled || opts.minimal || this.jobSawError(job)) return;
       const { username, workspaceKey, convId } = job;
-      const last = lastUserText(opts.payload.messages).trim();
+      const last = lastUserText(originalMessages(opts)).trim();
       if (!last || isQuotedTranslation(last) || /^(?:你好|您好|谢谢(?:你)?|多谢|收到|好的?|嗯+|明白了?|再见|hello|thanks?|hi|ok)[。！？!?.\s]*$/i.test(last)) return;
       if (!last.split(/\r?\n/).some(line => line.trim() && !sensitiveKinds(line).length)) return;
       // 并发、暂停和频率判断通过后再拼历史，避免每次短追问都重复扫描长对话。
@@ -1065,7 +1066,7 @@ export class ChatJobManager {
     };
     // 先从最近一轮取，避免为长对话开头的旧内容重复分词和截断。
     add('assistant', assembleAssistantReply(job.lines));
-    const history = opts.payload.messages || [];
+    const history = originalMessages(opts);
     for (let i = history.length - 1; i >= 0 && budget > 0 && msgs.length < 30; i--) {
       const m = history[i];
       if ((m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string') add(m.role, m.content);
@@ -1073,31 +1074,25 @@ export class ChatJobManager {
     return msgs.reverse();
   }
 
-  /**
-   * 作业自然收尾：若本回合是"先生成再发我微信"，把刚产出的文件逐个取盘发到微信、各回一句回执，
-   * 全部发完（或本就无文件）再 emit('end') + finish——保证回执赶在 end 之前到达前端。
-   * 全程容错：发送失败只回一句友好提示，绝不阻断收尾。
-   */
-  /**
-   * 服务端自动续跑：计划还有未完成步骤 → 重开引擎接着做（最多 3 轮）。返回 true 表示「这次不收尾」。
-   * 判定全在纯函数 auto-continue.ts；这里只负责动作（发状态、记日志、重开）。绝不抛。
-   */
-  /** 构造「续跑那一轮」的启动参数：原历史 + 上一轮助手正文 + 续跑指令；continuation 标记让经验注入跳过。 */
+  /** 只保留原请求和一份累计正文，附上下一批指令。 */
   private continuationOpts(job: ChatJob, round: number): ChatJobOpts {
     const prev = (job.spawnOpts as ChatJobOpts).payload as { messages?: Array<{ role: string; content: string }> };
-    const history = withContinuation(prev.messages || [], assembleAssistantReply(job.lines), serverContinuationText(round));
+    const messages = prev.messages || [];
+    const planHistoryLength = job.spawnOpts?.planHistoryLength ?? messages.length;
+    const history = withContinuation(messages, assembleAssistantReply(job.lines), serverContinuationText(round), planHistoryLength);
     // 量一下这一轮要重发多少字（首响 33~100 秒主要花在预填充上；有数才好谈省）
     log.info(`续跑第 ${round}/3 轮 payload：历史 ${history.length} 条 · 约 ${payloadChars(history)} 字`);
     return {
       ...(job.spawnOpts as ChatJobOpts),
       payload: { ...((job.spawnOpts as ChatJobOpts).payload as object), messages: history } as ChatJobOpts['payload'],
       continuation: true,
+      planHistoryLength,
     };
   }
 
   private maybeAutoContinue(job: ChatJob): boolean {
     try {
-      if (job.done || job.external || job.cancelled || !job.convId || !job.spawnOpts) return false;
+      if (job.done || job.external || job.cancelled || !job.convId || !job.spawnOpts || job.pendingTools?.size) return false;
       // 2026-10-21：报错默认不续；但**传输层/网关类**的临时错误（502/连接重置/超时）值得给一次机会——
       //   云上日志里这类 502 见过不止一次，任务因此判死太亏。只给一次，且第二次仍报错就如实收尾。
       if (this.jobSawError(job)) {
@@ -1105,18 +1100,14 @@ export class ChatJobManager {
         const transient = errs.length > 0 && errs.every((e) => isTransientEngineError(e));
         if (!transient || (job.autoTurns || 0) >= 1) return false;
         log.info(`自动续跑：本轮是临时错误（${errs[0].slice(0, 60)}），给一次接续机会 · 作业 ${job.id.slice(0, 8)}`);
-        // 前面那条错误气泡已经发出去了，这里必须说明「为什么还会有后续内容」——否则用户以为系统自相矛盾。
-        this.emit(job, JSON.stringify({ type: 'status', text: '刚才连接断了一下（临时错误），已自动接着做完…' }));
+        // 只有在计划确实可以继续时，才由下方统一发送进度。临时错误不等于客户端断线。
       }
       if ((job.kind || 'chat') !== 'chat') return false;
-      let open = openPlanStepsFromLines(job.lines);
-      // 本作业流里没有计划事件（模型这轮没重发计划）→ 回退到会话里存的那份：计划是跨作业落盘的，别误判成「做完了」。
-      // ★2026-10-21 两道收敛（防「僵尸计划」把之后每一轮都拖着续跑）：
-      //   ① 只在**本作业第一次**续跑判定时回退（续跑一开始，引擎会重新读盘并把计划事件发出来，之后用流里的）；
-      //   ② 同一对话**每个进程只回退一次**（用户换了话题、旧计划还挂着 pending 时，不至于被反复复活）。
-      // 不同账号或角色的旧对话可能同名。回退名额和实际读取都按当前工作区隔离。
+      const activePlan = currentPlanOpen(job.lines);
+      let open = activePlan ?? 0;
+      // 只在首轮没有计划快照时读取旧计划，每个工作区的每个会话最多回退一次。
       const planKey = conversationScope(job.workspaceKey || job.username, job.convId);
-      if (open === 0 && this.conversations && (job.autoTurns || 0) === 0 && !this.planFallbackUsed.has(planKey)) {
+      if (activePlan === undefined && this.conversations && (job.autoTurns || 0) === 0 && !this.planFallbackUsed.has(planKey)) {
         try {
           const conv = this.conversations.getOne(job.workspaceKey || job.username, job.convId, job.profileDir);
           open = planOpenFromStored(conv?.messages as Array<{ role?: string; codingPlan?: Array<{ status?: unknown }> }> | undefined);
@@ -1125,13 +1116,9 @@ export class ChatJobManager {
       }
       const used = job.autoTurns || 0;
       // 用户明确说「先这样/就到这里」→ 绝不自动续（计划没做完也不抢控制权）
-      {
-        const msgs = (job.spawnOpts.payload as { messages?: Array<{ role?: string; content?: string }> }).messages || [];
-        const lastUser = [...msgs].reverse().find((m) => m.role === 'user');
-        if (lastUser && userAskedToStop(lastUser.content)) {
-          log.info(`自动续跑跳过：用户最后一句是收束语（作业 ${job.id.slice(0, 8)}）`);
-          return false;
-        }
+      if (userAskedToStop(lastUserText(originalMessages(job.spawnOpts)))) {
+        log.info('自动续跑跳过：用户最后一句是收束语');
+        return false;
       }
       if (!shouldServerAutoContinue({ openSteps: open, rounds: used })) {
         // 到上限但计划没做完：明确告知（不默默停住）
@@ -1151,11 +1138,6 @@ export class ChatJobManager {
       const contOpts = this.continuationOpts(job, round);
       job.autoTurns = round;
       job.roundMark = job.lines.length; // 下一轮从这一刻起算「有没有干活」
-      // 在飞工具没回来：这轮是「任务未完成」，续跑会重做；先如实记一条（不刷给用户看，免得像报错）。
-      if (job.pendingTools && job.pendingTools.size) {
-        log.warn(`自动续跑前仍有工具未返回：${interruptedToolsNote(job.pendingTools, Date.now()) || ''} · 作业 ${job.id.slice(0, 8)}`);
-        job.pendingTools.clear();
-      }
       this.journalWrite(job, 'process', '过程', { text: `↻ 系统自动续跑 ${round}/3：计划还有 ${open} 步未完成，接着做` });
       this.emit(job, JSON.stringify({ type: 'status', text: `计划还有 ${open} 步没做完，自动接着做（第 ${round}/3 轮）…` }));
       const t = setTimeout(() => {
@@ -1164,6 +1146,7 @@ export class ChatJobManager {
           this.spawnEngine(job, contOpts);
         } catch (e) {
           log.warn(`自动续跑重开引擎失败（作业 ${job.id}）：` + (e as Error).message);
+          this.emit(job, JSON.stringify({ type: 'error', error: '无法启动下一轮，已保留本轮结果。请核对进度后继续。', interrupted: true }));
           this.emitEnd(job);
           this.finish(job);
         }
@@ -1177,17 +1160,13 @@ export class ChatJobManager {
   }
 
   private async finalizeWithWechat(job: ChatJob): Promise<void> {
-    // 2026-10-21（目标：任务没做完就停）：引擎正常收尾但计划还没做完 → 就地再起一轮，**不发 end**，
-    //   前端看到的是同一条回复继续往下长（与「无进展续做」同一思路，区别是这里是正常收尾、那是卡死）。
+    // 续跑沿用当前气泡，决定终止后才发送结束事件。
     if (this.maybeAutoContinue(job)) return;
     try {
-      // ★T115 空回合诚实补报（2026-09-05）：引擎**正常跑完**却 0 正文 0 产物 0 错误——旧行为是补个干净的 end，
-      //   前端于是渲染一条空气泡（2026-09-03/04 两个真机样本）。这里赶在 end 之前补一条**可重试**的错误：前端据
-      //   retryable 出「重新生成」，而不是让人对着空白发愣。放在 finalizeWithWechat 一处＝一次性/常驻两条引擎路
-      //   （child close 与 job_done → finishRound）都经它收尾，同一逻辑只留一处；用户主动停止的那轮不掺和。
+      // 一次性和常驻引擎在这里统一检查空回复，确保结束帧之前已有可操作的提示。
       if (!job.cancelled && !job.external && !this.jobSawError(job)) {
         // 产物判定看「发没发过产物事件」而非「收不收得到 URL」：图片落盘失败回退内嵌 b64 的那种用户明明看见了图
-        const sawProduct = job.lines.some((l) => /"type":"(image|video|file)"/.test(l));
+        const sawProduct = !!job.producedFiles?.length || hasJobProduct(job.lines);
         if (!assembleAssistantReply(job.lines).trim() && !sawProduct) {
           log.warn(`对话作业 ${job.id} 正常退出但零产出（对话 ${job.convId}·模型 ${job.model}）——已对用户诚实补报，可一键重试`);
           this.emit(job, JSON.stringify({
@@ -1197,14 +1176,16 @@ export class ChatJobManager {
           }));
         }
       }
-      if (job.autoSendWechat) {
+      if (job.autoSendWechat && !job.cancelled && !job.pendingTools?.size && !this.jobSawError(job)) {
         const files = job.producedFiles || [];
         if (files.length && this.wechatGateway && this.media) {
           for (const pf of files) {
+            if (job.cancelled || job.done) break;
             try {
               const resolved = this.media.resolveByUrl(job.profileDir, pf.url);
               if (!resolved) continue;
-              const fbuf = fs.readFileSync(resolved.diskPath);
+              const fbuf = await fs.promises.readFile(resolved.diskPath);
+              if (job.cancelled || job.done) break;
               // T131：查通道用**工作区键**——网关内部查的是 channels 库（users 键即工作区键），
               //   网页端同一件事已在 chat/routes.ts 用 a.workspaceKey，这里是最后一处没拉齐的。
               const r = await this.wechatGateway.sendProductToWechat(
@@ -1241,7 +1222,7 @@ export class ChatJobManager {
 
   private handleLine(job: ChatJob, line: string): void {
     // ★ 工具心跳（T122）：引擎在长工具（单张生图几分钟、一批几十分钟、超长生成）执行期间每 30 秒发一条。
-    //   目的只有一个——让 onData 的 chunk 回调刷新 lastActivityAt，正在**真干活**的引擎不被 15 分钟无进展看门狗误杀
+    //   目的只有一个——让 onData 的 chunk 回调刷新无进展计时，正在**真干活**的引擎不会因超过静默上限而被误杀
     //   （批量出图本来就长时间不吭声）。纯服务端信号：**不转发前端、不进 job.lines、不落盘**（否则刷新/重连会重放一堆心跳）。
     if (line.includes('"heartbeat"')) {
       try {
@@ -1645,13 +1626,13 @@ export class ChatJobManager {
     // T117 首响打点：只有引擎真产出的可见事件（delta/text/thinking/tool）才算「首事件」——
     //   skills/sources/coding 是作业起始的瞬时壳事件，计进来等于把首响量成 0ms（同一把尺见 first-response.ts）。
     if (!job.firstEventAt && !job.external && isEngineFirstEvent(line)) job.firstEventAt = Date.now();
+    const terminal = isEndLine(line);
+    if (terminal) this.reportInterruptedTools(job); // 先记提示再记 end，确保在线与重放的顺序和游标一致
     job.lines.push(line);
     if (!job.external) {
       this.persistAppend(job, line); // 同步落盘这条事件——程序重启后仍能从盘上重放，绝不丢已生成内容（镜像作业纯内存瞬态·不落盘，绝不在重启后被重放、免与权威投递重复）
       this.journalAppend(job, line); // ⭐ 会话日志（仅追加·用户 2026-08-15）：模型看到的一切与做的一切按对话留痕
     }
-    if (isEndLine(line)) this.reportInterruptedTools(job); // 2026-10-21：先如实报「工具没回来」，再发 end
-    if (isEndLine(line) && job.subs.size > 0) this.markAcked(job); // T115：有人在听的时候发的 end＝结果当场送达
     for (const sub of job.subs) {
       try {
         sub(line);
@@ -1678,7 +1659,7 @@ export class ChatJobManager {
       const list = interruptedToolsNote(pend, Date.now());
       if (!list) return;
       log.warn(`作业收尾时仍有工具没回结果：${list} · 作业 ${job.id.slice(0, 8)}` + (job.convId ? ` · 对话 ${job.convId.slice(0, 8)}` : ''));
-      this.emit(job, JSON.stringify({ type: 'status', text: `⚠️ 本轮在工具执行中被中断：${list} 没有返回结果。计划里没走完的步骤已标「未完成·需核对」，点「继续」可以接着做（已查过的会走缓存，不会重复计费）。` }));
+      this.emit(job, JSON.stringify({ type: 'status', text: `⚠️ 本轮在工具执行中被中断：${list} 没有返回结果。计划里没走完的步骤已标「未完成·需核对」，请先核对已完成的操作，再决定是否继续。` }));
       this.journalWrite(job, 'process', '过程', { text: `⚠️ 收尾时工具仍未返回：${list}` });
     } catch (e) {
       swallow('jobs:interruptedTools', e);
@@ -1795,10 +1776,16 @@ export class ChatJobManager {
       if (t === 'tool') {
         this.journalWrite(job, 'tool_call', '工具调用', { name: ev.name, args: String(ev.args || '').slice(0, 2000) });
         job.pendingTools ??= new Map();
-        job.pendingTools.set(String(ev.name || '?'), Date.now());
+        const name = String(ev.name || '?');
+        const times = job.pendingTools.get(name) ?? [];
+        times.push(Date.now());
+        job.pendingTools.set(name, times);
       } else if (t === 'tool_result') {
         this.journalWrite(job, 'tool_result', '工具结果', { name: ev.name, summary: String(ev.detail || ev.summary || '').slice(0, 2000) }); // detail＝前 300 字 + 报错行（步骤卡照旧短摘要·2026-09-26）
-        job.pendingTools?.delete(String(ev.name || '?'));
+        const name = String(ev.name || '?');
+        const times = job.pendingTools?.get(name);
+        if (times && times.length > 1) times.shift();
+        else job.pendingTools?.delete(name);
       } // detail＝前 300 字 + 报错行（步骤卡照旧短摘要·2026-09-26）
       else if (t === 'plans') this.journalWrite(job, 'plans', '方案选择', ev);
       else if (t === 'status') this.journalWrite(job, 'process', '过程', { text: String(ev.text || '').slice(0, 300) });
@@ -1840,6 +1827,8 @@ export class ChatJobManager {
   private finish(job: ChatJob): void {
     if (job.done) return;
     job.done = true;
+    this.grants.release(job);
+    unregisterJobWorkspace(job.id);
     job.finishedAt = Date.now();
     try { this.toolAuth.invalidateRun(job.id); } catch { /* ignore */ }
     job.releaseSlot?.(); // 兜底归还引擎名额（幂等）：任何收尾路径都不漏名额，绝不让闸被泄漏的名额慢慢卡死
@@ -1883,7 +1872,7 @@ export class ChatJobManager {
   private persistTurnToConversation(job: ChatJob, requireDurable = false): boolean {
     if (!this.conversations || job.external || (job.kind || 'chat') !== 'chat' || !job.convId) return true;
     try {
-      const content = assembleAssistantReply(job.lines);
+      const content = assembleAssistantReply(job.lines, true);
       const prod = collectJobProducts(job.lines);
       if (!content.trim() && !prod.images.length && !prod.videos.length && !prod.docs.length) return true;
       const msg: StoredMessage = {
@@ -1893,12 +1882,12 @@ export class ChatJobManager {
         videos: prod.videos.length ? prod.videos : undefined,
         docs: prod.docs.length ? prod.docs : undefined,
         at: job.assistantAt || Date.now(),
-        replyModel: replyModelFor(job.spawnOpts?.replyModels, job.usageAcc?.lastAnswer),
+        replyModel: job.restoredReplyModel ?? replyModelFor(job.spawnOpts?.replyModels, job.usageAcc?.lastAnswer),
         jobId: job.id,
         ...collectJobSources(job.lines),
       };
       // 现建会话时沿用启动时的真实用户消息及 ID；系统续跑指令不能取代它。
-      const leadUser = job.leadUser ?? originalLeadUser(job.spawnOpts?.payload.messages || []);
+      const leadUser = 'leadUser' in job ? job.leadUser : originalLeadUser(job.spawnOpts?.payload.messages || [], job.assistantAt);
       if (requireDurable) return this.conversations.appendMessageDurable(job.workspaceKey, job.convId, msg, { createTitle: job.convTitle || '对话', leadUser });
       this.conversations.appendMessage(job.workspaceKey, job.convId, msg, { createTitle: job.convTitle || '对话', leadUser });
       return true;
@@ -1912,13 +1901,20 @@ export class ChatJobManager {
   private markAcked(job: ChatJob): void {
     if (job.ackedEnd) return;
     job.ackedEnd = true;
-    if (job.external || !this.persistDir) return;
+    if (job.external) return;
+    const current = this.jobs.get(job.id);
+    if (job.done && current !== job) { // 末帧可能在 TTL 到期或内存淘汰以后才真正送完。
+      if (current) this.markAcked(current);
+      else if (this.persistedIndex.has(job.id)) this.persistRemove(job.id);
+      return;
+    }
+    if (!this.persistDir) return;
     try {
       const file = this.jobFile(job.id);
       const buf = this.persistBuf.get(file) || [];
-      buf.push(ACK_MARK_LINE + '\n');
+      buf.push('\n' + ACK_MARK_LINE + '\n');
       this.persistBuf.set(file, buf);
-      this.persistBufBytes += ACK_MARK_LINE.length + 1;
+      this.persistBufBytes += ACK_MARK_LINE.length + 2;
       this.persistFlush(file);
     } catch {
       /* 标记写不上只是让这份记录在盘上多留几天，绝不连累收尾 */
@@ -1931,21 +1927,12 @@ export class ChatJobManager {
    * 返回 null 表示作业不存在或不属于该用户（含：属于该用户但属于**另一个工作区**——BUG-34 工作区隔离，
    * 跨工作区拿 jobId 订阅与同账号他人物业同罪，统一 null，不泄露存在性）。
    */
-  subscribe(jobId: string, username: string, onLine: Listener, from = 0, workspaceKey?: string): (() => void) | null {
+  subscribe(jobId: string, username: string, onLine: Listener, from = 0, workspaceKey?: string, deferAck = false): (() => void) | null {
     const job = this.jobs.get(jobId) || this.restoreOne(jobId); // T115：内存被 TTL 释放了就从盘上懒恢复（结果照样取得回来）
     if (!job || job.username !== username) return null;
     if (job.workspaceKey !== (workspaceKey || username)) return null; // BUG-34：工作区隔离闸
     // 断线重连时只补发"客户端还没收到的"那部分（from 起），避免重放整段造成正文重复（长任务尤甚）。
-    const start = Number.isFinite(from) && from > 0 ? Math.min(from, job.lines.length) : 0;
-    let replayedEnd = false;
-    for (let i = start; i < job.lines.length; i++) {
-      onLine(job.lines[i]);
-      if (isEndLine(job.lines[i])) replayedEnd = true;
-    }
-    if (replayedEnd) this.markAcked(job); // T115：重放到 end＝用户那端真收到了结果，盘上记录可按短周期清
-    if (job.done) return () => {};
-    job.subs.add(onLine);
-    return () => job.subs.delete(onLine);
+    return replayAndFollow(job, from, onLine, () => this.markAcked(job), deferAck);
   }
 
   /**
@@ -2100,9 +2087,14 @@ export class ChatJobManager {
           convId: job.convId,
           model: job.model,
           startedAt: Date.now(),
+          assistantAt: job.assistantAt,
         },
       });
-      fs.writeFileSync(this.jobFile(job.id), header + '\n');
+      // 次行只留恢复本轮历史所需的文字、ID、时间。排队中关机也能找回问题。
+      // 不写历史上下文、内联文件、技能说明或模型配置。私有记录不参与重放和事件计数。
+      const lead = this.conversations && !job.external && job.convId ? job.leadUser : undefined;
+      const question = lead ? JSON.stringify({ __lead__: { id: lead.id, content: lead.content, at: lead.at } }) + '\n' : '';
+      fs.writeFileSync(this.jobFile(job.id), header + '\n' + question, { mode: 0o600 });
     } catch (e) {
       log.warn('作业持久化建头失败（本作业退化为纯内存）：' + (e as Error).message);
     }

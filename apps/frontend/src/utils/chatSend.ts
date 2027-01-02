@@ -263,7 +263,7 @@ async function maybeDownloadVideo(text: string, consume: () => void): Promise<bo
   workingMsgs.push({ role: 'user', content: text, at: Date.now() });
   const aiMsg: ViewMessage = {
     role: 'assistant',
-    content: '正在解析并下载无水印视频…（大视频可能要等一会，先别关页面）',
+    content: uiText('正在解析并下载无水印视频…（大视频可能要等一会，先别关页面）'),
     at: Date.now(),
   };
   workingMsgs.push(aiMsg);
@@ -292,17 +292,17 @@ async function maybeDownloadVideo(text: string, consume: () => void): Promise<bo
     if (r && r.ok) {
       const mb = r.bytes ? (r.bytes / 1024 / 1024).toFixed(1) + ' MB' : '';
       aiMsg.content =
-        (r.author ? `已下载 @${r.author} 的无水印视频` : '已下载无水印视频') +
+        (r.author ? uiText('已下载 @{0} 的无水印视频', [r.author]) : uiText('已下载无水印视频')) +
         (mb ? `（${mb}）` : '') +
-        saveOutcome(r, '，已保存到桌面。', '，点下面卡片即可保存。');
+        saveOutcome(r, uiText('，已保存到桌面。'), uiText('，点下面卡片即可保存。'));
       aiMsg.docs = [
         { url: r.url || '', name: (r.name || '视频').replace(/\.mp4$/i, ''), ext: 'mp4', savedPath: r.savedPath },
       ];
     } else {
-      aiMsg.content = '没下成：' + ((r && r.error) || '未知原因') + '。';
+      aiMsg.content = uiText('没下成：') + ((r && r.error) || uiText('未知原因')) + '。';
     }
   } catch (e) {
-    aiMsg.content = '没下成：' + ((e as Error).message || '请求失败') + '。';
+    aiMsg.content = uiText('没下成：') + ((e as Error).message || uiText('请求失败')) + '。';
   } finally {
     clearTrackedInterval(timer);
     liveArrays.delete(convId);
@@ -333,7 +333,7 @@ async function maybeAnalyzeVideo(task: QueuedTask, consume: () => void): Promise
   const workingMsgs = messages.value;
   consume();
   // 下载期间放一条临时进度消息(带实时计时)，下载完移除再走正常对话(转写有自己的进度)——别让长下载时一片空白像卡死。
-  const tmp: ViewMessage = { role: 'assistant', content: '正在下载你发的视频，准备转写分析…', at: Date.now() };
+  const tmp: ViewMessage = { role: 'assistant', content: uiText('正在下载你发的视频，准备转写分析…'), at: Date.now() };
   workingMsgs.push(tmp);
   liveArrays.set(convId, workingMsgs);
   scrollToBottom(true);
@@ -356,7 +356,7 @@ async function maybeAnalyzeVideo(task: QueuedTask, consume: () => void): Promise
     workingMsgs.push({ role: 'user', content: text, at: Date.now() });
     workingMsgs.push({
       role: 'assistant',
-      content: '没法分析：视频没下下来——' + ((dl && dl.error) || '未知原因') + '。',
+      content: uiText('没法分析：视频没下下来——') + ((dl && dl.error) || uiText('未知原因')) + '。',
       at: Date.now(),
     });
     persistConv(convId, workingMsgs);
@@ -635,9 +635,9 @@ async function reconnectJob(candidate: JobInfo | JobInfo[]) {
       commit();
       if (job.convId === currentId.value) scrollToBottom();
     },
-    onError: (e, retryable) => {
+    onError: (e, retryable, taskNotice) => {
       textBuf.flush(); // 先把攒着的正文刷净，错误提示才排在正文之后、不插队到中间
-      const { msg, detail } = friendlyError(e);
+      const { msg, detail } = friendlyError(e, taskNotice);
       t.content = t.content + (t.content ? '\n\n' : '') + '⚠️ ' + msg;
       t.status = '';
       t.error = true;
@@ -729,7 +729,7 @@ async function maybeReplaceLogo(text: string, atts: Attachment[], consume: () =>
   workingMsgs.push({ role: 'user', content: text, images: [logoImg.dataUrl as string], at: Date.now() });
   const aiMsg: ViewMessage = {
     role: 'assistant',
-    content: '正在替换文档里的 LOGO（原地换图、不动其它内容）…',
+    content: uiText('正在替换文档里的 LOGO（原地换图、不动其它内容）…'),
     at: Date.now(),
   };
   workingMsgs.push(aiMsg);
@@ -748,16 +748,16 @@ async function maybeReplaceLogo(text: string, atts: Attachment[], consume: () =>
       { timeoutMs: 30 * 60_000 },
     );
     if (r && r.ok) {
-      aiMsg.content = '已替换 LOGO——只换了文档里那张 LOGO 图，正文、排版、其它图片一字未动' +
-        saveOutcome(r, '，并已保存到桌面。', '。');
+      aiMsg.content = uiText('已替换 LOGO——只换了文档里那张 LOGO 图，正文、排版、其它图片一字未动') +
+        saveOutcome(r, uiText('，并已保存到桌面。'), '。');
       aiMsg.docs = [
         { url: r.url || '', name: (r.name || baseName).replace(/\.docx$/i, ''), ext: 'docx', savedPath: r.savedPath },
       ];
     } else {
-      aiMsg.content = '没替换成：' + ((r && r.error) || '未知原因') + '。';
+      aiMsg.content = uiText('没替换成：') + ((r && r.error) || uiText('未知原因')) + '。';
     }
   } catch (e) {
-    aiMsg.content = '没替换成：' + ((e as Error).message || '请求失败') + '。';
+    aiMsg.content = uiText('没替换成：') + ((e as Error).message || uiText('请求失败')) + '。';
   } finally {
     liveArrays.delete(convId);
   }
@@ -1188,10 +1188,10 @@ async function submitMessage(opts?: SendOptions, releaseDraft?: () => void) {
       persistConv(convId, workingMsgs);
       if (here()) scrollToBottom();
     },
-    onError: (e, retryable) => {
+    onError: (e, retryable, taskNotice) => {
       textBuf.flush(); // 先把攒着的正文刷净，错误提示才排在正文之后、不插队到中间
       speakFeedAbort(aiMsg); // 自动朗读收火（在拼 ⚠️ 之前——错误提示绝不被念出来）
-      const { msg, detail } = friendlyError(e);
+      const { msg, detail } = friendlyError(e, taskNotice);
       const cur = aiMsg.content;
       aiMsg.content = cur + (cur ? '\n\n' : '') + '⚠️ ' + msg;
       aiMsg.status = '';
@@ -1427,10 +1427,10 @@ async function retryTurn(failed: ViewMessage) {
         persistConv(convId, workingMsgs);
         if (here()) scrollToBottom();
       },
-      onError: (e, retryable) => {
+      onError: (e, retryable, taskNotice) => {
         textBuf.flush(); // 先把攒着的正文刷净，错误提示才排在正文之后、不插队到中间
         speakFeedAbort(aiMsg); // 自动朗读收火（在拼 ⚠️ 之前——错误提示绝不被念出来）
-        const { msg, detail } = friendlyError(e);
+        const { msg, detail } = friendlyError(e, taskNotice);
         aiMsg.content = aiMsg.content + (aiMsg.content ? '\n\n' : '') + '⚠️ ' + msg;
         aiMsg.status = '';
         aiMsg.error = true;

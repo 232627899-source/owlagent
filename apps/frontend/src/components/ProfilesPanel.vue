@@ -59,7 +59,9 @@ const SUGGESTIONS: { name: string; prompt: string }[] = [
 /** 还没添加过的推荐（按名称去重）。 */
 const available = computed(() => {
   const have = new Set(personas.value.map((p) => p.name.trim()));
-  return SUGGESTIONS.filter((s) => !have.has(s.name));
+  // 推荐模板按当前语言展示并创建，用户已有角色的名称、指令不做转换。
+  return SUGGESTIONS.filter(s => !have.has(s.name) && !have.has(uiText(s.name)))
+    .map(s => ({ name: uiText(s.name), prompt: uiText(s.prompt) }));
 });
 
 async function load() {

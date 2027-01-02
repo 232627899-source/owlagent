@@ -206,3 +206,43 @@ test('超时不会把 stderr 中的敏感信息返回给用户，也不删除其
   assert.equal(count, 2);
   assert.equal(fx.child.stderr.listenerCount('data'), 1);
 });
+
+
+test('导出超过单次时限仍可完成，只有有效的进度事件续期', async () => {
+  const child = fakeChild([]);
+  let count = 0;
+  const job = runEngineOnce({
+    args: ['studio-timeline-export'], payload: {}, timeoutMs: 350, label: 'export',
+    fallbackError: '没有结果', isProgress: ev => ev.type === 'status',
+    onEvent: ev => { if (ev.type === 'status') count++; }, pick: () => count,
+  }, { spawn: () => child as never, config });
+  const sender = setInterval(() => {
+    child.stdout.write('{"type":"status","text":"frame ' + (count + 1) + '"}\n');
+    if (count >= 7) child.emit('close');
+  }, 80);
+  try {
+    assert.equal(await job, 7);
+    assert.equal(child.stdout.listenerCount('data'), 0);
+  } finally { clearInterval(sender); }
+});
+
+test('传输心跳、畸形事件、标准错误输出不能续命，超时回收仅执行一次', async () => {
+  const child = fakeChild([]);
+  let killed = 0;
+  child.kill = () => { killed++; return true; };
+  const job = runEngineOnce({
+    args: ['studio-oneclick'], payload: {}, timeoutMs: 160, label: 'export',
+    fallbackError: '没有结果', isProgress: ev => ev.type === 'status',
+    onEvent: () => {}, pick: () => true,
+  }, { spawn: () => child as never, config });
+  const sender = setInterval(() => {
+    child.stdout.write(': ping\nnot-json\n{"type":"heartbeat"}\n');
+    child.stderr.write('diagnostic');
+  }, 50);
+  try {
+    await assert.rejects(job, /超时/);
+    child.emit('close');
+    assert.equal(killed, 1);
+    assert.equal(child.stderr.listenerCount('data'), 0);
+  } finally { clearInterval(sender); }
+});

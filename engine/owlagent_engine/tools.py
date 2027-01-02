@@ -4042,7 +4042,11 @@ def _run_tool_impl(name, arguments):
             raise
         return f"工具执行出错：{e}{_arg_error_hint(e)}{fsafety.drain_drive_remap_note()}", {"error": True}  # 出错也说清换过盘
     side = {}
-    if isinstance(out, dict):
+    if isinstance(out, fsafety.FileRefusal):
+        side = {"refused": True, "file_refused": True}
+    elif isinstance(out, fsafety.FileFailure):
+        side = {"error": True}
+    elif isinstance(out, dict):
         side = out.get("side") or {}
         out = out.get("text", "")
     if not isinstance(out, str):
@@ -4086,7 +4090,7 @@ def _run_tool_impl(name, arguments):
         _progress_flush(force=False)   # 顺带同步进展档案（10 秒节流）——根一认出来，项目进展.md 就有
     # 二十五轮·进展档案开场注入（用户 2026-08-02「每次编程先看根目录的进度信息防止遗忘重复无效工作」）：
     #   本进程第一次工具回执附上根目录「项目进展.md」摘要——先看档案再动手，别重复探查。
-    if not _PROGRESS_INJECTED["done"] and _CODING_PLAN and any(s["status"] in ("doing", "pending") for s in _CODING_PLAN):
+    if not _RPA_REPLAY["on"] and not _PROGRESS_INJECTED["done"] and _CODING_PLAN and any(s["status"] in ("doing", "pending") for s in _CODING_PLAN):
         _brief = _progress_brief(just_set=(name == "coding_plan"))  # None＝只是刚设的那份计划·不复述（2026-09-24 自检 v2·N13）
         _PROGRESS_INJECTED["done"] = _brief is None or bool(_brief)  # 档案还没有（项目根没认出来）不占本轮名额，下个回执再试
         if _brief:
@@ -4094,7 +4098,7 @@ def _run_tool_impl(name, arguments):
     # 项目说明（用户亲手写的项目级长期约定）：工作区根 / 编程项目根的「项目说明.md」在 → 注入一次，
     #   与编程/办公无关、不限任务类型——用户立的规矩每轮都要照做。
     #   没注入成功不消耗名额（项目根可能这轮后段才认得出 / 用户这轮刚写的说明下轮就带上），每个工具回执都再试一次（两次 stat，代价可忽略）。
-    if not _README_INJECTED["done"]:
+    if not _RPA_REPLAY["on"] and not _README_INJECTED["done"]:
         _rb = _project_readme_brief()
         if _rb:
             _README_INJECTED["done"] = True

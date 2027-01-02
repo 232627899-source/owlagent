@@ -286,6 +286,16 @@ test('T131 ③ 网页对话产物「发我微信」按工作区键查通道（�
     };
     await drv.finalizeWithWechat(job);
     assert.deepEqual(seen, ['r:a'], '查通道用工作区键（与网页端 chat/routes.ts 同口径）');
+    assert.equal(job.lines.some(line => JSON.parse(line).type === 'error'), false, '已生成文件，无正文也不应报空回复');
+    const cancelled = {
+      ...job, id: 'j3', lines: [] as string[], done: false, cancelled: false,
+      producedFiles: [{ url: '/api/media/u1/p.png', name: 'p.png' }],
+    };
+    const preparing = drv.finalizeWithWechat(cancelled);
+    cancelled.cancelled = true;
+    await preparing;
+    assert.deepEqual(seen, ['r:a'], '读文件期间取消，发送前必须再核对一次');
+
   } finally {
     if (prev === undefined) delete process.env.OWLAGENT_APP_DATA;
     else process.env.OWLAGENT_APP_DATA = prev;

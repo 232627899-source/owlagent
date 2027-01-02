@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ui } from '../i18n/ui';
+import { ui, uiLocale } from '../i18n/ui';
 import { computed, onMounted, ref } from 'vue';
 import {
   getDocFormat,
@@ -157,7 +157,7 @@ async function removeCoverLogo() {
 }
 
 // 切换样张和重试图片只改变本地预览，不写入当前角色的配置。
-const today = new Date().toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' });
+const today = computed(() => new Date().toLocaleDateString(uiLocale.value, { year: 'numeric', month: '2-digit', day: '2-digit' }));
 const previewBody = ref(false);
 const hideBackground = ref(false);
 const showBackground = computed(() => draft.value.background.enabled && !hideBackground.value);

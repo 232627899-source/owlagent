@@ -1,6 +1,8 @@
 // ★实时流式直播表（2026-08-28）：通道长任务的全量流式内容（文本/思考/工具/阶段）。
 // 内存态（进程活着才在·引擎完成 30 秒后自动清·不碰磁盘）。
 // 前端轮询 GET /api/channels/:id/progress 拿到全量数据，渲染为流式气泡。
+import type { ServerResponse } from 'node:http';
+import { setSSE } from '../core/http.js';
 import { extractThink } from '../core/text-clean.js';
 
 export interface LiveToolCall { name: string; args?: string; summary?: string }
@@ -13,10 +15,16 @@ interface LiveSession {
   toolCalls: LiveToolCall[];
   statuses: string[];
   ts: number;
+  frame?: string;
 }
 
 const sessions = new Map<string, LiveSession>();
 const key = (ws: string, ch: string) => `${ws}|${ch}`;
+
+function touch(s: LiveSession): void {
+  s.ts = Date.now();
+  s.frame = undefined;
+}
 
 function startLiveSession(ws: string, ch: string): void {
   sessions.set(key(ws, ch), { active: true, generating: true, text: '', think: '', toolCalls: [], statuses: [], ts: Date.now() });
@@ -27,7 +35,7 @@ function appendLiveText(ws: string, ch: string, chunk: string): void {
   if (!s) return;
   s.text += chunk;
   if (s.text.includes('<think')) s.think = extractThink(s.text).slice(0, 20000);
-  s.ts = Date.now();
+  touch(s);
 }
 
 /** 作废这一轮已收的正文（快通道升级重跑·turn_reset）：半截话不再留在网页端直播里，状态与工具轨迹照留（过程可见）。 */
@@ -36,15 +44,17 @@ function resetLiveText(ws: string, ch: string): void {
   if (!s) return;
   s.text = '';
   s.think = '';
-  s.ts = Date.now();
+  touch(s);
 }
 
 function pushLiveStatus(ws: string, ch: string, text: string): void {
   const s = sessions.get(key(ws, ch));
   if (!s || !text) return;
-  s.statuses.push(text.slice(0, 200));
+  const label = text.slice(0, 200);
+  if (s.statuses.at(-1) === label) return;
+  s.statuses.push(label);
   if (s.statuses.length > 60) s.statuses.shift();
-  s.ts = Date.now();
+  touch(s);
 }
 
 function pushLiveToolCall(ws: string, ch: string, name: string, args?: string): void {
@@ -52,7 +62,7 @@ function pushLiveToolCall(ws: string, ch: string, name: string, args?: string): 
   if (!s) return;
   s.toolCalls.push({ name: String(name).slice(0, 120), args: args?.slice(0, 2000) });
   if (s.toolCalls.length > 60) s.toolCalls.shift();
-  s.ts = Date.now();
+  touch(s);
 }
 
 function patchLiveToolResult(ws: string, ch: string, name: string, summary?: string): void {
@@ -61,12 +71,13 @@ function patchLiveToolResult(ws: string, ch: string, name: string, summary?: str
   const hit = s.toolCalls.find((t) => t.name === name && !t.summary);
   if (hit) hit.summary = (summary || '').slice(0, 500);
   else s.toolCalls.push({ name: String(name).slice(0, 120), summary: (summary || '').slice(0, 500) });
-  s.ts = Date.now();
+  if (s.toolCalls.length > 60) s.toolCalls.shift();
+  touch(s);
 }
 
 function finishLiveSession(ws: string, ch: string): void {
   const s = sessions.get(key(ws, ch));
-  if (s) { s.generating = false; s.ts = Date.now(); }
+  if (s) { s.generating = false; touch(s); }
 }
 
 export function clearLiveSession(ws: string, ch: string): void {
@@ -98,14 +109,71 @@ export function abortSourceOf(ws: string, ch: string): AbortSource | undefined {
   return aborts.get(key(ws, ch))?.source;
 }
 
+function currentSession(ws: string, ch: string): LiveSession | undefined {
+  const k = key(ws, ch);
+  const s = sessions.get(k);
+  // 真实执行、排队和退避期间都有停止钩子。模型可以很久只产生内部进度，
+  // 不能因没有可展示的新文字就移除生成中的会话、提前关闭订阅。
+  if (s?.generating && aborts.get(k)?.kill) return s;
+  if (s && Date.now() - s.ts > (s.generating ? 30 * 60_000 : 30_000)) {
+    sessions.delete(k);
+    aborts.delete(k);
+    return;
+  }
+  return s;
+}
+
+function snapshot(s: LiveSession | undefined) {
+  if (!s) return { active: false };
+  return { active: true, generating: s.generating, text: s.text.slice(0, 50000), think: s.think || undefined, toolCalls: s.toolCalls, statuses: s.statuses };
+}
+
 export function getLiveSession(ws: string, ch: string): {
   active: boolean; generating?: boolean; text?: string; think?: string; toolCalls?: LiveToolCall[]; statuses?: string[];
 } {
-  const s = sessions.get(key(ws, ch));
-  if (!s) return { active: false };
-  if (Date.now() - s.ts > 30 * 60 * 1000) { sessions.delete(key(ws, ch)); return { active: false }; }
-  if (!s.generating && Date.now() - s.ts > 30 * 1000) { sessions.delete(key(ws, ch)); return { active: false }; }
-  return { active: true, generating: s.generating, text: s.text.slice(0, 50000), think: s.think || undefined, toolCalls: s.toolCalls, statuses: s.statuses };
+  return snapshot(currentSession(ws, ch));
+}
+
+/** 同一工作区、同一通道的订阅者共享序列化结果。进度静止时仅由 setSSE 发送保活注释。 */
+export function streamChannelProgress(res: ServerResponse, ws: string, ch: string): void {
+  if (res.headersSent || res.writableEnded || res.destroyed) return;
+  setSSE(res);
+  let sent: string | undefined;
+  let inactiveSince: number | undefined;
+  let blockedSince: number | undefined;
+  const stop = () => {
+    clearInterval(timer);
+    res.off('close', stop);
+    res.off('finish', stop);
+  };
+  const send = () => {
+    if (res.writableEnded || res.destroyed) return stop();
+    const now = performance.now();
+    if (res.writableNeedDrain) {
+      // 等待写缓冲腾空，只保留最新进度，避免为读得慢的客户端累积整份快照。
+      blockedSince ??= now;
+      if (now - blockedSince >= 90_000) { stop(); res.destroy(); }
+      return;
+    }
+    blockedSince = undefined;
+    const s = currentSession(ws, ch);
+    if (s) inactiveSince = undefined;
+    else inactiveSince ??= now;
+    const frame = s ? (s.frame ??= 'data: ' + JSON.stringify(snapshot(s)) + '\n\n') : 'data: {"active":false}\n\n';
+    try {
+      if (frame !== sent) {
+        res.write(frame);
+        sent = frame;
+      }
+      // 相邻两轮可能紧接着开始。仅在持续空闲时结束，活动中的任务没有固定连接时限。
+      if (inactiveSince !== undefined && now - inactiveSince >= 3000) { stop(); res.end(); }
+    } catch { stop(); res.destroy(); }
+  };
+  const timer = setInterval(send, 200);
+  timer.unref();
+  res.once('finish', stop);
+  res.once('close', stop);
+  send();
 }
 
 // —— 兼容旧接口（routes.ts 等已在用）——

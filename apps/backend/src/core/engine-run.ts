@@ -12,7 +12,7 @@ import path from 'node:path';
 import { PROGRAM_ROOT, resolveAppDataRoot, resolveDataRoots, residentWorkerIdleTtlMs } from '../config/paths.js';
 import { componentsDir } from './platform/components-dir.js';
 import { getSystemProxy, engineEnv } from './proxy.js';
-import { acquireEngineSlot, withCreativeSlot, type CreativeClient } from './fair-gate.js'; // 创作台重活过全后端同一道公平名额池（2026-09-16 用户拍板「只给重活排队」）
+import { sharedEngineGate, withFairSlot, withCreativeSlot, type CreativeClient } from './fair-gate.js'; // 创作台重活过全后端同一道公平名额池（2026-09-16 用户拍板「只给重活排队」）
 import type { ModelStore } from '../models/store.js';
 import { codingProfile } from '../models/coding-profile.js';
 import { hasRoleModel, pickRoleModel, resolveChatDefault } from '../models/model-kinds.js';
@@ -248,7 +248,7 @@ export type ChildLineReader = ((chunk: string) => void) & { takeRest(): string }
 
 /** 统一的子进程 stdout 分帧器。只在新块内找换行，大图或文件跨块的单行只拼接一次。 */
 function attachChildLines(
-  out: NodeJS.ReadableStream,
+  sourceStream: NodeJS.ReadableStream,
   onLine: (line: string) => void,
   onChunk: (() => boolean | void) | undefined,
   trimLines: boolean,
@@ -274,27 +274,27 @@ function attachChildLines(
     if (start < chunk.length) parts.push(chunk.slice(start));
   }) as ChildLineReader;
   onData.takeRest = () => finish();
-  out.setEncoding('utf-8');
-  out.on('data', onData);
+  sourceStream.setEncoding('utf-8');
+  sourceStream.on('data', onData);
   return onData;
 }
 
 /** ★原始行版分帧（不 trim·不跳空行）：apiservice / engine-chat / jobs-executor / media/task-scanner 四处的
  *  「按 \n 切行后原样字节透传给回调、close 时残行 flush」用法。 */
 export function onChildRawLines(
-  out: NodeJS.ReadableStream,
+  sourceStream: NodeJS.ReadableStream,
   onLine: (line: string) => void,
   onChunk?: () => boolean | void,
 ): ChildLineReader {
-  return attachChildLines(out, onLine, onChunk, false);
+  return attachChildLines(sourceStream, onLine, onChunk, false);
 }
 
 export function onChildLines(
-  out: NodeJS.ReadableStream,
+  sourceStream: NodeJS.ReadableStream,
   onLine: (line: string) => void,
   onChunk?: () => boolean | void,
 ): ChildLineReader {
-  return attachChildLines(out, onLine, onChunk, true);
+  return attachChildLines(sourceStream, onLine, onChunk, true);
 }
 
 /** 引擎工作区基目录：<数据根>/workspace（对话 / 定时任务 / 接口服务各自的私有目录都挂在它下面·同一逻辑只留一处）。 */
@@ -555,6 +555,8 @@ export function pickCodingRoutingText(
  * 用户主动停止会 kill 子进程（收到信号）——那是用户要的，绝不当失败；引擎已自吐 error 则不重复报。
  */
 export function shouldReportEngineCrash(opts: {
+  /** 常驻轮次在收到 job_done 之前失去进程。 */
+  missingJobDone?: boolean;
   code: number | null;
   signal: NodeJS.Signals | string | null;
   cancelled: boolean;
@@ -563,6 +565,7 @@ export function shouldReportEngineCrash(opts: {
   const { code, signal, cancelled, sawError } = opts;
   if (cancelled) return false; // 用户主动「停止」→ 收到信号也不是失败，绝不补错
   if (sawError) return false; // 引擎已自吐 error → 不重复报（一次故障别两条错误）
+  if (opts.missingJobDone) return true;
   if (code === 0) return false; // 退出码 0 = 善终（正常完成，或自报错后正常返回）
   const abnormal = (code != null && code !== 0) || (code == null && signal != null);
   return abnormal; // 非 0 退出码 / 被信号杀死（OOM-kill·原生库崩溃·段错误）= 没能善终 → 诚实补错
@@ -573,23 +576,38 @@ export function shouldReportEngineCrash(opts: {
  * 说清楚没做完、让人把要求再发一次，而不是干等。
  */
 export const CHAT_ENGINE_CRASH_NOTICE =
-  '这条生成没能正常完成（处理程序中途退出了）。上面如果只有半截或没有内容，请把刚才的要求再发一次试试；若总是这样，多半是这次处理太耗资源、或模型配置需要检查。';
+  '处理程序中途退出，这次任务没能正常完成。请先核对已执行的操作，确认可以重试后再发一次。';
+
+// 只有过程信号和错误允许整轮重试，正文另由调用方剥离思考后判定。
+// 工具即使尚未回执也可能已经生效。新事件未确认安全前，一律不重发。
+const RETRY_SAFE = new Set([
+  'status', 'usage', 'error', 'recoverable_restart', 'delta', 'text',
+  'turn_reset', 'heartbeat', 'thinking', 'selfcheck',
+]);
+
+export function preventsRoundRetry(event: { type?: string }): boolean {
+  if (!event.type || RETRY_SAFE.has(event.type)) return false;
+  return true;
+}
 
 /**
  * 「取文本型」spawn 收尾（runEngineChatText / apiservice spawnEngineChat / wechat-gateway runEngineChat）用的诚实补错：
  * 进程异常退出、且**这一轮什么可交付的都没产出**（没正文，也没文件/图片/视频）、引擎也没自报错时，返回一句非技术、
  * 不带任何内部细节的收尾话（可安全展示给机器人账号对面的人；个人微信另有更温和的致歉、这句只进日志）。
  *  · existingError 已有 → 原样保留（引擎自报的错、超时错等优先，绝不覆盖）。
- *  · hasOutput（有正文/文件/图片/视频，哪怕半截）→ 返回 undefined，绝不覆盖已产出的交付物、绝不改动成功/半成功路径（零回归）。
- * 只填「崩了且一无所获」这一个静默窟窿。
+ *  · 协议明确缺少结束标记时报告中断，保留原始正文和文件。其余旧协议有 hasOutput→ 返回 undefined，绝不覆盖已产出的交付物、绝不改动成功/半成功路径（零回归）。
+ * 旧协议仅在异常退出且没有产物时补充错误。
  */
 export function engineCrashError(opts: {
   code: number | null;
   signal: NodeJS.Signals | string | null;
   hasOutput: boolean;
   existingError?: string;
+  /** 当前协议明确约定 done / job_done。部分产物仍返回给调用者，并单独报告未完成。 */
+  missingDone?: boolean;
 }): string | undefined {
   if (opts.existingError) return opts.existingError; // 引擎自报的错、超时错等优先，原样保留、绝不覆盖
+  if (opts.missingDone) return CHAT_ENGINE_CRASH_NOTICE;
   if (opts.hasOutput) return undefined; // 有正文/文件/图片/视频（哪怕半截）→ 绝不打扰成功/半成功路径（零回归）
   // 无任何可交付产物、也没自报错：只有「真异常退出」才补——退出码 0（干净退出但没说话）绝不臆造崩溃错。
   //   复用同一颗判定内核（cancelled 恒 false：这几套取文本型 spawn 没有用户「停止」路径，超时杀进程会先落 existingError）。
@@ -682,28 +700,31 @@ export function guardEngineChild(
   opts: {
     label: string;
     timeoutMs: number;
-    onTimeout: (msg: string) => void;
+    onTimeout: (msg: string, stopping: Promise<void>) => void;
     log?: (line: string) => void;
   },
-): () => void {
+): (() => void) & { touch: () => void } {
   const onErr = (d: Buffer) => {
     try { opts.log?.(opts.label + ' 引擎 stderr：' + d.toString('utf-8', 0, 800).slice(0, 200).trim()); }
     catch { /* 日志失败不影响执行 */ }
   };
   child.stderr?.on?.('data', onErr);
+  let disposed = false;
   const dispose = () => {
+    if (disposed) return;
+    disposed = true;
     if (timer) clearTimeout(timer);
     child.stderr?.off?.('data', onErr);
   };
   const timer = Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0
     ? setTimeout(() => {
         dispose();
-        void stopEngineChild(child);
-        try { opts.onTimeout('引擎 ' + opts.label + ' 超时（>' + Math.round(opts.timeoutMs / 1000) + 's），已中止'); }
+        const stopping = Promise.resolve().then(() => stopEngineChild(child));
+        try { opts.onTimeout('引擎 ' + opts.label + ' 超时（>' + Math.round(opts.timeoutMs / 1000) + 's），已中止', stopping); }
         catch { /* 防止回调影响其他请求 */ }
       }, opts.timeoutMs)
     : null;
-  return dispose;
+  return Object.assign(dispose, { touch: () => { if (!disposed) timer?.refresh(); } });
 }
 
 /** 输入体量，按大小放宽超时用。 */
@@ -916,7 +937,6 @@ function runChatTextViaWorker(
     const usageAcc = new UsageAcc();  // T146：这一轮每次模型调用的 token/首字逐条累加（群聊/精炼也真烧钱，得进台账）
     const products: TextRunProducts = { files: [], images: [], localModels: [] }; // 顺带收下的产物（见 TextRunProducts）
     let settled = false;
-    let sawAny = false;
     let timer: NodeJS.Timeout | undefined;
     const finish = (r: { text: string; error?: string }): void => {
       if (settled) return;
@@ -929,7 +949,8 @@ function runChatTextViaWorker(
       // T146：不管成功、崩了还是超时，这一轮真烧掉的 token 都带出去；引擎没吐 usage → 压根没有 usage 键＝老行为一致。
       resolve({ ...r, toolCalled, ...(usageAcc.any ? { usage: usageAcc.toRecord() } : {}), ...productsField(products) });
     };
-    const onData = onChildLines(child.stdout, (line) => {
+    function onLine(line: string): void {
+      if (settled) return;
       try {
         const ev = JSON.parse(line) as { type?: string; text?: string; error?: string };
         if (ev.type === 'delta' && typeof ev.text === 'string') text += ev.text;
@@ -945,7 +966,8 @@ function runChatTextViaWorker(
       } catch {
         /* 非 JSON 行忽略 */
       }
-    }, () => { sawAny = true; });
+    }
+    const onData = onChildLines(child.stdout, onLine);
     const drop = (): void => {
       const i = textWorkers.indexOf(w);
       if (i >= 0) textWorkers[i] = undefined;
@@ -953,18 +975,10 @@ function runChatTextViaWorker(
     const onDown = (): void => {
       drop();
       if (settled) return;
-      if (!sawAny) {
-        // 还没开始就死 → 回一次性 spawn（没开始跑、绝不会重复模型调用）
-        settled = true;
-        if (timer) clearTimeout(timer);
-        child.stdout.off('data', onData);
-        child.removeListener('close', onDown).removeListener('error', onDown); // 同款解绑（这条路也要一次改净）
-        w.busy = false;
-        w.idleSince = Date.now();
-        resolve(null);
-        return;
-      }
-      finish({ text, error: engineCrashError({ code: null, signal: null, hasOutput: !!text.trim(), existingError: error }) });
+      const rest = onData.takeRest().trim();
+      if (rest) onLine(rest);
+      // 即使还没看到第一行，进程也可能已经提交模型请求或执行工具，不能再启动一份。
+      if (!settled) finish({ text, error: error || CHAT_ENGINE_CRASH_NOTICE });
     };
     child.once('close', onDown);
     child.once('error', onDown);
@@ -986,6 +1000,8 @@ function runChatTextViaWorker(
       const withEnv = { ...(payload as Record<string, unknown>), _env: engineEnv() };
       child.stdin.write(JSON.stringify(withEnv) + '\n');
     } catch {
+      drop();
+      void killProcessTree(child.pid);
       if (timer) clearTimeout(timer);
       child.stdout.off('data', onData);
       child.removeListener('close', onDown).removeListener('error', onDown);
@@ -1030,6 +1046,7 @@ function runEngineChatTextSpawn(
       return;
     }
     let text = '';
+    let sawDone = false;
     let error: string | undefined;
     const usageAcc = new UsageAcc();  // T146：这一轮每次模型调用的 token/首字逐条累加（群聊/精炼也真烧钱，得进台账）
     let toolCalled = false; // 本次对话里是否观察到模型真的发起了工具调用（引擎按行回吐 {type:"tool"} 事件）——供「编程自测」判定模型会不会调工具用
@@ -1061,25 +1078,31 @@ function runEngineChatTextSpawn(
       void killProcessTree(child.pid);
       finish({ text, error: error || '引擎长时间没有任何输出，已中止', stalled: true });
     }, { idleMs: opts.idleMs, tickMs: Math.min(ENGINE_WATCHDOG_TICK_MS, opts.idleMs) }) : undefined;
-    onChildLines(child.stdout, (line) => {
-    watchdog?.touch();
-    try {
-      const ev = JSON.parse(line) as { type?: string; text?: string; error?: string };
-      if (ev.type === 'delta' && typeof ev.text === 'string') text += ev.text;
-      else if (ev.type === 'turn_reset') text = ''; // 快通道升级重跑：本轮已收的半截作废（与常驻工位那条路同一口径）
-      else if (ev.type === 'usage') usageAcc.add(parseUsageEvent(ev)); // T146 记账事件：只累进账本，不参与正文/工具/错误判定
-      else if (ev.type === 'tool') toolCalled = true; // 模型发起了一次工具调用（cli 把引擎的 {type:"tool"} 原样透传过来）
-      else if (ev.type === 'error') error = ev.error || '生成失败';
-      else takeProductEvent(ev, products); // 文档 / 图片 / 拉好的本地模型：只收不落盘（见 TextRunProducts）
-    } catch {
-      /* 非 JSON 行忽略 */
+    function onLine(line: string): void {
+      if (settled) return;
+      try {
+        const ev = JSON.parse(line) as { type?: string; text?: string; error?: string };
+        if (!ev?.type) return;
+        watchdog?.touch();
+        if (ev.type === 'delta' && typeof ev.text === 'string') text += ev.text;
+        else if (ev.type === 'turn_reset') { text = ''; sawDone = false; }
+        else if (ev.type === 'usage') usageAcc.add(parseUsageEvent(ev));
+        else if (ev.type === 'tool') toolCalled = true;
+        else if (ev.type === 'done') sawDone = true;
+        else if (ev.type === 'error') error = ev.error || '生成失败';
+        else takeProductEvent(ev, products);
+      } catch {
+        /* 无效行不能延长空转时间 */
+      }
     }
-    });
+    const reader = onChildLines(child.stdout, onLine);
     child.stderr.on('data', () => {});
-    // 异常退出绝不静默（#588·与网页对话 #587 同口径）：进程崩了/被系统杀了、又一无所获、也没自报错时补一句诚实收尾；
-    //   有半截正文 / 已有错一律不动（engineCrashError 内部把关）。read (code, signal) 才判得出「非 0 退出 / 被信号杀死」。
-    child.on('close', (code, signal) => finish({ text, error: engineCrashError({ code, signal, hasOutput: !!text.trim(), existingError: error }) }));
-    child.on('error', (e) => finish({ text: '', error: e.message }));
+    child.on('close', (code, signal) => {
+      const rest = reader.takeRest().trim();
+      if (rest) onLine(rest);
+      finish({ text, error: engineCrashError({ code, signal, hasOutput: !!text.trim(), existingError: error, missingDone: !sawDone }) });
+    });
+    child.on('error', (e) => finish({ text, error: error || e.message }));
     try {
       child.stdin.write(JSON.stringify(payload));
       child.stdin.end();
@@ -1269,34 +1292,23 @@ export function runEngineMediaSchema(
   });
 }
 
-/**
- * 跑一次引擎 tts：把一条 AI 回复用**配置的语音合成大模型**（speechGen）念成 mp3。
- * 前端「朗读」按钮默认走它；没配语音模型时后端根本不会调本函数（直接给前端"退回浏览器嗓音"信号）。
- * stdin 喂 {speechGen:{baseURL,apiKey,model,voiceId?,groupId?}, text, voiceId?, speed?}，
- * stdout 收 {type:'result', data:{b64,mime,ext}}。合成失败不抛、返回 {error}（前端据此退回浏览器内置嗓音）。
- * 长文分段合成较慢，默认给较长超时（引擎内部对 429/5xx 值守重试·绝不偷偷截断丢字）。
- */
-
 /** 先按账号和工作类型分配名额，再进入共享引擎。排队不计入执行超时。 */
 export async function runEngineStudio(
   subcmd: 'studio-cover' | 'studio-poster' | 'studio-illustrate' | 'studio-image-to-video' | 'studio-subtitle' | 'studio-analyze' | 'studio-edit' | 'studio-pick-highlights' | 'studio-textvideo' | 'studio-autocut' | 'studio-timeline-export' | 'studio-timeline-export-multi' | 'studio-timeline-export-composite' | 'studio-oneclick' | 'studio-transcode' | 'studio-gif' | 'studio-trim' | 'studio-frame' | 'studio-compress' | 'studio-storyboard' | 'studio-vertical' | 'studio-burn' | 'studio-autosub' | 'video-format',
-  payload: unknown,
-  opts: { timeoutMs?: number; onStatus?: (text: string) => void; fairKey?: string; client?: CreativeClient } = {},
+  studioPayload: unknown,
+  opts: { timeoutMs?: number; onStatus?: (text: string) => void; fairKey?: string; client?: CreativeClient; background?: boolean; tempDir?: string } = {},
 ): Promise<StudioResult> {
   const kind = ['studio-cover', 'studio-poster', 'studio-illustrate', 'studio-image-to-video'].includes(subcmd)
     ? 'image' : ['studio-frame', 'studio-analyze', 'studio-edit', 'studio-pick-highlights', 'studio-subtitle'].includes(subcmd)
       ? 'preview' : 'video';
-  const leave = enterBackground(); // 排队的也算：封面、海报、图生视频这些不经过 studioTmp，靠这里登记
+  const owner = opts.fairKey || '创作台';
+  const leave = enterBackground();
   try {
-    return await withCreativeSlot(kind, opts.fairKey || '创作台', async () => {
-      const release = await acquireEngineSlot(opts.fairKey || '创作台');
-      try {
-        if (opts.client?.destroyed) return { error: '排队等待已取消' };
-        return await runEngineStudioNow(subcmd, payload, opts);
-      } finally {
-        release();
-      }
-    }, opts.client, opts.onStatus);
+    // 两道队列都支持撤销，避免已停止的任务一直占着创作名额等待共享引擎。
+    return await withCreativeSlot(kind, owner, () => withFairSlot(
+      sharedEngineGate(), owner, () => runEngineStudioNow(subcmd, studioPayload, opts, kind === 'video'),
+      opts.client, opts.onStatus, opts.background ? 'scheduled' : 'interactive',
+    ), opts.client, opts.onStatus);
   } catch (e) {
     return { error: (e as Error).message || '创作任务未能启动' };
   } finally {
@@ -1304,97 +1316,38 @@ export async function runEngineStudio(
   }
 }
 
-/** 真正跑那一次创作台子命令（名额已在上面取到手；这一层永远 resolve，绝不抛）。子命令的合法取值由上面那层的联合类型把关。 */
-function runEngineStudioNow(
+async function runEngineStudioNow(
   subcmd: string,
-  payload: unknown,
-  opts: { timeoutMs?: number; onStatus?: (text: string) => void } = {},
+  studioPayload: unknown,
+  opts: { timeoutMs?: number; onStatus?: (text: string) => void; client?: CreativeClient; tempDir?: string },
+  longExport: boolean,
 ): Promise<StudioResult> {
-  return new Promise((resolve) => {
-    const { engineDir, py, childEnv } = engineSpawnConfig();
-    let child;
-    try {
-      child = spawn(py, ['-m', 'owlagent_engine.cli', subcmd], { cwd: engineDir, env: childEnv, windowsHide: true });
-      trackEngineChild(child); // T94：pid 台账登记（主进程被强杀后，下次启动核对无误再回收）
-    } catch (e) {
-      resolve({ error: (e as Error).message });
-      return;
-    }
-    const out: StudioResult = {};
-    let settled = false;
-    const finish = (r: StudioResult) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve(r);
-    };
-    const timer = setTimeout(
-      () => {
-        try {
-          void killProcessTree(child.pid); // 杀整棵树（S-03），绝不留孤儿子进程在后台空转重试
-        } catch {
-          /* ignore */
-        }
-        finish({ error: out.error || 'AI 处理超时，请稍后重试' });
-      },
-      opts.timeoutMs && opts.timeoutMs > 0 ? opts.timeoutMs : 180000,
-    );
-    onChildLines(child.stdout, (line) => {
-      try {
-        const ev = JSON.parse(line) as {
-          type?: string;
-          images?: EngineImage[];
-          data?: Record<string, unknown>;
-          text?: string;
-          error?: string;
-          reason?: string;
-          transcript?: string;
-          title?: string;
-        };
-        if (ev.type === 'image' && ev.images?.length) {
-          out.images = ev.images;
-          if (typeof ev.title === 'string') out.title = ev.title; // 海报：把 AI 通读全片凝练的主标题一并接住（封面不带此字段·无害）
-        }
-        else if (ev.type === 'result' && ev.data) out.data = ev.data;
-        else if (ev.type === 'status' && ev.text) {
-          out.status = ev.text; // 海报设计说明 / 自动剪辑进度（取最后一条，随结果一起返回）
-          try {
-            opts.onStatus?.(ev.text); // 自动剪辑：把每一段进度实时转发出去（边剪边报，别等到 close 才给最后一条）
-          } catch {
-            /* 转发失败绝不影响主流程 */
-          }
-        } else if (ev.type === 'error') {
-          out.error = ev.error || 'AI 处理失败';
-          // 录屏一键字幕：no_timing 等机器可判原因 + 识别到的整段文字如实带回，供路由分流处置、别把文字丢了
-          if (typeof ev.reason === 'string') out.reason = ev.reason;
-          if (typeof ev.transcript === 'string') out.transcript = ev.transcript;
-        }
-      } catch {
-        /* 非 JSON 行忽略 */
+  const { runEngineOnce } = await import('./engine-once.js');
+  const studioResult: StudioResult = {};
+  return runEngineOnce<StudioResult>({
+    args: [subcmd], payload: studioPayload, client: opts.client, tempDir: opts.tempDir,
+    timeoutMs: opts.timeoutMs && opts.timeoutMs > 0 ? opts.timeoutMs : 180000,
+    label: subcmd, fallbackError: 'AI 没产出结果',
+    // 编码进度/阶段变化可以延长视频任务。重复状态、传输心跳、日志不能刷新计时。
+    isProgress: longExport ? ev => !studioResult.error && !studioResult.data && ev.type === 'status'
+      && typeof ev.text === 'string' && !!ev.text.trim() && ev.text.trim() !== studioResult.status?.trim() : undefined,
+    onEvent(ev) {
+      if (ev.type === 'image' && Array.isArray(ev.images) && ev.images.length) {
+        studioResult.images = ev.images as EngineImage[];
+        if (typeof ev.title === 'string') studioResult.title = ev.title;
+      } else if (ev.type === 'result' && ev.data && typeof ev.data === 'object') {
+        studioResult.data = ev.data as Record<string, unknown>;
+      } else if (ev.type === 'status' && typeof ev.text === 'string' && ev.text) {
+        studioResult.status = ev.text;
+        try { opts.onStatus?.(ev.text); } catch { /* 展示进度不影响导出 */ }
+      } else if (ev.type === 'error') {
+        studioResult.error = typeof ev.error === 'string' && ev.error || 'AI 处理失败';
+        if (typeof ev.reason === 'string') studioResult.reason = ev.reason;
+        if (typeof ev.transcript === 'string') studioResult.transcript = ev.transcript;
       }
-    });
-    // 引擎 stderr 留尾（用户的「画中画合成导出失败，请稍后重试」没头没尾——引擎/ffmpeg 崩了却只报通用话）：
-    //   失败时把引擎真实报错尾巴带给用户（如 ffmpeg 滤镜报错/磁盘满/字体缺），别再让真实死因埋在子进程里。
-    let stderrTail = '';
-    child.stderr.setEncoding('utf-8');
-    child.stderr.on('data', (chunk: string) => {
-      stderrTail = (stderrTail + chunk).slice(-2000);
-    });
-    child.on('close', () => {
-      const baseErr = out.error || 'AI 没产出结果';
-      const tail = stderrTail.trim().replace(/\s+/g, ' ').slice(-240);
-      finish(
-        out.images || out.data
-          ? { images: out.images, data: out.data, status: out.status, title: out.title }
-          : { error: tail ? `${baseErr}（引擎：${tail}）` : baseErr, reason: out.reason, transcript: out.transcript },
-      );
-    });
-    child.on('error', (e) => finish({ error: e.message }));
-    try {
-      child.stdin.write(JSON.stringify(payload));
-      child.stdin.end();
-    } catch (e) {
-      finish({ error: (e as Error).message });
-    }
+    },
+    pick: () => studioResult.images || studioResult.data
+      ? { images: studioResult.images, data: studioResult.data, status: studioResult.status, title: studioResult.title }
+      : { error: studioResult.error || 'AI 没产出结果', reason: studioResult.reason, transcript: studioResult.transcript },
   });
 }

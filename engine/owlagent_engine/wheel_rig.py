@@ -1,6 +1,7 @@
 """将低矮四轮或六轮搬运机器人的单体 GLB 转成可动画展示件，不能确认结构时原样交付。"""
 import base64
 import json
+from pathlib import Path
 import re
 import struct
 
@@ -332,14 +333,21 @@ def receipt(result):
     return "未能完成轮组装配。请检查是否为静态单体的四轮或六轮搬运车 GLB。已保留原模型。"
 
 
-def finish(file, status=None, count=None):
-    if file.get("ext", "glb") == "glb" and file.get("b64"):
+def finish(file, status=None, count=None, *, staged=None):
+    if file.get("ext", "glb") == "glb" and (staged or file.get("b64")):
         try:
-            with media_budget.slot("wheel-rig", min(2, media_budget.video_jobs()), status, timeout=45):
-                data = rebuild(base64.b64decode(file["b64"], validate=True), count)
+            with media_budget.slot("wheel-rig", min(2, media_budget.video_jobs()), status, idle_timeout=45):
+                data = rebuild(Path(staged).read_bytes() if staged else base64.b64decode(file["b64"], validate=True), count)
                 doc, _ = _unpack(data)
                 spec = doc["nodes"][0]["extras"]
                 kind = "six" if spec["wheelCount"] == 6 else "converted" if spec["sourceWheels"] == 6 else "fitted"
+            if staged:
+                path = Path(staged)
+                tmp = path.with_suffix(".rig")
+                with tmp.open("xb") as out:
+                    out.write(data)
+                tmp.replace(path)
+                return {**file, "bytes": len(data), "wheelResult": kind}
             return {**file, "b64": base64.b64encode(data).decode("ascii"), "wheelResult": kind}
         except (ValueError, TypeError, KeyError, IndexError, AttributeError, ArithmeticError, OSError, ImportError,
                 MemoryError, RuntimeError, struct.error):

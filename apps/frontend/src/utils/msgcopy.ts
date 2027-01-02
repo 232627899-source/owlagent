@@ -11,7 +11,7 @@ import { ui as uiText } from '../i18n/ui.js';
  *   主对话早修过、副本没跟上。无头真跑验收见 apps/backend/test/headless-copy-parity.mjs（剪贴板读回来断言）。
  */
 import { copyText } from './clipboard';
-import { renderMarkdownPlain } from './markdown';
+import { renderMarkdownPlain, stripHarnessTags, stripThink } from './markdown';
 
 /** Markdown → 纯文本（给人读：去掉 # * ` 等记号）。用浏览器渲染后取纯文字，最干净。 */
 export function mdToPlainText(md: string): string {
@@ -111,7 +111,9 @@ export async function copyImageAsPng(src: string): Promise<void> {
  * 返回是否复制成功（富复制失败、或局域网 http 下没有剪贴板接口时退回纯文本；纯文本也没复制成，返回 false）。
  */
 export async function copyMessageRich(markdown: string, images: string[] = []): Promise<boolean> {
-  const plain = markdown ? mdToPlainText(markdown) : '';
+  // 仅含 Markdown 图片时没有 innerText，保留可复制的原链接，不写空字符串覆盖剪贴板。
+  const plain = markdown ? mdToPlainText(markdown) || stripHarnessTags(stripThink(markdown)).trim() : '';
+  if (!images.length && !plain) return false;
   let texted = false;
   try {
     if (typeof ClipboardItem !== 'undefined' && !!navigator.clipboard?.write && (images.length || plain)) {
@@ -135,5 +137,5 @@ export async function copyMessageRich(markdown: string, images: string[] = []): 
       return true;
     }
   } catch { /* 富文本/图片复制失败 → 退回纯文本，至少不空 */ }
-  return texted || copyText(plain);
+  return texted || (!!plain && copyText(plain));
 }

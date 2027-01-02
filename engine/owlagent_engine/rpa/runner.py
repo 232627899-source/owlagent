@@ -23,6 +23,7 @@ from .dsl import (NODE_KINDS, NEEDS_LOCATOR,
                   LOOP_WHILE_DEFAULT_TIMEOUT_S, LOOP_WHILE_MAX_TIMEOUT_S)
 from .actions import execute_step, resolve_node, BUILTIN_KINDS
 from . import hide
+from .readcache import scoped_reads
 
 _REF_RE = re.compile(r"\$\{(\w+)\}")
 
@@ -513,6 +514,7 @@ def _exec_builtin(node, context):
     return {"status": "succeeded", "detail": f"内置原语 {kind}"}
 
 
+@scoped_reads
 def run_flow(flow, run_tool_fn=None, max_steps=1000, variables=None, resume=None, on_step=None, on_step_start=None,
              flow_loader=None, receipt_store=None, filled_by_user=False):
     # on_step(rec)：每完成一步回调一次（面板实时进度用）——rec 是该步的记录副本（status/detail/outputs 都在）。
@@ -1114,11 +1116,11 @@ def run_flow(flow, run_tool_fn=None, max_steps=1000, variables=None, resume=None
                         if _stopped():
                             break             # 已经急停，绝不再重试
                         r2 = _run_step(node, typed)
-                        if r2.get("status") != "failed":
-                            hide.amend(r2, lambda text, _show: f"（重试第 {attempt + 2} 次成功·{'；'.join(notes)}）{text[:160]}")
-                            r = r2
-                            break
                         r = r2
+                        if r2.get("refused") or r2.get("status") != "failed":
+                            if r2.get("status") == "succeeded":
+                                hide.amend(r2, lambda text, _show: f"（重试第 {attempt + 2} 次成功·{'；'.join(notes)}）{text[:160]}")
+                            break
                     else:
                         hide.amend(r, lambda text, _show: f"{text[:140]}（重试 2 次仍失败——{'；'.join(notes)}）")
                 if paced_note:

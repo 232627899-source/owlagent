@@ -108,7 +108,7 @@ class TestOfficeRuntime(unittest.TestCase):
 
             def fake_run(args, **_kwargs):
                 profiles.append(next(arg for arg in args if arg.startswith("-env:UserInstallation=")))
-                (Path(args[args.index("--outdir") + 1]) / "a.pdf").write_bytes(b"%PDF-1.4")
+                (Path(args[args.index("--outdir") + 1]) / "a.pdf").write_bytes(b"%PDF-1.4\n%%EOF\n")
 
             with mock.patch.dict(os.environ, {"OWLAGENT_APP_DATA": tmp}), mock.patch.object(
                 office, "find_soffice", return_value="C:/fake/soffice.exe"
@@ -142,6 +142,124 @@ class TestOfficeRuntime(unittest.TestCase):
                 with self.assertRaises(office.OfficeRuntimeError):
                     office.convert_to_pdf(source, tmp)
             self.assertEqual(old.read_bytes(), b"%PDF-old")
+
+    def test_truncated_output_cannot_replace_a_valid_preview(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"OWLAGENT_APP_DATA": tmp}):
+            source = Path(tmp) / "演示.pptx"
+            source.write_bytes(b"active")
+            target = source.with_suffix(".pdf")
+            target.write_bytes(b"%PDF-1.6\nprevious\n%%EOF")
+
+            def partial(args, **options):
+                base = Path(args[args.index("--outdir") + 1])
+                (base / target.name).write_bytes(b"%PDF-1.7\ntruncated")
+
+            with mock.patch.object(office, "find_soffice", return_value="soffice"), mock.patch.object(
+                office, "run_process", side_effect=partial
+            ) as run:
+                with self.assertRaisesRegex(office.OfficeRuntimeError, "没有生成有效 PDF"):
+                    office.convert_to_pdf(source, tmp)
+                self.assertEqual(run.call_count, 2)
+            self.assertEqual(target.read_bytes(), b"%PDF-1.6\nprevious\n%%EOF")
+
+    def test_missing_output_retries_once_with_clean_profile_and_remaining_budget(self):
+        import time
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"OWLAGENT_APP_DATA": tmp}):
+            source = Path(tmp) / "验收清单.docx"
+            source.write_bytes(b"new")
+            attempts = []
+
+            def fake_run(args, **options):
+                base = Path(args[args.index("--outdir") + 1])
+                profile = next(v for v in args if v.startswith("-env:UserInstallation="))
+                attempts.append((base, profile, options["timeout"]))
+                if len(attempts) == 1:
+                    time.sleep(.025)
+                    return
+                (base / "验收清单.pdf").write_bytes(b"%PDF-1.7\n%%EOF")
+
+            with mock.patch.object(office, "find_soffice", return_value="soffice"), mock.patch.object(
+                office, "run_process", side_effect=fake_run
+            ):
+                output = office.convert_to_pdf(source, tmp, timeout=15)
+            self.assertEqual(output.read_bytes(), b"%PDF-1.7\n%%EOF")
+            self.assertEqual(len(attempts), 2)
+            self.assertNotEqual(attempts[0][0], attempts[1][0])
+            self.assertNotEqual(attempts[0][1], attempts[1][1])
+            self.assertLess(attempts[1][2], attempts[0][2])
+            self.assertFalse(any(x[0].exists() for x in attempts))
+
+    def test_conversion_queue_keeps_position_past_ninety_seconds_and_cleans_up(self):
+        from owlagent_engine import media_budget
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {
+            "OWLAGENT_APP_DATA": tmp, "OWLAGENT_OFFICE_CONCURRENCY": "1"
+        }):
+            events, clock = [], [0]
+            root = Path(tmp) / "office-cache"
+            root.mkdir()
+            lock = office.filelock.try_lock(root / "convert.lock")
+            self.addCleanup(lock.close)
+
+            def advance(_delay):
+                clock[0] += 45
+                if clock[0] >= 135:
+                    lock.close()
+
+            with media_budget.report_queue(events.append), mock.patch.object(
+                media_budget.time, "sleep", side_effect=advance
+            ), mock.patch.object(media_budget.time, "monotonic", side_effect=lambda: clock[0]):
+                with office._conversion_permit() as profile:
+                    self.assertEqual(profile.name, "lo-profile")
+                    self.assertFalse(list(root.glob("*.wait")))
+            self.assertGreaterEqual(clock[0], 135)
+            self.assertIn("已等待 90 秒", " ".join(events))
+            self.assertIn("排队结束", events[-1])
+
+    def test_moving_queue_keeps_order_past_ten_minutes_but_jitter_cannot_extend_it(self):
+        from owlagent_engine import media_budget
+
+        for positions, advance, expected in [([3, 2, 1, 0], 350, 1050), ([2, 3, 2, 3], 200, 600)]:
+            elapsed = 0
+            messages = []
+
+            def next_poll(_):
+                nonlocal elapsed
+                elapsed += advance
+
+            with self.subTest(positions=positions), tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {
+                "OWLAGENT_APP_DATA": tmp, "OWLAGENT_OFFICE_CONCURRENCY": "1"
+            }), mock.patch.object(media_budget, "_ahead", side_effect=positions), mock.patch.object(
+                media_budget.time, "monotonic", side_effect=lambda: elapsed
+            ), mock.patch.object(media_budget.time, "sleep", side_effect=next_poll):
+                token = media_budget._queue_status.set(messages.append)
+                try:
+                    if positions[-1] == 0:
+                        with office._conversion_permit() as profile:
+                            self.assertTrue(profile)
+                    else:
+                        with self.assertRaisesRegex(office.OfficeRuntimeError, "10 分钟没有进展"):
+                            with office._conversion_permit():
+                                self.fail("队列反复抖动不能延长等待")
+                finally:
+                    media_budget._queue_status.reset(token)
+                self.assertEqual(elapsed, expected)
+                self.assertGreater(len(messages), 1)
+                self.assertFalse(list((Path(tmp) / "office-cache").glob("*.wait")))
+
+    def test_expired_queue_does_not_launch_or_leave_a_waiter(self):
+        from owlagent_engine import media_budget
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {
+            "OWLAGENT_APP_DATA": tmp, "OWLAGENT_OFFICE_CONCURRENCY": "1"
+        }):
+            with office._conversion_permit(), mock.patch.object(
+                media_budget.time, "monotonic", side_effect=[10, 611]
+            ):
+                with self.assertRaisesRegex(office.OfficeRuntimeError, "排队"):
+                    with office._conversion_permit():
+                        self.fail("已超时的任务不得启动")
+            self.assertFalse(list((Path(tmp) / "office-cache").glob("*.wait")))
+            with office._conversion_permit() as profile:
+                self.assertEqual(profile.name, "lo-profile")
 
     def test_pdf_info_and_text_pages(self):
         with mock.patch.object(office, "poppler_tool", return_value="pdfinfo"), mock.patch.object(

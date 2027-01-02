@@ -1,4 +1,4 @@
-import { ui as uiText } from '../i18n/ui.js';
+import { ui as uiText, uiLocale } from '../i18n/ui.js';
 /**
  * RPA 流程健康体检（2026-08-18）：纯前端统计——易碎定位器 / 未使用·未声明变量 / 高危步骤 / 绝对坐标占比。
  * 从流程卡徽章时代就把「易碎判定」收在这里**只留一份**（流程卡徽章与「体检」报告同源，绝不复制两份逻辑）。
@@ -108,7 +108,7 @@ export function buildHealthReport(flows: FlowLike[]): { lines: FlowHealth[]; tot
 
 /** 体检报告转成可复制的纯文本。 */
 export function healthReportText(r: ReturnType<typeof buildHealthReport>): string {
-  const out: string[] = [uiText('RPA 流程体检报告（{0}）', [new Date().toLocaleString('zh-CN')])];
+  const out: string[] = [uiText('RPA 流程体检报告（{0}）', [new Date().toLocaleString(uiLocale.value)])];
   out.push(uiText('共 {0} 个流程 · {1} 处易碎 · {2} 处高危', [r.total.flows, r.total.fragile, r.total.high]));
   out.push(uiText('建议：{0}', [r.advice]));
   for (const l of r.lines) {

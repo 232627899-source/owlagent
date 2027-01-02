@@ -15,11 +15,12 @@ _is_region_block）、图片剥离（_messages_have_images / _strip_images_inlin
 ★ 刻意不搬：_parallel_prerun_readonly（它调 run_tool，测试在 agent 上打桩 run_tool——搬走桩就失效）、
   _err_body / _cache_retry_unrelated（agentretry 转发件）、_IMG_REJECT_MEMO 家族（可变全局）。
 """
+from .agentnotes import WorkNote
 import http.client
 import json
 import urllib.error
 
-from .agentretry import _Recoverable
+from .agentretry import ModelReadIdle, _Recoverable
 from .net import ModelPolicyError
 from .agentthink import _strip_think
 from .prompt import attach_volatile as _attach_volatile
@@ -80,15 +81,17 @@ def _dedupe_tool_calls(tool_calls):
 def _net_guard(it):
     """读流护栏：把「连接已开、正逐块读流时被掐断」的网络/IO 异常收窄成 `_Recoverable`，
     好让长稿写到一半被掐时走 run_agent 的「长稿断点自动续写」(step4)、而不是当未知错判死。
-    —— 只认网络/IO 类(连接重置/读超时/不完整读/URLError)；**绝不吞** KeyError/JSON 等真 bug
+    —— 仅连接重置/不完整读/URLError 可恢复，耗尽读等待时不重发；**绝不吞** KeyError/JSON 等真 bug
        (那些照常上抛、好暴露问题)；GeneratorExit(用户点停止→关生成器)是 BaseException、不在捕获内，停止照样即时。
     —— 这层只改「读流中途断」的错误归类，不碰成功路径(逐块原样转发)。"""
     try:
         for x in it:
             yield x
-    except ModelPolicyError:
+    except (ModelPolicyError, ModelReadIdle):
         raise
-    except (urllib.error.URLError, TimeoutError, OSError, http.client.IncompleteRead) as e:
+    except TimeoutError as e:
+        raise ModelReadIdle(str(e)) from e
+    except (urllib.error.URLError, OSError, http.client.IncompleteRead) as e:
         raise _Recoverable("读取模型响应时连接中断：" + str(e)) from e
 
 
@@ -123,7 +126,7 @@ def _openai_messages(system_text, user_messages, volatile=None):
                     content.append({"type": "image_url", "image_url": {"url": img}})
             msgs.append({"role": role, "content": content})
         else:
-            msgs.append({"role": role, "content": text})
+            msgs.append(m if isinstance(m, WorkNote) else {"role": role, "content": text})
     return _attach_volatile(msgs, volatile, "openai")
 
 

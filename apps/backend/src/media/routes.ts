@@ -1,3 +1,4 @@
+import { setSSE } from '../core/http.js';
 import fs from 'node:fs';
 import { Router } from 'express';
 import { requireAuth, requirePermission, getAuth } from '../auth/middleware.js';
@@ -127,11 +128,7 @@ export function createMediaRouter(media: MediaStore): Router {
             ? 'image/*'
             : '';
     }
-    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-cache');
-    res.setHeader('Connection', 'keep-alive');
-    res.setHeader('X-Accel-Buffering', 'no');
-    res.flushHeaders?.();
+    setSSE(res);
     const send = (obj: unknown): void => {
       if (!res.writableEnded) res.write(`data: ${JSON.stringify(obj)}\n\n`);
     };

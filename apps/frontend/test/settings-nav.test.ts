@@ -77,3 +77,20 @@ test('完整英文分类名与中文索引共用顺序，回车进入分类时�
     assert.deepEqual(settingsNavigation(term, [], false, false, [])[0].items, []);
   }
 });
+
+test('繁体设置支持分类及功能名检索，权限限制与简体一致', () => {
+  for (const [query, anchor] of [
+    ['夜間模式', 'theme'], ['減少動態效果', 'motion'], ['字型大小', 'size'],
+    ['閱讀字級', 'size'], ['語言', 'language'], ['語音辨識', 'mic'], ['訊息間距', 'density'],
+    ['鍵盤快速鍵', 'keys'], ['快速鍵', 'keys'], ['伺服器', 'access'],
+  ]) assert.equal(searchSettings(query, false)[0]?.anchor, anchor, query);
+  for (const query of ['開機啟動', '網路連線', '檢查更新', '資料與備份', '備份路徑', '更新來源', '金鑰']) {
+    assert.deepEqual(searchSettings(query, false), [], query);
+    assert.ok(searchSettings(query, true).length > 0, query);
+  }
+  const command = { key: 'models', label: '模型設定', group: 'assistant' };
+  const result = settingsNavigation('模型與助手', [command], false, false, []);
+  assert.equal(result[0]?.items[0]?.id, 'assistant');
+  assert.deepEqual(result[0]?.items[0]?.actions, [command]);
+  assert.deepEqual(settingsNavigation('模型與助手', [], false, false, []).flatMap(g => g.items), []);
+});

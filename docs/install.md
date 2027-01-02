@@ -1,4 +1,8 @@
-# OwlAgent QA22 · 安装与更新 / Install and update
+# OwlAgent · 安装与更新 / Install and update
+
+> QA24 本地改进版请使用配套的 01 至 04 目录及本地校验清单。下方 QA22 下载链接对应公开版，不能与本地安装入口混用。
+>
+> For the local QA24 build, use the supplied folders and checksums. The public QA22 downloads below belong to a separate release.
 
 [下载 QA22](https://github.com/232627899-source/owlagent/releases/tag/pkg-2026.12.31) · [English](#english) · [零词元配置](zero-token-models.md) · [许可 / License](../LICENSE)
 

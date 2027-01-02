@@ -197,7 +197,10 @@ function spawnEngineChat(
     const traceId = newTraceId('api');
     const startedAt = Date.now();
     /** 收尾统一出口：先记一行带 traceId 的日志，再 resolve（四条收尾路径都过这里）。 */
+    let settled = false;
     const finish = (r: EngineResult): void => {
+      if (settled) return;
+      settled = true;
       log.info(`[${traceId}] 接口调用收尾：${r.error ? '失败（' + String(r.error).slice(0, 80) + '）' : '正常'} · ${r.text ? r.text.length : 0} 字 · ${Date.now() - startedAt}ms`);
       resolve(r);
     };
@@ -215,23 +218,28 @@ function spawnEngineChat(
     // ★P1-2 零输出看门狗（2026-10-18 审查）：本条 Promise 只有 close/error 会 settle——引擎挂在永不返回的调用上时，
     //   runEngineChat 的 finally 永不归还 sharedEngineGate 名额（池满后四类入口一起排队饿死）。口径＝零输出，不是跑得久。
     const watchdog = startEngineNoProgressWatchdog(() => {
-      error = '引擎长时间没有任何输出（超过 15 分钟），已中止这次请求——多半是模型服务端卡住了，重试一次通常就好';
+      error = '引擎长时间没有新进展，已停止这次请求。请先核对已完成的操作。';
       stopEngineTree(child); // 连它拉起的程序一起停；先结束父进程再找子孙，在 Windows 上就找不到了
     });
     let text = '';
     let error: string | undefined;
+    let sawDone = false;
     let producedFile = false; // 本轮有没有产出过文件（走 onFile 回传，不进 text）——异常退出判「是否一无所获」时，文件也算交付物
     const usageAcc = new UsageAcc();  // T146：本次请求每次模型调用的 token/首字逐条累加
     const onLine = (line: string): void => {
       const t = line.trim();
-      if (!t) return;
-      watchdog.touch(); // 有输出就不是「零输出」
+      if (!t || settled) return;
       try {
         const ev = JSON.parse(t) as { type?: string; text?: string; error?: string };
+        if (!ev?.type) return;
+        watchdog.touch();
         if (ev.type === 'delta' && ev.text) {
           text += ev.text;
           onDelta?.(ev.text);
+        } else if (ev.type === 'done') {
+          sawDone = true;
         } else if (ev.type === 'turn_reset') {
+          sawDone = false;
           // 快速回答升级重跑（2026-09-18）：引擎作废本轮已收的半截、马上用完整功能重来——收着的半截清掉，只交回重跑后的完整答复。
           //   只有非流式调用会走快速回答（流式已经发出去的半截收不回，那种一律完整功能·见下方 fastLane），所以这里清掉就够了。
           text = '';
@@ -266,11 +274,10 @@ function spawnEngineChat(
       watchdog.stop();
       const restAp = readLines.takeRest(); if (restAp.trim()) onLine(restAp); // 残行 flush（最后一行没带换行也不丢）
       // 剥离思考过程：推理模型把 <think> 内联进正文，接口服务的成品答复也不该把模型内心独白吐给调用方。
-      // 异常退出绝不静默（#588）：崩了/被杀又「既没正文也没文件」、还没自报错时补一句诚实错（接口层据此回 502）；
-      //   有正文或有文件、或已有错，一律不动（engineCrashError 内部把关·零回归）。
+      // 已经返回的文字和文件保留；无结束标记时另外标明不完整。
       const out = stripThink(text);
       // T146：不管成功还是崩了，这次真烧掉的 token 都带出去记账 + 回执（失败轮同样花了钱）。
-      finish({ text: out, error: engineCrashError({ code, signal, hasOutput: !!(out.trim() || producedFile), existingError: error }), ...(usageAcc.any ? { usage: usageAcc.toRecord() } : {}) });
+      finish({ text: out, error: engineCrashError({ code, signal, hasOutput: !!(out.trim() || producedFile), existingError: error, missingDone: !sawDone }), ...(usageAcc.any ? { usage: usageAcc.toRecord() } : {}) });
     });
     try {
       child.stdin.write(JSON.stringify(payload));
@@ -585,7 +592,10 @@ export function createOpenAICompatRouter(
       if (note) {
         res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created, model, choices: [{ index: 0, delta: { content: note }, finish_reason: null }] })}\n\n`);
       }
-      res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created, model, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\n`);
+      const terminal = error
+        ? { error: { message: error, type: 'engine_error' } }
+        : { id, object: 'chat.completion.chunk', created, model, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] };
+      res.write(`data: ${JSON.stringify(terminal)}\n\n`);
       bill(streamedText || '', !error, streamTok);  // T146：流式同样带上真 token（拿不到就一列都不落）
       res.write('data: [DONE]\n\n');
       res.end();
@@ -605,7 +615,8 @@ export function createOpenAICompatRouter(
       object: string;
       created: number;
       model: string;
-      choices: Array<{ index: number; message: { role: string; content: string }; finish_reason: string }>;
+      choices: Array<{ index: number; message: { role: string; content: string }; finish_reason: string | null }>;
+      owlagent_error?: { message: string; type: string };
       usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number; completion_chars?: number; usage_note?: string };
       owlagent_files?: Array<{ name: string; url: string; kind: string }>;
     } = {
@@ -613,7 +624,8 @@ export function createOpenAICompatRouter(
       object: 'chat.completion',
       created,
       model,
-      choices: [{ index: 0, message: { role: 'assistant', content: text + note }, finish_reason: 'stop' }],
+      choices: [{ index: 0, message: { role: 'assistant', content: text + note }, finish_reason: error ? null : 'stop' }],
+      ...(error ? { owlagent_error: { message: error, type: 'engine_error' } } : {}),
       // T146 回执 usage 切真：拿到上游真 token 就回真数（此前恒回 0＝假数，调用方压根没法核账）。
       //   ★三个标准键**永远是数字**（拿不到仍是 0）——严格的 OpenAI 客户端读到字符串/缺键会当场崩，
       //     那是对外接口能力倒退；拿不到时另加 completion_chars / usage_note 两个附加键如实说明口径
@@ -624,7 +636,7 @@ export function createOpenAICompatRouter(
     if (savedFiles.length) {
       respBody.owlagent_files = savedFiles.map((s) => ({ name: s.name, url: s.url, kind: s.kind }));
     }
-    bill(text, true, tok);
+    bill(text, !error, tok);
     res.json(respBody);
   });
 

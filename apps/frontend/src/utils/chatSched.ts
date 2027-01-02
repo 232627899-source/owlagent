@@ -1,6 +1,7 @@
 // T52 定时任务瞬态旁观浮层（2026-09-03 自 ChatHome.vue 下沉·函数体逐字节未动）：镜像订阅 + 「AI 正在处理…」预览
 // + 「已用时」心跳（照看首字等待、正文长阶段与旁观预览、空闲即停）。瞬态铁律不变：只攒内存、绝不入会话数组、绝不持久化。
-import { reactive, computed, watch, onBeforeUnmount, type Ref } from 'vue';
+import { reactive, computed, ref, watch, onBeforeUnmount, type Ref } from 'vue';
+import { stripHarnessTags, stripThink } from './markdown';
 import { subscribeJob, type JobInfo, type StreamHandlers } from '../api/chat';
 import { StreamingTextBuffer } from './streamingText';
 import { fmtElapsed, isTimedStatus, isWaitingStatus } from './timedStatus';
@@ -48,6 +49,7 @@ const needElapsedTick = computed(
     currentScheduledPreview.value != null,
 );
 let statusTicker: number | undefined;
+let disposed = false;
 watch(needElapsedTick, (on) => {
   if (on && statusTicker === undefined) {
     nowTs.value = Date.now();
@@ -60,29 +62,38 @@ watch(needElapsedTick, (on) => {
   }
 });
 onBeforeUnmount(() => {
+  disposed = true;
   if (statusTicker !== undefined) clearInterval(statusTicker);
+  for (const aborter of scheduledAborters.values()) aborter.abort();
 });
 /**
  * 起一条定时任务瞬态旁观：订阅镜像作业，把展示事件（正文/状态/工具）攒进内存预览、绝不碰会话数组。
  * 镜像收尾（end/error）或订阅结束即撤下预览；权威结果随后由 pollScheduledDeliveries 补进对话（届时也会顺手清掉残留预览）。
  */
 async function attachScheduledPreview(job: JobInfo): Promise<void> {
-  if (scheduledWatching.has(job.jobId)) return;
+  if (disposed || scheduledWatching.has(job.jobId)) return;
   scheduledWatching.add(job.jobId);
   const aborter = new AbortController();
   scheduledAborters.set(job.jobId, aborter);
-  const view: SchedPreview = { jobId: job.jobId, text: '', status: 'AI 正在处理…', tools: [], startedAt: Date.now() };
+  // 通过同一个响应式对象写入实时进展，不能依赖秒表或用户操作触发刷新。
+  const rawText = ref('');
+  const view: SchedPreview = reactive({
+    jobId: job.jobId, status: 'AI 正在处理…', tools: [] as SchedPreview['tools'], startedAt: Date.now(),
+    text: computed(() => stripHarnessTags(stripThink(rawText.value))),
+  });
   scheduledPreviews[job.convId] = view;
   // 流式正文攒一帧再刷（同主回复流式口径），只写进这条瞬态预览、绝不入会话数组、绝不持久化。
   const textBuf = new StreamingTextBuffer((chunk) => {
-    view.text += chunk;
+    if (disposed || scheduledPreviews[job.convId] !== view) return;
+    rawText.value += chunk;
     if (job.convId === currentId.value) scrollToBottom();
   });
   let closed = false;
   const cleanup = () => {
     if (closed) return;
     closed = true;
-    textBuf.flush();
+    if (disposed || aborter.signal.aborted) textBuf.clear();
+    else textBuf.flush();
     scheduledWatching.delete(job.jobId);
     scheduledAborters.delete(job.jobId);
     // 只在「这条对话此刻的预览确是本作业」时撤下（别误删刚起的另一路）。
@@ -110,7 +121,8 @@ async function attachScheduledPreview(job: JobInfo): Promise<void> {
         }
       }
     },
-    onError: () => cleanup(), // 镜像只广播展示事件，不会走到这；真到了也只是撤预览，权威投递照旧
+    // error 是数据帧，连接仍可能等待 end。提前释放作业号会让下轮轮询重复订阅。
+    onError: message => { view.status = message; },
     onDone: () => cleanup(),
   };
   try {

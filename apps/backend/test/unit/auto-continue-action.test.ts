@@ -55,15 +55,39 @@ test('计划做完了 / 用户停了 / 已到 3 轮 → 不续跑（正常收尾
   await withTmp(async () => {
     const mgr = new ChatJobManager(new MemoryStore(process.env.OWLAGENT_APP_DATA as string));
     Object.assign(mgr, { emit: () => undefined, journalWrite: () => undefined, spawnEngine: () => { throw new Error('不该重开引擎'); } });
-    const mk = (lines: string[], extra: Partial<ChatJob> = {}) => ({
-      id: 'j', username: 'u', workspaceKey: 'u', convId: 'c', kind: 'chat', lines, subs: new Set(), done: false,
-      spawnOpts: { payload: { messages: [] } }, ...extra,
-    } as unknown as ChatJob);
-    const fn = (mgr as unknown as { maybeAutoContinue(j: ChatJob): boolean }).maybeAutoContinue.bind(mgr);
+    const { mk, fn } = continuationProbe(mgr);
     const donePlan = [JSON.stringify({ type: 'coding_plan', steps: [{ status: 'done' }, { status: 'done' }] })];
     assert.equal(fn(mk(donePlan)), false, '计划做完 → 不续');
     const open = [JSON.stringify({ type: 'coding_plan', steps: [{ status: 'doing' }] })];
     assert.equal(fn(mk(open, { cancelled: true })), false, '用户停止 → 不续');
     assert.equal(fn(mk(open, { autoTurns: 3 })), false, '到上限 → 不续');
+  });
+});
+
+function continuationProbe(mgr: ChatJobManager) {
+  const mk = (lines: string[], extra: Partial<ChatJob> = {}) => ({
+    id: 'j', username: 'u', workspaceKey: 'u', convId: 'c', kind: 'chat', lines, subs: new Set(), done: false,
+    spawnOpts: { payload: { messages: [] } }, ...extra,
+  } as unknown as ChatJob);
+  const fn = (mgr as unknown as { maybeAutoContinue(j: ChatJob): boolean }).maybeAutoContinue.bind(mgr);
+  return { mk, fn };
+}
+
+test('本轮已完成或清空的计划优先于会话内的旧计划，不能额外调用模型', async () => {
+  await withTmp(tmp => {
+    const mgr = new ChatJobManager(new MemoryStore(tmp));
+    let read = 0;
+    Object.assign(mgr, {
+      conversations: { getOne() { read++; return { messages: [{ role: 'assistant', codingPlan: [{ status: 'doing' }] }] }; } },
+      emit() {}, journalWrite() {}, spawnEngine() { assert.fail('结束后不能再次生成'); },
+    });
+    const { mk, fn } = continuationProbe(mgr);
+    for (const steps of [[{ status: 'done' }], []]) {
+      const job = mk([JSON.stringify({ type: 'coding_plan', steps })], { convId: 'c' + steps.length });
+      const retry = fn(job);
+      job.cancelled = true;
+      assert.equal(retry, false);
+    }
+    assert.equal(read, 0);
   });
 });

@@ -3,6 +3,7 @@
 // ndjsonHead（定 200+NDJSON 三头+writeLine 逐行 JSONL·此后成败都走流内事件）。
 // 末尾是后台成片任务：建不出临时文件夹、上次没跑完就重启，都要如实标成出错，不能一直算在跑。
 import { test } from 'node:test';
+import { EventEmitter } from 'node:events';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,15 +15,15 @@ import { studioTmp, receiveUpload, ndjsonHead } from '../../src/studio/upload.js
 /** 最小 mock Response（只留三件套真用到的面）。 */
 function mockRes() {
   const state = { status: 0, json: null as unknown, headers: new Map<string, string>(), body: '', flushed: false, ended: false };
-  const res = {
+  const res = Object.assign(new EventEmitter(), {
     status(code: number) { state.status = code; return res; },
     json(obj: unknown) { state.json = obj; return res; },
     setHeader(k: string, v: string) { state.headers.set(k, v); },
     flushHeaders() { state.flushed = true; },
     write(s: string) { state.body += s; return true; },
-    end() { state.ended = true; },
-  };
-  return { res: res as never, state };
+    end() { state.ended = true; res.emit('finish'); },
+  });
+  return { res: res as never, state, finish: () => res.end() };
 }
 
 test('studioTmp：真建带前缀的临时目录·cleanup 真删（幂等不炸）', (t) => {
@@ -75,7 +76,7 @@ test('receiveUpload·空片：400 + 各端点专属人话 + false', async (t) =>
 });
 
 test('ndjsonHead：定 200 + NDJSON 三头 + flushHeaders + writeLine 逐行 JSONL（断连静默）', () => {
-  const { res, state } = mockRes();
+  const { res, state, finish } = mockRes();
   const writeLine = ndjsonHead(res);
   assert.equal(state.status, 200, '此刻起状态码定 200（此后成败都走流内事件）');
   assert.equal(state.headers.get('Content-Type'), 'application/x-ndjson; charset=utf-8');
@@ -84,6 +85,7 @@ test('ndjsonHead：定 200 + NDJSON 三头 + flushHeaders + writeLine 逐行 JSO
   assert.ok(state.flushed, 'headers 立刻 flush（边转边推·不攒）');
   writeLine({ type: 'status', text: '正在转码' });
   writeLine({ type: 'result', data: { url: '/api/media/u/x.mp4' } });
+  finish();
   const lines = state.body.split('\n').filter(Boolean).map((l) => JSON.parse(l));
   assert.deepEqual(lines, [
     { type: 'status', text: '正在转码' },

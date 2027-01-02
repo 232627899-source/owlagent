@@ -8,6 +8,7 @@
 import test, { after, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { STREAM_PULSE_MS } from '../../src/core/http.js';
 import os from 'node:os';
 import path from 'node:path';
 import type { Server } from 'node:http';
@@ -393,7 +394,7 @@ test('流式执行：隔一会儿发一行注释，免得代理以为没数据�
   const beats: Array<() => void> = [];
   const real = globalThis.setInterval;
   t.mock.method(globalThis, 'setInterval', (fn: () => void, ms?: number) => {
-    if (ms === 25_000) beats.push(fn);
+    if (ms === STREAM_PULSE_MS) beats.push(fn);
     return real(fn, ms);
   });
   engine('run', 'time.sleep(0.5)');
@@ -403,7 +404,7 @@ test('流式执行：隔一会儿发一行注释，免得代理以为没数据�
   beats[0]();
   const got = await going;
   assert.equal(got.accel, 'no');
-  assert.equal(got.text.startsWith(': keep-alive\n\n'), true);
+  assert.equal(got.text.startsWith(': ping\n\n'), true);
   assert.equal(events(got.text).at(-1)!.type, 'done');
   beats[0](); // 结束以后再响一次，不能往关掉的连接里写
 });

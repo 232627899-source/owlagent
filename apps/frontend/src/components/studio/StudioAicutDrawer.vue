@@ -5,13 +5,14 @@ import { inject } from 'vue';
 import { STUDIO_AICUT_DRAWER_CTX } from './ctx';
 import { hotkeyLabel } from '../../utils/platform';
 import LineIcon from './LineIcon.vue';
+import StudioJobProgress from './StudioJobProgress.vue';
 const {
   aiCutBusy, aiCutStage, aiCutErr, aiCutReview, aiCutPreflight,
   aiCutEmptyLead, aiCutMarkNote, aiCutSrcLabel,
   applyAiCut, cancelAiCut, cancelAiCutPreflight, discardAiCut, confirmAiCut, doAiSmartCut,
   aiAutoBusy, aiAutoNote, aiAutoStage,
   caps, capsErr, capsLoading, capDialogue, capsSecondaryOff, loadCaps,
-  doOneclick, oneBusy, oneNote, oneReport, oneStage, exporting, opBusy,
+  doOneclick, oneBusy, oneNote, oneReport, oneStage, oneRestoring, oneTracker, exporting, opBusy,
 } = inject(STUDIO_AICUT_DRAWER_CTX)!;
 </script>
 
@@ -103,13 +104,15 @@ const {
             <!-- 一键成片（第四期 4.4）：不动时间线，直接把素材交引擎自动编排出一版成片落「我的交付物」；逐步小结如实摆出每步成了/跳过了什么 -->
             <button
               class="se-op"
-              :disabled="oneBusy || exporting || aiCutBusy"
+              v-if="!oneBusy && !oneTracker.restoreError.value"
+              :disabled="oneRestoring || exporting || aiCutBusy"
               @click="doOneclick"
               title="不动当前时间线：把素材交给引擎按「剪辑→字幕→解说→配乐→封面海报→画中画」自动编排，出一版成片存进「我的交付物」；缺模型的步骤诚实跳过"
-            ><template v-if="oneBusy">一键成片中…</template><template v-else><LineIcon name="clapper" />一键成片</template></button>
-            <div v-if="oneBusy" class="se-aicut-progress">
-              <LineIcon name="busy" /><span class="se-aicut-stage">{{ oneStage || '正在自动编排…' }}</span>
+            ><template v-if="oneRestoring">正在读取任务…</template><template v-else><LineIcon name="clapper" />一键成片</template></button>
+            <div v-if="oneBusy && oneStage" class="se-aicut-progress" role="status">
+              <LineIcon name="busy" /><span class="se-aicut-stage">{{ oneStage }}</span>
             </div>
+            <StudioJobProgress :tracker="oneTracker" />
             <ul v-if="oneReport.length" class="se-one-report">
               <li v-for="(st, i) in oneReport" :key="i" :class="'is-' + st.status">
                 <b>{{ st.label }}</b>·{{ st.status === 'ok' ? '完成' : st.status === 'degraded' ? '降级完成' : st.status === 'empty' ? '无产出' : st.status === 'skipped' ? '跳过' : '失败' }}<span v-if="st.reason">（{{ st.reason }}）</span>

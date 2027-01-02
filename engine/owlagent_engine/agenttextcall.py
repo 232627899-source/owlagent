@@ -253,6 +253,18 @@ def leaked(text):
     return parse_tail(_strip_think(text or "")) is not None
 
 
+def interrupted_call(text):
+    """中断时只丢弃未交付的调用指令。已闭合且后接讲解的示例照常保留。"""
+    if leaked(text):
+        return True
+    for opener, closer in (*_PAIRS, _SEC_A, _SEC_B, ("<function=", "</function>"),
+                           ("<|tool_call_begin|>", "<|tool_call_end|>"),
+                           ("<｜tool▁call▁begin｜>", "<｜tool▁call▁end｜>")):
+        if text.rfind(opener) > text.rfind(closer):
+            return True
+    return False
+
+
 def partial_len(s):
     """s 末尾有多长可能是某个开头的前半截（跨块切开的开头先压着，等下一块拼上再判）。"""
     k = s.rfind("<", max(0, len(s) - _MAX_OPENER))

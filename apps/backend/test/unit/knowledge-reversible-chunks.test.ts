@@ -289,6 +289,7 @@ test('P1-21 三条运行时入口都使用稳定批次并如实返回部分失�
         { type: 'knowledge', title: '通道长文', content, tags: [] },
         { type: 'knowledge', title: '通道附条', content: '后续小条', tags: [] },
         { type: 'delta', text: '完成' },
+        { type: 'done' },
       ];
       const realSpawn = cp.spawn;
       Reflect.set(cp, 'spawn', () => new FakeEngineChild(events));

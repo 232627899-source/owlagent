@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { ui } from '../i18n/ui';
+import { createStudioTracker } from '../utils/studioTracker';
+import StudioJobProgress from './studio/StudioJobProgress.vue';
 import { captureProblem } from '../utils/deviceAccess';
 import { clientOs, macWindow } from '../utils/platform';
 import { tellShell } from '../utils/macShell';
@@ -8,8 +10,9 @@ import { formatBeijingMDMin as fmtSavedAt } from '../utils/datetime';
 import {
   studioSubtitleFromAudio,
   studioBurnSubtitles,
-  studioStartTextVideoJob,
+  studioStartTextVideoJob, UnconfirmedStudioJob,
   studioGetJob,
+  studioCancelJob,
   studioListJobs,
   studioSaveRecording,
   studioDeleteRecording,
@@ -67,17 +70,37 @@ const aspect = ref<StudioAspect>('16:9');
 // —— 图文成片（4.2 + 4.3 后台化）：贴文章/讲稿 → 后台逐镜配图+配音 → 出片（发起即回 id·关页/刷新不丢、回来接着看）——
 const tvTitle = ref('');
 const tvText = ref('');
-const tvJob = ref<StudioJob | null>(null); // 当前跟着的后台任务（轮询它的进度）
 const tvNote = ref('');
-const tvCanGen = computed(() => tvText.value.trim().length > 0 && !(tvJob.value && tvJob.value.status === 'running'));
-let tvPollTimer: ReturnType<typeof setInterval> | null = null;
+const tvSending = ref(false);
+let tvClosed = false;
+const tvTracker = createStudioTracker({
+  kind: 'text-video', list: studioListJobs, read: studioGetJob, cancel: studioCancelJob,
+  onLost(message) { error.value = message; tvNote.value = ''; },
+  onUpdate(job) {
+    if (job.status === 'running') return;
+    if (job.status === 'cancelled') {
+      tvNote.value = ui('任务已停止。');
+    } else if (job.status === 'done' && job.url) {
+      const parts = Array.isArray(job.report) ? job.report : [];
+      const fails = parts.filter((x) => x?.ok === false).length;
+      tvNote.value = fails ? ui('视频已生成，{0} 项配图或配音未完成，请预览核对。', [fails])
+        : ui('视频已生成，可预览或下载。');
+    } else {
+      tvNote.value = '';
+      error.value = job.error || ui('图文成片失败，请重新发起');
+    }
+  },
+});
+const { job: tvJob, restoring: tvRestoring, restoreError: tvRestoreError } = tvTracker;
+const tvCanGen = computed(() => !!tvText.value.trim() && !tvSending.value && !tvRestoring.value && !tvRestoreError.value && tvJob.value?.status !== 'running');
 
-function stopTvPoll() {
-  if (tvPollTimer) { clearInterval(tvPollTimer); tvPollTimer = null; }
+function startTvPoll(job: StudioJob) {
+  if (!tvClosed) tvTracker.watch(job);
 }
 
 async function genTextVideo() {
   if (!tvCanGen.value) return;
+  tvSending.value = true;
   error.value = '';
   tvNote.value = '';
   try {
@@ -85,53 +108,17 @@ async function genTextVideo() {
       title: tvTitle.value.trim() || undefined,
       canvas: aspect.value === '9:16' ? { width: 720, height: 1280, fit: 'contain' } : { width: 1280, height: 720, fit: 'contain' },
     });
-    tvJob.value = job;
-    tvNote.value = ui('已在后台开始出片——关掉这个页面也照常跑，回来这里会接着显示进度。');
-    startTvPoll(job.id);
+    startTvPoll(job);
   } catch (e) {
-    error.value = (e as Error).message || ui('图文成片发起失败，请稍后重试');
+    if (e instanceof UnconfirmedStudioJob) await tvTracker.restore(e.requestId);
+    else if (!tvClosed) error.value = (e as Error).message || ui('图文成片发起失败，请稍后重试');
+  } finally {
+    tvSending.value = false;
   }
 }
 
-function startTvPoll(id: string) {
-  stopTvPoll();
-  tvPollTimer = setInterval(async () => {
-    try {
-      const job = await studioGetJob(id);
-      tvJob.value = job;
-      if (job.status !== 'running') {
-        stopTvPoll();
-        if (job.status === 'done') {
-          const fails = Array.isArray(job.report) ? (job.report as Array<{ ok?: boolean }>).filter((x) => x && x.ok === false).length : 0;
-          tvNote.value = fails > 0
-            ? ui('已出片。其中 {0} 镜配图/配音没成功（对应镜只有字幕），其余照常。', [fails])
-            : ui('已出片——逐镜配图、配音、字幕都在里面了。');
-        } else {
-          tvNote.value = '';
-          error.value = job.error || ui('图文成片失败，请重新发起');
-        }
-      }
-    } catch {
-      /* 轮询失败（网络抖动）下轮再试 */
-    }
-  }, 2000);
-}
-
-// 面板打开时恢复在跑的图文成片任务（关页/刷新后回来接着看进度·4.3 后台化的意义所在）
-onMounted(async () => {
-  try {
-    const jobs = await studioListJobs();
-    const running = jobs.find((j) => j.kind === 'text-video' && j.status === 'running');
-    if (running) {
-      tvJob.value = running;
-      tvNote.value = ui('这条视频还在后台出片中——进度会实时更新。');
-      startTvPoll(running.id);
-    }
-  } catch {
-    /* 列不出就先不管·不影响手动发起 */
-  }
-});
-onBeforeUnmount(() => stopTvPoll());
+onMounted(() => { void tvTracker.restore(); });
+onBeforeUnmount(() => { tvClosed = true; tvTracker.dispose(); });
 
 // —— 字幕（录音→整段文字）——
 const audioFile = ref<File | null>(null);
@@ -1033,7 +1020,7 @@ const subtitleCanGen = computed(() => !!audioFile.value && !busy.value);
         </div>
         <div v-else class="recrow recording" :class="{ paused: recPaused }">
           <span class="recdot"></span>
-          <span class="rectime">{{ recPaused ? '已暂停' : '正在录制' }}<span v-if="recSurface" class="recsurface"> · {{ recSurface }}</span> {{ fmtDuration(recElapsedMs) }}<span v-if="recLiveMB > 0" class="recsize"> · 已录 {{ recLiveMB }} MB</span></span>
+          <span class="rectime">{{ recPaused ? '已暂停' : '正在录制' }}<span v-if="recSurface" class="recsurface"> · {{ $ui(recSurface) }}</span> {{ fmtDuration(recElapsedMs) }}<span v-if="recLiveMB > 0" class="recsize"> · 已录 {{ recLiveMB }} MB</span></span>
           <button v-if="!recPaused" class="ghostbtn" @click="pauseRecord">暂停</button>
           <button v-else class="ghostbtn" @click="resumeRecord">继续录制</button>
           <button class="stopbtn" @click="stopRecord">停止录制</button>
@@ -1066,32 +1053,35 @@ const subtitleCanGen = computed(() => !!audioFile.value && !busy.value);
 
       <!-- 图文成片（4.2）：贴文章/讲稿 → 自动分镜 → 逐镜配图+配音 → 直接出视频 -->
       <section v-else-if="tab === 'textvideo'" class="body">
-        <div class="field">
-          <label>视频标题（可选）</label>
-          <input v-model="tvTitle" class="in" placeholder="例如：三分钟看懂我们的产品" maxlength="60" />
-        </div>
-        <div class="field">
-          <label>文章 / 讲稿<span class="req">*</span></label>
-          <textarea v-model="tvText" class="ta" rows="8" placeholder="把文章或讲稿贴进来——会按标点自动分成若干镜头，每个镜头自动配图、配音、带字幕，合成一条完整视频" />
-        </div>
-        <div class="field">
-          <label>画面比例</label>
-          <div class="seg">
-            <button class="segb" :class="{ on: aspect === '16:9' }" @click="aspect = '16:9'">横屏 16:9</button>
-            <button class="segb" :class="{ on: aspect === '9:16' }" @click="aspect = '9:16'">竖屏 9:16</button>
+        <h3 v-if="tvJob?.status === 'running'" class="task-title">{{ tvJob.title || '图文成片' }}</h3>
+        <template v-else>
+          <div class="field">
+            <label>视频标题（可选）</label>
+            <input v-model="tvTitle" class="in" placeholder="例如：三分钟看懂我们的产品" maxlength="60" />
           </div>
-        </div>
-        <button class="primary" :disabled="!tvCanGen" @click="genTextVideo">
-          {{ tvJob && tvJob.status === 'running' ? '后台出片中…' : '后台生成视频' }}
-        </button>
-        <p class="anote">每个镜头的配图用你配置的生图模型、配音用语音模型；哪一步没配或没生成成功，那一镜就只有字幕，绝不瞎编。<b>发起后就在后台跑——关掉这个页面也照常出片</b>，回来这里会接着显示进度。</p>
-        <p v-if="tvJob && tvJob.status === 'running'" class="anote"><LineIcon name="busy" /> {{ tvJob.stage || '正在后台出片…' }}</p>
-        <p v-if="tvNote && !(tvJob && tvJob.status === 'done')" class="anote">{{ tvNote }}</p>
-
+          <div class="field">
+            <label>文章 / 讲稿<span class="req">*</span></label>
+            <textarea v-model="tvText" class="ta" rows="8" placeholder="把文章或讲稿贴进来——会按标点自动分成若干镜头，每个镜头自动配图、配音、带字幕，合成一条完整视频" />
+          </div>
+          <div class="field">
+            <label>画面比例</label>
+            <div class="seg">
+              <button class="segb" :class="{ on: aspect === '16:9' }" @click="aspect = '16:9'">横屏 16:9</button>
+              <button class="segb" :class="{ on: aspect === '9:16' }" @click="aspect = '9:16'">竖屏 9:16</button>
+            </div>
+          </div>
+          <button v-if="!tvRestoreError" type="button" class="primary" :disabled="!tvCanGen" @click="genTextVideo">
+            {{ tvSending && tvRestoring ? '正在核对任务是否已提交…' : tvRestoring ? '正在读取任务…' : tvSending ? '正在提交…' : '后台生成视频' }}
+          </button>
+        </template>
+        <StudioJobProgress :tracker="tvTracker" />
+        <p v-if="tvJob?.status !== 'done'" class="anote">发起后可关闭页面，回来时自动恢复进度。未配置配音时，视频只包含画面和字幕。</p>
+        <p v-if="tvNote && tvJob?.status !== 'done'" class="anote" role="status">{{ tvNote }}</p>
+        <p v-if="tvJob?.message" class="anote">{{ tvJob.message }}</p>
         <div v-if="tvJob && tvJob.status === 'done' && tvJob.url" class="result">
-          <video :src="tvJob.url" controls class="rimg" style="max-height:320px"></video>
+          <video :src="tvJob.url" preload="metadata" controls class="rimg" style="max-height:320px"></video>
           <p v-if="tvNote" class="rnote">{{ tvNote }}</p>
-          <a class="dl" :href="tvJob.url" :download="safeName(tvTitle || '图文成片', 'mp4')">下载视频</a>
+          <a class="dl" :href="tvJob.url" :download="safeName(tvJob.title || '图文成片', 'mp4')">下载视频</a>
         </div>
       </section>
 
@@ -1215,6 +1205,12 @@ const subtitleCanGen = computed(() => !!audioFile.value && !busy.value);
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+.task-title {
+  margin: 0;
+  font-size: var(--font-body);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 .field {
   display: flex;

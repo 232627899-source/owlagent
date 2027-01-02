@@ -1,3 +1,4 @@
+import { ui } from '../i18n/ui.js';
 /**
  * 媒体模型「全部功能与参数配置」族（2026-08-25 从 ModelManager.vue 状态下沉）：
  * 参数类型判别纯件（isSelectParam/isBoolParam/isNumberParam/isUploadParam/isConfigurableParam/configurableParams/defaultHint·
@@ -69,7 +70,7 @@ export function configurableParams(params?: MediaParam[]): MediaParam[] {
 }
 /** 参数占位提示：有平台默认值就写「默认 X」，否则「用平台默认」（避免模板里对 unknown 做字符串拼接）。 */
 export function defaultHint(p: MediaParam): string {
-  return p.default === null || p.default === undefined ? '用平台默认' : '默认 ' + String(p.default);
+  return p.default === null || p.default === undefined ? ui('用平台默认') : ui('默认') + ' ' + String(p.default);
 }
 
 /** 组件注入：当前用途页签与角色指派（activeMediaModelFor 据它们定位「使用中」的模型）。 */

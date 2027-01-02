@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { engineIdleLabel, startEngineNoProgressWatchdog } from '../core/no-progress.js';
 import { createLogger } from '../core/logger.js';
 // 联网搜索·套餐 Harness（用户 2026-07-12「外部通道/定时任务也要和对话窗口一样联网搜索」）：与网页对话 chat/routes.ts **共用同一** buildHarnessContext——
 //   配了豆包搜索(+套餐密钥)就把 doubao_search 暴露给模型（国内直连、无需 VPN）、没配就只留本地 web_search（DuckDuckGo）。两开关都关→undefined、零下发零回归。
-import { buildHarnessContext, onChildRawLines, liveFirst, deadMark, stopEngineTree } from '../core/engine-run.js';
+import { buildHarnessContext, onChildRawLines, liveFirst, deadMark, stopEngineAndWait, preventsRoundRetry, engineCrashError } from '../core/engine-run.js';
 import type { ModelStore } from '../models/store.js';
 import { pickRoleModel, resolveChatDefault } from '../models/model-kinds.js';
 import { localModelName, registerLocalModels } from '../models/local-deploy.js'; // 部署本地模型：拉好的模型登记进本工作区（各面同一处）
@@ -65,11 +66,6 @@ const log = createLogger('jobs-executor');
  * 名单本身收在 tools/face-tools.ts（各面「接不住结果的工具」同一处真源），这里原名转出、老引用不动。
  */
 export const JOB_WRITE_BACK_TOOLS: readonly string[] = MEMORY_TODO_TOOLS;
-
-// —— 无进展看门狗阈值（与 chat/jobs.ts 同口径·用户 2026-08-11「定时任务引擎也要防挂死」）：引擎任何输出都刷新计时，
-//   连续 NO_PROGRESS_MS 全静默＝判卡死（单次模型调用引擎侧硬上限约 5 分钟、限流等待每几秒有状态播报，故 15 分钟全静默基本可确认挂死）。
-const NO_PROGRESS_MS = 15 * 60_000;
-const WATCHDOG_TICK_MS = 60_000; // 看门狗每分钟巡一次
 
 /** 外部通道（产出去向＝这些之一 → 投递回该通道，走注入的 ChannelDeliver）。其余一律当「应用内对话」。 */
 export const EXTERNAL_CHANNELS = ['个人微信', '企业微信', '钉钉', '飞书'];
@@ -216,7 +212,7 @@ export function runEngineToSummary(
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawn(py, ['-m', 'owlagent_engine.cli', 'chat'], { cwd: engineDir, env: childEnv });
+      child = spawn(py, ['-m', 'owlagent_engine.cli', 'chat'], { cwd: engineDir, env: childEnv, windowsHide: true });
       trackEngineChild(child); // T94：pid 台账登记（主进程被强杀后，下次启动核对无误再回收）
     } catch (e) {
       resolve({ error: '引擎启动失败：' + (e as Error).message });
@@ -229,26 +225,29 @@ export function runEngineToSummary(
     //   这里加：引擎任何输出都刷新计时；连续 NO_PROGRESS_MS 零输出＝判卡死 → 杀子进程并如实报错（触发 close → done）。
     //   done() 幂等，清看门狗、防重复 resolve。定时任务不做断点续做（无 kb_resumable 语义），超时即如实收尾。
     let resolved = false;
-    let lastActivityAt = Date.now();
-    let watchdog: NodeJS.Timeout | undefined;
+    let stopping = false;
+    let effects = false;
+    let completed = false;
     const done = (r: EngineRunResult): void => {
       if (resolved) return;
       resolved = true;
-      if (watchdog) clearInterval(watchdog);
+      watchdog.stop();
+      if (r.error && r.transient && (effects || stripThink(text).trim())) {
+        r = { ...r, transient: false, error: r.error + '。本轮已有操作或输出，未自动重复执行。' };
+      }
       // T146：成功、出错、被看门狗杀掉——不管哪条收尾路径，这一轮真烧掉的 token 都随结果带出去记账
       //   （失败轮同样花了钱，漏记就是少算钱）；引擎没吐 usage 时 usage 恒 undefined＝老行为逐字节一致。
       resolve({ ...r, ...(usageAcc.any ? { usage: usageAcc.toRecord() } : {}), ...(localModels.length ? { localModels } : {}) }); // 拉好的本地模型成败都带出去登记
     };
-    watchdog = setInterval(() => {
-      if (resolved) { clearInterval(watchdog!); return; }
-      if (Date.now() - lastActivityAt > NO_PROGRESS_MS) {
-        log.warn('定时任务引擎连续 ' + Math.round(NO_PROGRESS_MS / 60000) + ' 分钟零输出，判卡死，杀子进程收尾');
-        stopEngineTree(child); // 连它拉起的视频处理、用户命令一起停：下面会整轮重跑，留着旧的会两份同时写同一批文件
-        done({ error: '引擎长时间无响应（疑似模型调用挂死），已中止本次任务，请稍后重试', transient: true });
-        // 挂死＝瞬时类（API 慢滴漏/服务端挂起）：标 transient 让上层整轮重跑，而不是直接判死任务（用户 2026-08-12）。
-      }
-    }, WATCHDOG_TICK_MS);
-    watchdog.unref?.();
+    const watchdog = startEngineNoProgressWatchdog((idle) => {
+      if (resolved) return;
+      log.warn('定时任务引擎连续 ' + engineIdleLabel(idle) + '零输出，终止子进程');
+      stopping = true;
+      void stopEngineAndWait(child).then(exited => done({
+        error: exited ? '引擎长时间无响应，已中止本次任务' : '引擎长时间无响应，未确认旧进程已退出',
+        transient: exited,
+      }));
+    });
     let text = '';
     const files: string[] = [];
     let videos = 0;
@@ -288,18 +287,22 @@ export function runEngineToSummary(
         };
         // T146 模型调用记账事件：累进本轮账本即返回——纯服务端信号，不参与正文/产物/错误任何判定。
         //   ★每一轮（含工具往返、回退换家）都真烧了钱，逐条累加，绝不漏记。
+        if (!ev?.type) return;
+        watchdog.touch();
+        if (ev.type === 'done') { completed = true; return; }
+        if (preventsRoundRetry(ev)) effects = true;
         if (ev.type === 'usage') {
           usageAcc.add(parseUsageEvent(ev));
           return;
         }
-        // recoverable_restart（用户 2026-08-12）：引擎在「单次模型调用越过 300s 墙钟挂死」时发出并退出码 75——
-        //   这轮没有任何产出落袋（产物只在成功后统一投递），整体可安全重跑：记成瞬时失败，交上层重试。
+        // 引擎请求重跑，最终还要核对已有输出和工具调用，防止重复投递。
         if (ev.type === 'recoverable_restart') {
           err = (ev.error || '模型调用挂死，需整轮重跑').slice(0, 300);
           errTransient = true;
           return;
         }
-        if ((ev.type === 'delta' || ev.type === 'text') && ev.text) text += ev.text;
+        if (ev.type === 'turn_reset') text = '';
+        else if ((ev.type === 'delta' || ev.type === 'text') && ev.text) text += ev.text;
         else if (ev.type === 'file' && ev.name) {
           files.push(ev.name);
           // 产出去向＝对话窗口：把文档 base64 落盘成同源小 URL → 随消息出「下载卡片」（和真人在对话窗口直接对话一样：
@@ -379,6 +382,7 @@ export function runEngineToSummary(
     };
     // 每条原始事件行：本地 consume（收集摘要/落盘/收产物）+ 若装了 onLine，则原样"直播"给镜像（转发出错绝不影响主流程）。
     const feed = (rawLine: string) => {
+      if (stopping || resolved) return;
       consume(rawLine);
       if (onLine) {
         try {
@@ -388,15 +392,18 @@ export function runEngineToSummary(
         }
       }
     };
-    const readLines = onChildRawLines(child.stdout, feed, () => {
-      lastActivityAt = Date.now(); // 有输出＝在干活，刷新无进展计时
-      return true;
-    });
-    child.stderr.on('data', (d: Buffer) => { lastActivityAt = Date.now(); log.warn('引擎 stderr：' + d.toString('utf-8').slice(0, 160)); });
-    child.on('error', (e) => done({ error: '引擎运行失败：' + e.message }));
-    child.on('close', () => {
+    const readLines = onChildRawLines(child.stdout, feed);
+    child.stderr.on('data', (d: Buffer) => { log.warn('引擎 stderr：' + d.toString('utf-8').slice(0, 160)); });
+    child.on('error', (e) => { if (!stopping) done({ error: '引擎运行失败：' + e.message }); });
+    child.on('close', (code, signal) => {
+      if (stopping || resolved) return;
       const restJe = readLines.takeRest();
       if (restJe.trim()) feed(restJe); // 残行 flush（最后一行没带换行也不丢）
+      if (!err && code === 0 && !completed) err = '引擎未返回完成标记，请检查已有结果。';
+      if (!err && (code !== 0 || signal)) {
+        err = engineCrashError({ code, signal, hasOutput: false }) || '引擎提前退出，本次任务未完成';
+        errTransient = code === 75;
+      }
       if (err) {
         done({ error: err, transient: errTransient });
         return;
@@ -432,7 +439,8 @@ export function runEngineToSummary(
       child.stdin.write(JSON.stringify(payload));
       child.stdin.end();
     } catch (e) {
-      done({ error: '发送任务给引擎失败：' + (e as Error).message });
+      stopping = true;
+      void stopEngineAndWait(child).then(() => done({ error: '发送任务给引擎失败：' + (e as Error).message }));
     }
   });
 }

@@ -68,12 +68,12 @@ export function modelHost(p: ModelSource) {
 }
 // 模型名与额外关键词使用相同的大小写和空格处理，保留中英文两套索引。
 const aliases: Record<string, string[]> = {
-  对话: ['chat', 'chats'], 编程: ['coding'], 翻译: ['translation', 'translate'],
-  三维: ['3d'], 生图: ['图片', 'image', 'image generation'], 视频: ['video'], 音乐: ['music'],
-  语音合成: ['voice', 'tts', 'speech synthesis', 'synthesis'],
-  语音识别: ['asr', 'speech recognition', 'recognition'],
-  向量: ['搜索', 'embeddings', 'embedding', 'vector'], 专家: ['expert'],
-  实时音频: ['real-time audio'], 重排: ['reranking'], 未分类: ['uncategorized'],
+  对话: ['對話', '聊天', 'chat', 'chats'], 编程: ['程式設計', '程式碼', '編程', '寫程式', 'coding'], 翻译: ['翻譯', 'translation', 'translate'],
+  三维: ['三維', '立體模型', '3d'], 生图: ['生圖', '圖片', '影像', '影像生成', '生成圖片', '圖片生成', '图片', 'image', 'image generation'], 视频: ['影片', '視頻', '影片生成', 'video'], 音乐: ['音樂', '音樂生成', 'music'],
+  语音合成: ['語音合成', '文字轉語音', 'voice', 'tts', 'speech synthesis', 'synthesis'],
+  语音识别: ['語音辨識', '語音識別', '語音轉文字', 'asr', 'speech recognition', 'recognition'],
+  向量: ['搜尋', '嵌入', '搜索', 'embeddings', 'embedding', 'vector'], 专家: ['專家', 'expert'],
+  实时音频: ['即時音訊', 'real-time audio'], 重排: ['reranking'], 未分类: ['未分類', 'uncategorized'],
 };
 const roleTerms = new Map<string, string>();
 const keywordsByUse = new Map<string, string>();
@@ -115,7 +115,7 @@ export function indexModels(
     const assigned = unavailable ? [] : (uses.get(row.key) || []).filter(label => label === '专家'
       ? purposes.includes('chat') : purposes.some(k => purposeKeys[k] === label));
     const other = others.has(row.key);
-    const common = [host, account.from, account.shared ? '共享 shared' : '自有 own', catalog?.name, catalog?.desc,
+    const common = [host, account.from, account.shared ? '共享 shared' : '自有 own', catalog?.name, catalog && uiText(catalog.name), catalog?.desc,
       special, input, issue].filter(Boolean).map(v => compact(v!)).join(' ');
     const assignedKeywords = common + ' ' + purposeTerms(assigned);
     const keywords = assignedKeywords + ' ' + purposeTerms(purposes.length ? purposes.map(k => purposeKeys[k]) : [special || '未分类']);
@@ -129,9 +129,19 @@ export function indexModels(
 const statusTerms = new Map<string, ModelStatus>([
   ['在用', 'active'], ['在用模型', 'active'], ['已分配', 'active'],
   ['未分配', 'idle'], ['可分配', 'available'], ['暂不可分配', 'unavailable'],
+  ['使用中', 'active'], ['使用中的模型', 'active'], ['已指派', 'active'],
+  ['未指派', 'idle'], ['可指派', 'available'], ['暫時無法指派', 'unavailable'], ['暫不可指派', 'unavailable'],
   ['active', 'active'], ['assigned', 'active'], ['unassigned', 'idle'],
   ['available', 'available'], ['unavailable', 'unavailable'],
 ]);
+// 指派后只移除会把该行隐藏的状态词。完整型号优先，保留同名自定义 ID 和其他搜索条件。
+export function queryAfterAssignment(query: string, model: string): string {
+  if (query.trim() === model) return query;
+  const terms = query.trim().split(/\s+/);
+  const rest = terms.filter(term => statusTerms.get(term.toLowerCase()) !== 'idle');
+  return rest.length === terms.length ? query : rest.join(' ');
+}
+
 function libraryMatches(rows: ModelRow[], query: string, mode: Mode) {
   const text = query.trim();
   const states = new Set<ModelStatus>();

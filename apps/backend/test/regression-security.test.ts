@@ -2790,8 +2790,13 @@ test('T104：X-Forwarded-For 只在声明可信反代时才认（防伪造 IP �
 const T106_ADMIN = { username: 'admin', role: 'admin', workspaceKey: 'admin', profileDir: 'default', permissions: { browser: true, settings: true } };
 
 /** /dycrawl 是 NDJSON 流式路由：闸放行后会 flushHeaders + write 逐行播报，mockRes 没这些方法——补齐并记下写出的行。 */
+import { EventEmitter } from 'node:events';
 function t106StreamRes(auth: unknown) {
-  const res = mockRes(auth) as ReturnType<typeof mockRes> & {
+  const events = new EventEmitter();
+  const res = Object.assign(mockRes(auth), {
+    once: events.once.bind(events),
+    off: events.off.bind(events),
+  }) as ReturnType<typeof mockRes> & Pick<EventEmitter, 'once' | 'off'> & {
     lines: string[]; headers: Record<string, string>; ended: boolean;
     setHeader(k: string, v: string): void; flushHeaders(): void; write(s: string): boolean; end(): void;
   };
@@ -2801,7 +2806,7 @@ function t106StreamRes(auth: unknown) {
   res.setHeader = (k: string, v: string) => { res.headers[k] = v; };
   res.flushHeaders = () => {};
   res.write = (s: string) => { res.lines.push(String(s)); return true; };
-  res.end = () => { res.ended = true; };
+  res.end = () => { res.ended = true; events.emit('finish'); };
   return res;
 }
 /** 跑 /dycrawl 的 handler 到底（env 只在同步前缀被读到，故先在 withTestEnv 里起、再在外面 await 完，绝不留悬空异步）。 */

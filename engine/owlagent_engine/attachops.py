@@ -846,7 +846,7 @@ def _av_transcript_block(path, disp, spill_name=None, inline_max=None):
         text, reason = None, "转写出错：%s" % e
     if not text:
         # 失败/无人声：如实告知（本地 ASR 没跑 / 没人声 / 出错），绝不假装成逐字稿、绝不编造内容。
-        return "「%s」是音视频文件，但%s。" % (disp or "音视频", reason or "未能转写出语音文字")
+        return fsafety.FileRefusal("「%s」是音视频文件，但%s。" % (disp or "音视频", reason or "未能转写出语音文字"))
     body = _attach_text_inline_or_spill(spill_name, text, inline_max) if spill_name else text
     return "【音视频「%s」的语音逐字转写】\n%s" % (disp or "音视频", body)
 

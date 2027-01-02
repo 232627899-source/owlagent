@@ -6,6 +6,7 @@ import base64
 import time
 import urllib.error
 import urllib.parse
+from .media_poll import MediaPollWindow
 from .net import close_http_error
 from .tokenhub import is_gateway
 
@@ -157,7 +158,7 @@ def build(group, model, prompt, frame, seconds, quality, ratio, audio, video_url
     return path, body
 
 
-def _status(group, reply, tid):
+def _status(group, reply, tid, window=None):
     # 只从对应任务的输出字段取文件，不能把输入的图片、封面或其他任务当成视频下载。
     item, files = reply, []
     if group == "kling":
@@ -183,6 +184,8 @@ def _status(group, reply, tid):
     if reported and str(reported) != tid:
         raise VideoRequestError("服务商返回了其他任务的结果，已停止下载，请核对任务记录。")
     state = str(item.get("status") or item.get("state") or "").lower()
+    if window is not None:
+        window.observe(state, item.get("progress"))
     if state in ("failed", "fail", "error", "cancelled", "canceled", "expired", "6", "7", "8"):
         raise VideoRequestError("视频生成未完成，请在服务商任务记录中检查素材、参数和权限。")
     if state not in ("success", "succeeded", "completed", "1"):
@@ -228,15 +231,13 @@ def generate(group, base_url, key, model, prompt, frame, seconds, resolution, ra
         raise VideoRequestError("服务商没有返回视频任务号，请先核对任务记录，避免重复提交。")
     tid = str(tid)
     query = base + "tasks/" + urllib.parse.quote(tid, safe="")
-    deadline = time.monotonic() + timeout
+    window = MediaPollWindow(timeout, time.monotonic, progress)
     errors_in_row = 0
-    while time.monotonic() < deadline:
+    while window.remaining() > 0:
         try:
             result = _req(query, key, method="GET")
-            url = _status(group, result, tid)
+            url = _status(group, result, tid, window)
             errors_in_row = 0
-            if progress:
-                progress(None)
         except (OSError, ValueError, TypeError, AttributeError) as exc:
             close_http_error(exc)
             errors_in_row += 1
@@ -246,5 +247,5 @@ def generate(group, base_url, key, model, prompt, frame, seconds, resolution, ra
             if url:
                 raw = _download_with_retry(url, _VIDEO_MAX, "视频", task_id=tid)
                 return {"b64": base64.b64encode(raw).decode("ascii"), "mime": "video/mp4"}
-        time.sleep(min(4, max(0, deadline - time.monotonic())))
-    raise VideoRequestError("视频任务已提交，等待结果超时。请在服务商处查看，不要重复提交。")
+        time.sleep(min(4, window.remaining()))
+    raise VideoRequestError(f"视频任务 {tid} 已提交，等待结果超时。请在服务商处查看，不要重复提交。")

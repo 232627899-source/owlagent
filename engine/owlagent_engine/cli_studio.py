@@ -34,6 +34,7 @@ def _studio_make_image(req: dict, gen_prompt: str, size: str, *, brand_logo: boo
     brand_logo＝出图后是否把标准 LOGO 烧进图里（封面=True·LOGO 是封面设计的一部分；智能海报=False——LOGO 改由前端当**可移动可缩放的画中画**单独叠上，绝不烧进背景图·用户 2026-07-17 明令；字幕配图=False 是画面内容不盖角标）。
     brand_watermark＝出图后是否贴来源水印（与 LOGO 相互独立：海报不烧 LOGO 但仍按合规贴水印；字幕配图两者都不贴）。"""
     from . import brandstyle as _bs
+    from . import media_budget
     from . import tools as _t
 
     base_url = req.get("baseURL")
@@ -41,7 +42,8 @@ def _studio_make_image(req: dict, gen_prompt: str, size: str, *, brand_logo: boo
     api_key = req.get("apiKey")
     _uparams = req.get("userParams") if isinstance(req.get("userParams"), dict) else None
     try:
-        images = generate_image(base_url, api_key, model, gen_prompt, size, user_params=_uparams)
+        with media_budget.report_queue(lambda msg: _emit({"type": "status", "text": msg})):
+            images = generate_image(base_url, api_key, model, gen_prompt, size, user_params=_uparams)
     except urllib.error.HTTPError as e:
         from .net import consuming_http_error
         with consuming_http_error(e):

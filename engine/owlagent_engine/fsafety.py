@@ -141,6 +141,14 @@ def fit_name(name, extra="") -> str:
     return stem.encode("utf-8", "surrogateescape")[:max(1, room)].decode("utf-8", "ignore") + mark + ext
 
 
+class FileRefusal(str):
+    """文件操作未获许可或缺少必要条件。直接调用仍返回文字，流程不得重试或记为成功。"""
+
+
+class FileFailure(str):
+    """实际 I/O 失败的文字回执，可由流程按原有策略重试。"""
+
+
 class SafetyError(PermissionError):
     """护栏拦截（越界 / 敏感 / 灾难操作）。消息一律给人话，供上层**如实**回报用户（绝不糊弄）。"""
 
@@ -695,8 +703,8 @@ def resolve_in_root(path: str, root: Path | None = None, keep_drive: bool = Fals
             raise SafetyError(f"这个位置不在本次任务允许的文件范围内（{_cp_reason}）。")
     except SafetyError:
         raise
-    except Exception:  # noqa: BLE001 能力层异常不连累既有安全链
-        pass
+    except Exception as exc:
+        raise SafetyError("暂时无法核对本次文件许可，操作已停止。") from exc
     return full
 
 
@@ -721,8 +729,8 @@ def resolve_for_read(path: str, root: Path | None = None) -> Path:
             raise SafetyError(f"这个位置不在本次任务允许的文件范围内（{_cp_reason}）。")
     except SafetyError:
         raise
-    except Exception:  # noqa: BLE001 能力层异常不连累既有安全链
-        pass
+    except Exception as exc:
+        raise SafetyError("暂时无法核对本次文件许可，操作已停止。") from exc
     return full
 
 

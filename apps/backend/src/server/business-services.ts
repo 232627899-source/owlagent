@@ -26,7 +26,7 @@ export { SkillsStore, SKILL_LLM_TIMEOUT_MS } from '../skills/store.js';
 export { persistJudgeStateTo } from '../skills/match-cache.js'; // 技能判定「连着慢」/ 熔断状态跨重启保留（2026-09-27）
 export { refreshAllSubscribedSkills } from '../skills/subscriptions.js';
 export { embed, embedWith, REMOTE_EMBED_QUERY_TIMEOUT_MS } from '../knowledge/embedder.js'; // embed＝本地固定嵌入（记忆近义去重固定用它·召回未配云端时回落它）；embedWith＝按源分发（记忆语义召回/技能匹配·向量档/知识库检索·可切云端向量模型）；REMOTE_EMBED_QUERY_TIMEOUT_MS＝交互查询侧收紧的远程嵌入超时（云端压慢不卡死对话这一轮）
-export { modelKeyForRun } from '../core/workspace-key.js'; // T131：工作区键口径单源（技能匹配取模型时的两全回落）
+export { modelKeyForRun, usernameForWorkspaceKey } from '../core/workspace-key.js'; // T131：工作区键口径单源（技能匹配取模型时的两全回落）
 export { GroupChatStore } from '../groupchat/store.js';
 export { GroupMessagesStore } from '../groupchat/messages-store.js';
 export { BigDataStore } from '../bigdata/store.js';

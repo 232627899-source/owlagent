@@ -278,17 +278,11 @@ def execute_step(node, run_tool_fn=None):
                 return hide.told("failed", lambda show: (
                     (f"没找到名为「{show(_name)[:30]}」的控件，录制时也没有留下坐标" if _name else "这一步没说要点哪里（没有控件名，也没有坐标）")
                     + "，所以没有点击。请重录这一步，或在编排器里给它填上坐标。" + win_note(show))[:240])
-        from ..tooling import policy as _cp
-
-        audit_mark = len(_cp.audit_trail())
         out, side = run_tool_fn(tool_name, tool_args)
-        fs_checks = [e for e in _cp.audit_trail()[audit_mark:] if e.get("action") in ("fs.read", "fs.write")]
-        denied = fs_checks[-1] if fs_checks and fs_checks[-1].get("decision") == "denied" else None
-        if denied:
-            # 旁路影子判定在前、fsafety 的真实判定在后；只按最后一次实际 read/write 结果收口。
-            # 拒绝时丢掉文本/产物，防止拒绝回执再被 not_empty 当成成功或内容外传。
+        # 本次操作的回执才是依据。旁路检查和附加读取均可能写入权限审计。
+        if isinstance(side, dict) and side.get("file_refused"):
             return {"status": "failed", "refused": True,
-                    "detail": "本次任务文件许可拒绝了该操作（%s），未执行。" % str(denied.get("reason") or "denied")}
+                    "detail": "文件操作未获许可或未满足执行条件，未执行。"}
         detail = out if isinstance(out, str) else str(out.get("text", ""))
         # 权限/执行状态的**结构化信号**（tools.run_tool 拒绝与异常兜底都带标记）：
         # refused=被权限闸拒（未授权/已关闭/票据不符）·error=工具自身抛异常。
@@ -311,6 +305,7 @@ def execute_step(node, run_tool_fn=None):
         elif sig.get("refused"):
             guide = _PERM_GUIDE.get(tool_name, "")
             result = hide.told("failed", lambda show: show(detail)[:180] + "（该动作未执行）" + (guide if guide else ""))
+            result["refused"] = True
         elif sig.get("error"):
             result = hide.told("failed", lambda show: show(detail)[:180] + "（该动作未执行）")
         elif _tools._tool_failed_receipt(_head, sig):

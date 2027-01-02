@@ -44,18 +44,19 @@ test('Guard Token 只精确放行 shutdown，不覆盖 restart 或兄弟路径',
 });
 
 test('纯内部票与浏览器双通道只有前置校验成功才走大包', () => {
-  assert.deepEqual(INTERNAL_ONLY_PREFIXES, ['/api/knowledge-internal', '/api/selfcheck-internal']);
+  assert.deepEqual(INTERNAL_ONLY_PREFIXES, ['/api/knowledge-internal', '/api/selfcheck-internal', '/api/engine-internal']);
   assert.deepEqual(SESSION_OR_INTERNAL_PREFIXES, ['/api/browser']);
   for (const p of [
     '/api/knowledge-internal/search',
     '/api/knowledge-internal/read',
     '/api/selfcheck-internal/checkup',
+    '/api/engine-internal/renew-files',
     '/api/browser/action',
   ]) {
     assert.equal(bodyPolicy(p, false, true), 'big', p);
     assert.equal(bodyPolicy(p, false), 'skip', p);
   }
-  assert.equal(INTERNAL_TOKEN_PREFIXES.length, 3);
+  assert.equal(INTERNAL_TOKEN_PREFIXES.length, 4);
 });
 
 test('公开小体路由始终跳过全局大包解析', () => {

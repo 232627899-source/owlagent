@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  checkRows, describePurpose, groupRows, indexModels, inSection, modelPurposes, parseIds, queryModels, filterModels, modelInUse,
+  checkRows, describePurpose, groupRows, indexModels, inSection, modelPurposes, parseIds, queryModels, queryAfterAssignment, filterModels, modelInUse,
   type Inventory, type ModelSource,
 } from '../src/utils/modelFilter';
 import { modelKey, modelFamilies } from '../src/components/chat/modelCatalog';
@@ -274,5 +274,40 @@ test('服务商名及恰好等于英文用途或状态词的型号保留原值�
     assert.deepEqual(groupRows(rows), [{ providerId: first.id, label: '设置', models: ids }]);
   } finally {
     await setUiLocale('zh-CN', false);
+  }
+});
+
+test('繁体模型筛选区分用途和实际指派，搜索不改写同名型号或自定义 ID', async () => {
+  const rows = allocationCases();
+  const matches = (q: string) => queryModels(rows, q).map(r => r.key).sort();
+  try {
+    await setUiLocale('zh-TW', false);
+    assert.equal(describePurpose(['coding', 'translate']), '程式設計 / 翻譯');
+    for (const [tw, cn] of [
+      ['使用中的模型', '已分配'], ['已指派', '已分配'], ['未指派', '未分配'],
+      ['可指派', '可分配'], ['暫時無法指派', '暂不可分配'],
+      ['對話 已指派', '对话 已分配'], ['程式設計 使用中', '编程 在用'], ['已指派 翻譯', '已分配 翻译'],
+    ]) assert.deepEqual(matches(tw), matches(cn), tw);
+    assert.deepEqual(queryModels(rows, '程式設計 已指派'), [rows[3]]);
+    assert.deepEqual(queryModels(rows, '對話 已指派'), [rows[0]]);
+    const custom = indexModels([{ ...first, name: '设置', models: ['已指派', '使用中', '设置-模型-1'] }]);
+    for (const id of ['已指派', '使用中', '设置-模型-1']) {
+      const byId = queryModels(custom, id);
+      assert.equal(byId.length, 1);
+      assert.equal(byId[0].model, id);
+      assert.equal(byId[0].source, '设置');
+    }
+  } finally {
+    await setUiLocale('zh-CN', false);
+  }
+});
+
+test('分配后只去掉会隐藏在用模型的筛选词，保留型号和服务商搜索词', () => {
+  for (const term of ['未指派', '未分配', 'UnAssigned']) {
+    assert.equal(queryAfterAssignment(term + '  Service-1  tt-6.2-astra', 'tt-6.2-astra'), 'Service-1 tt-6.2-astra');
+    assert.equal(queryAfterAssignment(term, 'tt-6.2-astra'), '');
+    assert.equal(queryAfterAssignment(term, term), term);
+    assert.equal(queryAfterAssignment('我的-' + term, 'custom'), '我的-' + term);
+    assert.equal(queryAfterAssignment('  翻譯   服務商   ', 'custom'), '  翻譯   服務商   ');
   }
 });

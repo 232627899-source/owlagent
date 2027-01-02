@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 from pathlib import Path
 
@@ -127,9 +128,9 @@ class QueueTimeout(TimeoutError):
 
 
 _LABELS = {
-    "frame-preview": "三维预览",
+    "frame-preview": "三维预览", "office": "文档转换",
     "video": "视频处理", "blender": "三维渲染", "wheel-rig": "轮组装配", "audio-fit": "配乐处理",
-    "decode": "成片复核", "promo-render": "宣传片合成", "local-image": "本地生图",
+    "decode": "成片复核", "promo-render": "宣传片合成", "local-image": "本地生图", "remote-image": "远程生图",
 }
 _local_queue = {}
 _queue_lock = threading.Lock()
@@ -224,30 +225,56 @@ def _reserve(folder, resource, count):
     yield False
 
 
+_queue_status = ContextVar("media_queue_status", default=None)
+
+
 @contextmanager
-def slot(resource, count, status=None, *, timeout=None, standby=None):
+def report_queue(status):
+    """只在当前调用期间接收底层资源排队进度，任务切换时恢复原回调。"""
+    token = _queue_status.set(status)
+    try:
+        yield
+    finally:
+        _queue_status.reset(token)
+
+
+@contextmanager
+def slot(resource, count, status=None, *, timeout=None, idle_timeout=None, standby=None, queue_dir=None, reserve=None):
     """排队和执行分别计时。接到名额后立即移出队列，下一个任务可并行使用其他空闲名额。"""
-    folder = root()
+    folder = root() if queue_dir is None else queue_dir
     if folder:
         folder.mkdir(parents=True, exist_ok=True)
     start = time.monotonic()
+    # 总等待上限与无进展上限分开。只有前方任务数达到新低时才续等，心跳或反复抖动不计。
+    end = start + timeout if timeout is not None else float("inf")
+    idle_end = start + idle_timeout if idle_timeout is not None else float("inf")
+    best_pos = None
     last, last_pos = start, None
     next_probe = start
     label = _LABELS.get(resource, "媒体处理")
+    if status is None:
+        status = _queue_status.get()
     with _wait_ticket(folder, resource) as ticket:
         while True:
             ahead = _ahead(folder, resource, ticket)
             if not ahead:
-                with _reserve(folder, resource, count) as held:
+                with (reserve or _reserve)(folder, resource, count) as held:
                     if held:
                         if ticket:
                             ticket.close()
                         if status and last_pos is not None:
                             status(f"排队结束，开始{label}。")
-                        yield
+                        yield held if reserve else None
                         return
             now = time.monotonic()
-            if timeout is not None and now - start >= timeout:
+            if best_pos is None:
+                best_pos = ahead
+            elif ahead < best_pos:
+                best_pos = ahead
+                if idle_timeout is not None:
+                    idle_end = now + idle_timeout
+            left = min(end, idle_end) - now
+            if left <= 0:
                 raise QueueTimeout(f"等待{label}名额超时")
             # 保持原排队位置。长片开始时不足的内存可能随着其他任务结束而恢复。
             if standby and now >= next_probe:
@@ -265,7 +292,7 @@ def slot(resource, count, status=None, *, timeout=None, standby=None):
                 last, last_pos = now, ahead
             # 队首尽快接手，队尾放慢目录扫描，避免长队频繁互相打开文件。
             delay = min(.7, .09 + .045 * ahead) if ahead else .07
-            time.sleep(delay if timeout is None else min(delay, timeout - (now-start)))
+            time.sleep(min(delay, left))
 
 
 def _vm_stat_free(text):
@@ -335,3 +362,59 @@ def ffmpeg_cmd(cmd):
     if "libx264" in cmd and "-threads" not in cmd and "-threads:v" not in cmd:
         out[-1:-1] = ["-threads:v", str(threads)]
     return out
+
+
+class _EncodingProgress:
+    """FFmpeg 会定时写 progress=continue，即使它卡住了。仅比较实际帧数、时间戳、输出字节。"""
+
+    def __init__(self, path, status):
+        self.path = path
+        self.status = status
+        self.counters = {"frame": 0, "out_time_us": 0, "total_size": 0}
+
+    def __call__(self):
+        try:
+            with self.path.open("rb") as f:
+                size = f.seek(0, os.SEEK_END)
+                f.seek(max(0, size - 4096))
+                tail = f.read(4096)
+        except OSError:
+            return False
+        previous = self.counters.copy()
+        for key, value in re.findall(rb"(?m)^(frame|out_time_us|total_size)=\s*([0-9]{1,20})\r?\n", tail):
+            name = key.decode("ascii")
+            if int(value) > self.counters[name]:
+                self.counters[name] = int(value)
+        advanced = self.counters != previous
+        if advanced and self.status:
+            # 音轨拖尾或封装时帧数可能不变。外层按状态去重，须显示实际前进的那一项。
+            if self.counters["frame"] > previous["frame"]:
+                detail = f"已处理 {self.counters['frame']} 帧"
+            elif self.counters["out_time_us"] > previous["out_time_us"]:
+                seconds = f"{self.counters['out_time_us'] / 1_000_000:.6f}".rstrip("0").rstrip(".")
+                detail = f"已处理 {seconds} 秒"
+            else:
+                detail = f"已输出 {self.counters['total_size']:,} 字节"
+            try:
+                self.status("音视频处理中，" + detail)
+            except Exception:  # noqa: BLE001 展示进度失败不应中止成片
+                pass
+        return advanced
+
+
+def run_ffmpeg(cmd, *, timeout, **options):
+    """外层创作台和内层编码进程采用相同的进展信号。进度单独写入，不污染原有音视频管道。"""
+    import tempfile
+    from . import procutil
+
+    args = ffmpeg_cmd(cmd)
+    options.update(capture_output=True, bind_lifetime=True, timeout=timeout)
+    try:
+        tmp = tempfile.TemporaryDirectory(prefix="oa-encode-", ignore_cleanup_errors=True)
+    except OSError:
+        # 临时位置不可写时，保留原来的超时保护和命令。
+        return procutil.run(args, **options)
+    with tmp as folder:
+        path = Path(folder).resolve() / "progress"
+        args[1:1] = ["-progress", str(path)]
+        return procutil.run(args, progress=_EncodingProgress(path, _queue_status.get()), **options)

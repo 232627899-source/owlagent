@@ -42,7 +42,7 @@ def _leads_same_name(verb):
                 out = fn(dict(args, path=alt))
                 return _t._lead_note(out, "（根目录没有「%s」，按名字找到了本对话产出的「%s」——%s的就是它。）" % (p, alt, verb))
             out = fn(args)
-            if not p:
+            if not p or isinstance(out, (fsafety.FileRefusal, fsafety.FileFailure)):
                 return out
             try:
                 note = _t._same_name_note(p, fsafety.managed_root() / p, verb, created=(verb == "写" and existed is False))
@@ -68,13 +68,13 @@ def tool_write_file(args):
     try:
         full = fsafety.resolve_in_root(path)  # 硬护栏：越界 / 敏感 → 直接拒（人话）
     except fsafety.SafetyError as e:
-        return str(e)
+        return fsafety.FileRefusal(str(e))
     if full.exists() and full.is_dir():
-        return f"这是个文件夹、不能当文件写：{path}"
+        return fsafety.FileRefusal(f"这是个文件夹、不能当文件写：{path}")
     # ③ 外部改动防误盖（用户 2026-07-30）：这文件 AI 上次读过之后被外部（用户手动/别的程序）改过 →
     #    先拦下让重读，绝不悄悄盖掉别人的新改动；重读会刷新状态、之后再写自然放行。续写(append)不覆盖原文、不拦。
     if not append and _t._file_touched_externally(full):
-        return (
+        return fsafety.FileRefusal(
             f"先别写：「{full.name}」在你上次读过之后被外部改动过（修改时间/大小变了）——为避免把你或别的程序刚改的内容"
             "覆盖掉，请先用 read_file 重读一遍它（看过最新内容后再写就放行）；若确认要覆盖，重读后照写即可。"
         )
@@ -95,7 +95,7 @@ def tool_write_file(args):
     if (existed and not append and old_text and len(old_text) >= 8192
             and len(content) < len(old_text) * 0.6 and not args.get("allow_rewrite")
             and _t._CODING_PLAN and any(s["status"] in ("doing", "pending") for s in _t._CODING_PLAN)):
-        return (
+        return fsafety.FileRefusal(
             f"先别整体重写：「{full.name}」原文约 {len(old_text)} 字，你给的新内容只有 {len(content)} 字"
             f"（{int(len(content) * 100 / max(1, len(old_text)))}%）——改局部却整体重写极易把没抄到的部分写丢。"
             "若是改局部：请用 edit_file（at_lines=行号段 / symbol=函数名 / edits 批量一次多处）精准打补丁；"
@@ -144,7 +144,7 @@ def tool_write_file(args):
             with open(full, "w", encoding="utf-8", newline="") as f:
                 f.write(content)
     except Exception as e:  # noqa: BLE001
-        return f"写入失败：{path}（{e}）"
+        return fsafety.FileFailure(f"写入失败：{path}（{e}）")
     _t._note_file_state(full)  # ③ 写完即刷新基准：下一次再写与自己这次落盘比对，绝不误拦自己
     if append:
         total_chars = None
@@ -2938,23 +2938,23 @@ def tool_copy_file(args):
     src = (args.get("src") or args.get("source") or args.get("from") or args.get("path") or "").strip()
     dst = (args.get("dst") or args.get("dest") or args.get("destination") or args.get("to") or args.get("target") or "").strip()
     if not src or not dst:
-        return "复制需要两个路径：src（要复制的文件 / 文件夹）和 dst（复制到哪）。"
+        return fsafety.FileRefusal("复制需要两个路径：src（要复制的文件 / 文件夹）和 dst（复制到哪）。")
     try:
         src_full = fsafety.resolve_for_read(src)   # 源：读权限（密钥 / 凭据拒）
     except fsafety.SafetyError as e:
-        return str(e)
+        return fsafety.FileRefusal(str(e))
     if not src_full.exists():
-        return f"要复制的东西不存在：{src}"
+        return fsafety.FileRefusal(f"要复制的东西不存在：{src}")
     try:
         dst_full = fsafety.resolve_in_root(dst)    # 目标：写权限（系统 / 产品自身 / 密钥拒）
     except fsafety.SafetyError as e:
-        return str(e)
+        return fsafety.FileRefusal(str(e))
     if dst_full.exists() and dst_full.is_dir() and src_full.is_file():
         dst_full = dst_full / src_full.name        # 目标是已存在文件夹 → 复制进去
     try:
         if src_full.is_dir():
             if inside(dst_full, src_full):
-                return f"不能把文件夹「{src}」复制到它自己或它的子目录「{dst}」里面（会导致目录无限递归复制）。"
+                return fsafety.FileRefusal(f"不能把文件夹「{src}」复制到它自己或它的子目录「{dst}」里面（会导致目录无限递归复制）。")
             # ★chat-core-22（2026-09-12 审查发现）：整夹复制同名覆盖先前不备份——与单文件路径同一铁律补上：
             #   copy_function 里先给目标留「覆盖前备份」再拷；备份失败不阻断（回执如实说）。
             _backed = [0]
@@ -2994,7 +2994,7 @@ def tool_copy_file(args):
             sz = ""
         return f"已复制「{src}」→「{dst_full}」（{sz}）{baknote}。"
     except Exception as e:  # noqa: BLE001
-        return f"复制失败：{src} → {dst}（{e}）"
+        return fsafety.FileFailure(f"复制失败：{src} → {dst}（{e}）")
 
 
 def _is_junction(raw):
@@ -3040,13 +3040,13 @@ def _link_is_vital(link):
 def _delete_link(link, path):
     """只删链接本身，它指向的原件不动。原先解开链接后才动手，被挪走的是原文件夹，链接倒还在。"""
     if _link_is_vital(link):
-        return _VITAL_DIR % path
+        return fsafety.FileRefusal(_VITAL_DIR % path)
     try:
         fsafety.resolve_in_root(str(link.parent), keep_drive=True)  # 看链接所在的位置能不能动；它指向哪里无关
     except fsafety.SafetyError as e:
-        return str(e)
+        return fsafety.FileRefusal(str(e))
     if fsafety.is_sensitive(link) or fsafety.is_startup_file(link):
-        return f"这是密钥 / 凭据或登录启动项，按安全红线不能直接删：{path}。"
+        return fsafety.FileRefusal(f"这是密钥 / 凭据或登录启动项，按安全红线不能直接删：{path}。")
     target = os.path.realpath(link)
     try:
         if not link.is_symlink() and os.path.isdir(link):
@@ -3054,7 +3054,7 @@ def _delete_link(link, path):
         else:
             os.unlink(link)
     except OSError as e:
-        return f"删除失败：{path}（{e}）"
+        return fsafety.FileFailure(f"删除失败：{path}（{e}）")
     return f"已删除链接「{path}」。只删了链接，它指向的原件没动：{target}。"
 
 
@@ -3065,16 +3065,16 @@ def tool_delete_file(args):
     from pathlib import Path
     path = (args.get("path") or args.get("target") or args.get("file") or "").strip()
     if not path:
-        return "删除需要一个路径：path（要删的文件或文件夹）。"
+        return fsafety.FileRefusal("删除需要一个路径：path（要删的文件或文件夹）。")
     try:
         link = _link_itself(path)
         if link is not None:
             return _delete_link(link, path)
         full = fsafety.resolve_in_root(path, keep_drive=True)  # 写权限红线：系统 / 产品自身 / 密钥拒；删除绝不替换盘符
     except fsafety.SafetyError as e:
-        return str(e)
+        return fsafety.FileRefusal(str(e))
     if not full.exists():
-        return f"要删的东西不存在（也许已经删了）：{path}" + fsafety.missing_drive_delete_hint(path)
+        return fsafety.FileRefusal(f"要删的东西不存在（也许已经删了）：{path}" + fsafety.missing_drive_delete_hint(path))
     root = fsafety.managed_root()
     trash = root / "_回收站"
     full_r = full.resolve()
@@ -3084,15 +3084,15 @@ def tool_delete_file(args):
     except Exception:  # noqa: BLE001
         pass
     if str(full_r) == full_r.anchor or full_r in crit or any(same_place(full_r, c) for c in crit) or (os.name != "nt" and cmdrules.is_critical_dir(str(full_r))):
-        return _VITAL_DIR % path
+        return fsafety.FileRefusal(_VITAL_DIR % path)
     if inside(full_r, trash):        # 已在回收站里 → 别再往里挪
-        return f"它已经在回收站里了：{path}。"
+        return fsafety.FileRefusal(f"它已经在回收站里了：{path}。")
     # 三十四轮·删「仍被引用」文件闸（用户 2026-08-03 真机：两个 SVG 仍被 game.js 引用就被删了、代码当场断链）：
     #   项目里的文件仍被代码引用 → 拦下报名单，先改引用再删；force=true 显式放行（仍进回收站可找回）。
     if not args.get("force") and full_r.is_file():
         ref_by = _t._referenced_in_project(full_r)
         if ref_by:
-            return (f"先别删：「{full.name}」仍被这些代码引用：{'、'.join(ref_by[:4])}"
+            return fsafety.FileRefusal(f"先别删：「{full.name}」仍被这些代码引用：{'、'.join(ref_by[:4])}"
                     "——删了它们立刻断链（裂图/加载失败）。请先把这些引用改掉或删掉，再删它；"
                     "确认仍要删，带 force=true 再来（会照常进回收站、可找回）。")
     try:
@@ -3107,6 +3107,6 @@ def tool_delete_file(args):
         is_dir = full.is_dir()
         shutil.move(str(full), str(target))
     except Exception as e:  # noqa: BLE001
-        return f"删除失败：{path}（{e}）"
+        return fsafety.FileFailure(f"删除失败：{path}（{e}）")
     kind = "文件夹" if is_dir else "文件"
     return f"已删除{kind}「{path}」——为防误删，已挪到回收站、可找回：{target}。确认不要了可以彻底清掉（再单独说一声）。"

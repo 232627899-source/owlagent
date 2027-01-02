@@ -64,7 +64,7 @@ export function deleteConfirmText(file: BackupFileLike, files: ReadonlyArray<Bac
   const packs = files.filter(isDataPack);
   const newest = packs.reduce<BackupFileLike | null>((a, f) => (!a || f.mtimeMs > a.mtimeMs ? f : a), null);
   if (newest && newest.name === file.name) {
-    text += packs.length <= 1 ? '\n\n这是仅有的一份数据备份，删掉后就一份数据备份都没有了。' : '\n\n这是最新的一份数据备份。';
+    text += '\n\n' + (packs.length <= 1 ? uiText('这是仅有的一份数据备份，删掉后就一份数据备份都没有了。') : uiText('这是最新的一份数据备份。'));
   }
   return text;
 }

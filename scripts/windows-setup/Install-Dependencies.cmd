@@ -2,8 +2,8 @@
 setlocal EnableExtensions DisableDelayedExpansion
 set "OWL_SETUP_TARGET=%~1"
 set "OWL_SETUP_ENTRY=%~dp0setup\Install.ps1"
-set "OWL_SETUP_PIN_LF=7dec2b648b06808e0787bf5c78cb9e71811bfdacb5927305649e52129cf420b6"
-set "OWL_SETUP_PIN_CRLF=85b088f011237b4956d908318554aa4dc566f911404e7f21749c7c28eb1baf94"
+set "OWL_SETUP_PIN_LF=fa36e3a2233bde88eb5b7b040e35ac21caaba492bfca0ef16b87b81dd4116811"
+set "OWL_SETUP_PIN_CRLF=07a28cdb8aa2bed0c5f44a1ddafb284f4e542a7926881aa508ece7aa0e401ca8"
 set "PATH=%SystemRoot%\System32;%SystemRoot%;%SystemRoot%\System32\WindowsPowerShell\v1.0"
 set "PSModulePath=%SystemRoot%\System32\WindowsPowerShell\v1.0\Modules"
 pushd "%SystemRoot%\System32" || exit /b 2

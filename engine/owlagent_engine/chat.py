@@ -9,13 +9,14 @@ import urllib.request
 import urllib.error
 
 from .net import build_opener, close_http_error
+from .agentretry import MODEL_STREAM_IDLE_S
 from . import agentusage  # T146：这条极简通道也按同一把尺采 token（拿不到就不记，绝不估算）
 
 # 默认身份（血泪第 39 条）：统一自称「OwlAgent」——一款自主研发的产品；可如实答底层模型名。
 DEFAULT_SYSTEM = "你是「OwlAgent」智能助手，请用简洁、友好、专业的中文帮助用户完成任务。"
 
 
-def stream_chat(base_url, api_key, model, messages, timeout=120):
+def stream_chat(base_url, api_key, model, messages, timeout=MODEL_STREAM_IDLE_S):
     """调大模型并逐块产出回复文本增量（generator）。
 
     base_url 形如 https://api.deepseek.com/v1；messages 为 [{role, content}] 列表。

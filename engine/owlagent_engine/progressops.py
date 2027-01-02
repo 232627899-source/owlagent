@@ -237,13 +237,16 @@ def _project_readme_brief():
             p2 = _os.path.join(proot, "项目说明.md")
             if p2 not in cands:
                 cands.append(p2)
-        p = next((c for c in cands if _os.path.isfile(c)), None)
+        from .tooling import policy as _policy
+        p = next((c for c in cands if _policy.project_note_allowed(c, _tools._ALLOW_FS_READ)), None)
         if not p:
             return ""
+        # 只注入开头 4000 字。读取有界前缀，允许末尾切在 UTF-8 多字节字符之间。
         with open(p, "rb") as fh:
-            raw = fh.read()
+            raw = fh.read(16_384)
         try:
-            txt = raw.decode("utf-8")
+            import codecs
+            txt = codecs.getincrementaldecoder("utf-8")().decode(raw, final=len(raw) < 16_384)
         except UnicodeDecodeError:
             txt = _tools._decode_text(raw)  # GBK 等老编码也读得出
         txt = (txt or "").strip()

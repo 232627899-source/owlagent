@@ -35,6 +35,7 @@ import urllib.parse
 import urllib.request
 import urllib.error
 
+from .media_poll import MediaPollWindow
 from .net import build_opener, close_http_error, consuming_http_error, is_direct, is_safe_url, safe_web_opener
 
 # 成品整段读进内存再 base64 回传——给"读多少字节"封顶，防超大/异常响应把内存撑爆（同 video.py / music.py 那条规矩）。
@@ -507,7 +508,7 @@ def _retake_hint(task_id):
 def _poll_give_up_if_stuck(fail_since, t0, poll_timeout, last_err, task_id, cause=None):
     """网络类取状态失败的放弃判定：连续失败满 _POLL_FAIL_SECONDS **且** 已用掉六成超时预算才抛。
     两个条件缺一不可——只看时长会把「刚开始就抖 5 分钟、后面 10 分钟本来能成」的任务白丢掉。"""
-    now = time.time()
+    now = time.monotonic()
     if not fail_since:
         return
     if (now - fail_since) < _POLL_FAIL_SECONDS:
@@ -524,24 +525,23 @@ def _poll_give_up_if_stuck(fail_since, t0, poll_timeout, last_err, task_id, caus
 def _poll(root, api_key, task_id, poll_timeout=600, interval=4, on_progress=None, require_final=False):
     """轮询任务状态直到完成，返回最终状态对象（含 result_url）；失败/超时抛中文 RuntimeError。
 
-    轮询期的取状态失败分两档记账（用户 2026-09-05）：
+    poll_timeout 为无进度等待上限，排队转生成、百分比上升可延长。取状态失败分三档记账（用户 2026-09-05）：
     - **终态类**（HTTP 400/401/403）：参数错/鉴权错，等一万年也不会好，连着两次就抛；
     - **404 查不到号**：这一档**能自愈**（刚建完任务、平台还没登记进查询库），连着三次且开跑满 30 秒才抛；
     - **网络类**（连不上/超时/5xx）：只有「连续失败满 _POLL_FAIL_SECONDS」**且**「已用掉六成超时预算」才放弃——
       断网几分钟后恢复的任务照旧能等到成品（早放弃＝把本来能拿到的片子丢掉）。
     读到一次状态即把失败记账清零。任何一档抛错都带任务号与续取话术，成品不会因为不再轮询就没了。"""
     url = root + "/media/status?task_id=" + urllib.parse.quote(str(task_id), safe="")
-    t0 = time.time()
-    last_pct = -1
+    window = MediaPollWindow(poll_timeout, time.monotonic, on_progress)
     last_err = ""            # 最近一次取状态失败的人话原因（HTTP 码 / 连接原因）
     fail_since = 0.0         # 连续失败的起点时刻；读到一次就清零
     terminal_hits = 0        # 连续命中终态 HTTP 码的次数
-    while time.time() - t0 < poll_timeout:
-        time.sleep(interval)
+    while (remaining := window.remaining()) > 0:
+        time.sleep(min(interval, remaining))
         try:
             st = _get(url, api_key, 30)
         except urllib.error.HTTPError as e:
-            now = time.time()
+            now = time.monotonic()
             code = getattr(e, "code", 0)
             close_http_error(e)
             last_err = "HTTP %s" % (code or "?")
@@ -551,7 +551,7 @@ def _poll(root, api_key, task_id, poll_timeout=600, interval=4, on_progress=None
                 # 404 单独一档：刚建完任务、平台还没把号登记进查询库时也会 404（这一档能自愈），
                 # 所以连着三次**且**开跑满 30 秒才认账——绝不因为「头几秒还查不到」把本来能出片的任务白丢掉。
                 terminal_hits += 1
-                if terminal_hits >= _POLL_NOTFOUND_MAX and (now - t0) >= _POLL_NOTFOUND_GRACE:
+                if terminal_hits >= _POLL_NOTFOUND_MAX and (now - window.started) >= _POLL_NOTFOUND_GRACE:
                     raise RuntimeError(
                         "查询媒体任务状态一直说查不到这个任务号（%s）。%s"
                         % (last_err, _retake_hint(task_id) or "请确认任务号后重试。")) from e
@@ -564,16 +564,16 @@ def _poll(root, api_key, task_id, poll_timeout=600, interval=4, on_progress=None
                         % (last_err, _retake_hint(task_id) or "请检查接入地址与密钥后重试。")) from e
                 continue
             terminal_hits = 0
-            _poll_give_up_if_stuck(fail_since, t0, poll_timeout, last_err, task_id, e)
+            _poll_give_up_if_stuck(fail_since, window.last_advance, poll_timeout, last_err, task_id, e)
             continue  # 网络类瞬时错误照旧忽略，继续等
         except (urllib.error.URLError, OSError) as e:
-            now = time.time()
+            now = time.monotonic()
             reason = getattr(e, "reason", None)
             last_err = str(reason if reason is not None else e)[:160] or e.__class__.__name__
             if not fail_since:
                 fail_since = now
             terminal_hits = 0
-            _poll_give_up_if_stuck(fail_since, t0, poll_timeout, last_err, task_id, e)
+            _poll_give_up_if_stuck(fail_since, window.last_advance, poll_timeout, last_err, task_id, e)
             continue  # 轮询的瞬时错误忽略，继续等
         last_err = ""
         fail_since = 0.0
@@ -582,18 +582,8 @@ def _poll(root, api_key, task_id, poll_timeout=600, interval=4, on_progress=None
             continue
         if isinstance(st.get("data"), dict) and "state" not in st and "is_final" not in st:
             st = st["data"]  # 防某些版本把状态裹在 data 里
-        if callable(on_progress):
-            try:
-                pct = int(str(st.get("progress") or "0").strip().rstrip("%") or "0")
-            except Exception:
-                pct = last_pct
-            if pct != last_pct:
-                last_pct = pct
-                try:
-                    on_progress(pct)
-                except Exception:
-                    pass
         state = st.get("state")
+        window.observe(state, st.get("progress"))
         # 明确的非终态优先于临时 URL 和 state，兼容旧接口省略 is_final 的响应。
         if (require_final or "is_final" in st) and st.get("is_final") is not True:
             continue

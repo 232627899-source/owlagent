@@ -1,3 +1,5 @@
+import { routingZh } from '../core/routing-zh.js';
+
 /**
  * 服务端自动续跑（2026-10-21·目标：彻底解决「任务没做完就停下」）。
  *
@@ -31,29 +33,26 @@ export function serverContinuationText(round: number, maxRounds = 3): string {
 }
 
 /** 从作业事件流里取**最后一份** coding_plan，数出未完成的步骤（doing/pending/unchecked/'' 都算）。 */
-export function openPlanStepsFromLines(lines: string[]): number {
+/** 无快照与已完成必须区分，只有前者才能查历史计划。 */
+export function currentPlanOpen(lines: string[]): number | undefined {
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i];
-    if (!line || !line.includes('"coding_plan"')) continue;
+    if (!line?.includes('"coding_plan"')) continue;
     try {
       const ev = JSON.parse(line) as { type?: string; steps?: Array<{ status?: unknown }> };
-      if (ev?.type !== 'coding_plan' || !Array.isArray(ev.steps)) continue;
-      let n = 0;
-      for (const s of ev.steps) {
-        const st = String(s?.status ?? '');
-        if (st === 'doing' || st === 'pending' || st === 'unchecked' || st === '') n += 1;
-      }
-      return n;
-    } catch {
-      /* 半行/坏行：继续往前找 */
-    }
+      if (ev?.type === 'coding_plan' && Array.isArray(ev.steps)) return openStepsOfPlan(ev.steps);
+    } catch { /* 忽略断行，继续找上一个有效快照 */ }
   }
-  return 0;
+  return undefined;
+}
+
+export function openPlanStepsFromLines(lines: string[]): number {
+  return currentPlanOpen(lines) ?? 0;
 }
 
 /** 续跑的对话历史：原有 messages + 上一轮的助手正文 + 续跑指令（纯函数，便于单测）。 */
-export function withContinuation(messages: Array<{ role: string; content: string }>, lastAssistant: string, text: string): Array<{ role: string; content: string }> {
-  const out = messages.slice();
+export function withContinuation(messages: Array<{ role: string; content: string }>, lastAssistant: string, text: string, originalCount = messages.length): Array<{ role: string; content: string }> {
+  const out = messages.slice(0, originalCount);
   if (lastAssistant && lastAssistant.trim()) out.push({ role: 'assistant', content: lastAssistant });
   out.push({ role: 'user', content: text });
   return out;
@@ -69,12 +68,7 @@ export function planOpenFromStored(messages: Array<{ role?: string; codingPlan?:
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
     if (m?.role !== 'assistant' || !Array.isArray(m.codingPlan)) continue;
-    let n = 0;
-    for (const step of m.codingPlan) {
-      const st = String(step?.status ?? '');
-      if (st === 'doing' || st === 'pending' || st === 'unchecked' || st === '') n += 1;
-    }
-    return n;
+    return openStepsOfPlan(m.codingPlan);
   }
   return 0;
 }
@@ -87,7 +81,8 @@ export function planOpenFromStored(messages: Array<{ role?: string; codingPlan?:
 export function countToolCallsSince(lines: string[], mark: number): number {
   let n = 0;
   for (let i = Math.max(0, mark); i < lines.length; i++) {
-    if (lines[i].includes('"type":"tool"')) n += 1;
+    if (!lines[i]?.includes('"tool"')) continue;
+    try { if (JSON.parse(lines[i])?.type === 'tool') n += 1; } catch { /* 截断事件不计 */ }
   }
   return n;
 }
@@ -100,7 +95,9 @@ export function countToolCallsSince(lines: string[], mark: number): number {
 export function userAskedToStop(text: string | undefined | null): boolean {
   const t = String(text || '').trim();
   if (!t || t.length > 200) return false; // 长文里的只言片语不算（避免误判）
-  return /(先这样|先这样吧|就到这里|先到这|先到这里|别做了|不用做了|不要做了|停止吧|先停下|到此为止)/.test(t);
+  const directive = routingZh(t.replace(/「[^「」]*」|『[^『』]*』|“[^“”]*”|"[^"]*"|\x60[^\x60]*\x60/g, ' '));
+  return /(先这样|就到这里|先到这|别做了|不用做了|不要做了|停止吧|先停下|到此为止)/.test(directive)
+    || /^(?:(?:请|麻烦|帮我|先|立即|现在|马上)\s*)*(?:暂停|停止|终止|取消)(?:执行|自动续跑|继续)?(?:这个|当前|目前|本次|所有)?的?(?:任务|操作|工作|生成|运行|处理)?(?:吧|了)?[，,。！! ]*$/.test(directive);
 }
 
 /**
@@ -161,7 +158,8 @@ export function openStepsOfPlan(steps: Array<{ status?: unknown }> | undefined):
 export function isRecoverableRestart(lines: string[], code: number | null | undefined): boolean {
   if (code === 75) return true;
   for (let i = lines.length - 1; i >= 0; i--) {
-    if (lines[i].includes('recoverable_restart')) return true;
+    if (!lines[i]?.includes('"recoverable_restart"')) continue;
+    try { if (JSON.parse(lines[i])?.type === 'recoverable_restart') return true; } catch { /* 只认完整事件 */ }
   }
   return false;
 }

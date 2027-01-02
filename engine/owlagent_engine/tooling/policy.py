@@ -14,6 +14,7 @@ import json
 import os
 import re
 import time
+import threading
 from urllib.parse import urlparse
 
 from ..net import resolved_ips_blocked as _resolved_ips_blocked  # SSRF 判定单一真源（含 fake-IP 两全）
@@ -22,11 +23,19 @@ _audit = []
 _permit = None  # None=未启用；dict=已授予（见 set_permit）
 
 
-def set_permit(permit=None):
+_lease_lock = threading.Lock()
+_renew_fs = None
+_file_deadline = 0.0
+
+
+def set_permit(permit=None, *, renew_fs=None):
     """cli 注入：payload.capabilityPermit = {"expires_at":..., "fs": {...}, "net": {...}, "procs": {...}}。"""
-    global _permit
-    _permit = permit if isinstance(permit, dict) else None
-    _audit.clear()
+    global _permit, _renew_fs, _file_deadline
+    with _lease_lock:
+        _permit = permit if isinstance(permit, dict) else None
+        _renew_fs = renew_fs
+        _file_deadline = 0.0
+        _audit.clear()
 
 
 def _expires_s():
@@ -37,6 +46,27 @@ def _expires_s():
 
 def permit_active():
     return isinstance(_permit, dict) and _expires_s() > time.time()
+
+
+def _file_lease_active():
+    """普通云端账号的长任务在原文件许可到期后才回问服务。失败保持拒绝，不触及网络、进程或一次性工具票。"""
+    global _file_deadline
+    if _renew_fs is None:
+        return False
+    with _lease_lock:
+        if _renew_fs is None:
+            return False
+        now = time.time()
+        if _file_deadline > now:
+            return True
+        try:
+            until = float(_renew_fs()) / 1000.0
+        except Exception:  # noqa: BLE001 本机服务不可达也不得扩大文件权限
+            return False
+        if not time.time() < until <= time.time() + 1801:
+            return False
+        _file_deadline = until
+        return True
 
 
 def _gate(seg):
@@ -50,6 +80,8 @@ def _gate(seg):
     seg_cfg = _permit.get(seg) or {}
     if not permit_active():
         if seg_cfg.get("enabled"):
+            if seg == "fs" and _file_lease_active():
+                return None
             return _deny(seg, "permit-expired", "")
         return _allow(seg + ".not-configured", "")
     if not seg_cfg.get("enabled"):
@@ -72,6 +104,59 @@ def audit_trail():
     return list(_audit)
 
 
+def delegate_permit(*, read, workspace=None):
+    """只快照父轮已授予的能力。子任务没有续签凭据，文件期限只由父进程确认。"""
+    from copy import deepcopy
+
+    parent = _permit
+    if workspace and not check_path("write", workspace)[0]:
+        raise PermissionError("子任务工作区不在本轮写入许可范围内。")
+    if not isinstance(parent, dict):
+        return None
+    child = {key: deepcopy(parent[key]) for key in ("expires_at", "net", "procs") if key in parent}
+    fs = parent.get("fs") or {}
+    if fs.get("enabled"):
+        # 仅文件段启用时，允许父进程核对当前期限。绝不借文件续期延长其它段。
+        if not permit_active() and not any((child.get(k) or {}).get("enabled") for k in ("net", "procs")):
+            if _file_lease_active():
+                child["expires_at"] = int(_file_deadline * 1000)
+        actions = fs.get("actions") or ["read"]
+        allowed = ["read"] if read and "read" in actions else []
+        if workspace and "write" in actions:
+            allowed.append("write")
+        # check_path 对空动作列表默认授予 read，因此无动作时还要清空根目录。
+        child["fs"] = {"enabled": True, "actions": allowed,
+                       "roots": [normalize_path(r) for r in (fs.get("roots") or []) if r] if allowed else []}
+    if parent is not _permit:
+        raise PermissionError("本轮已结束，无法派发子任务。")
+    return child
+
+
+def project_note_allowed(path, allow_read):
+    """本地项目说明属于启动上下文。受限工作区要同时满足读文件授权和本轮目录许可。"""
+    scoped = ((_permit or {}).get("fs") or {}).get("enabled")
+    if not allow_read and (scoped or os.environ.get("OWLAGENT_PUBLIC_MODE") == "1"):
+        return False
+    return (os.path.basename(path) == "项目说明.md" and not os.path.islink(path)
+            and check_path("read", path)[0] and os.path.isfile(path))
+
+
+def delegated_file_clock(permit):
+    """子任务只能通过原管道询问同一父轮的文件截止时间，不接受路径、权限或期限。"""
+    owner = _permit
+    if (_renew_fs is None or not permit or not (permit.get("fs") or {}).get("roots")
+            or any((permit.get(k) or {}).get("enabled") for k in ("net", "procs"))):
+        return None
+
+    def deadline():
+        if owner is not _permit or permit_active() or not _file_lease_active():
+            return 0
+        with _lease_lock:
+            return int(_file_deadline * 1000) if owner is _permit else 0
+
+    return deadline
+
+
 # ─────────────────────── 路径：逃逸/软链逃逸/越界写入 ───────────────────────
 def normalize_path(p):
     """规整：绝对化+realpath（解析符号链接与 ..）+统一分隔符；不存在的前段用 abspath 兜底。"""
@@ -86,6 +171,13 @@ def normalize_path(p):
 def check_path(action, path):
     """action ∈ read/write/delete。授予根内的真实路径放行；逃逸（含软链解析到根外）拒绝。
     段未启用（fs.enabled 缺省/false）＝该段直通留痕（逐段灰度，不一刀切）。"""
+    # 子任务的写入范围还必须与本次独立工作区取交集，主进程合并文件不受影响。
+    if action != "read" and os.environ.get("OWLAGENT_SUBAGENT") == "1":
+        folder = os.environ.get("OWLAGENT_FS_ROOT")
+        root = normalize_path(folder) if folder else ""
+        target = normalize_path(path)
+        if not root or not (target == root or target.startswith(root.rstrip("\\/") + os.sep)):
+            return _deny("fs." + action, "out-of-root-write", target)
     g = _gate("fs")
     if g is not None:
         ok, _why = g

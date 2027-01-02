@@ -44,6 +44,7 @@ type JobsPrivate = {
   pool: ChatWorkerPool;
   spawnEngine(job: ChatJob, opts: ChatJobOpts): void;
   maybeAutoContinue(job: ChatJob): boolean;
+  retryTimedOutRound(job: ChatJob, code: number | null): boolean;
   finalizeWithWechat(job: ChatJob): Promise<void>;
 };
 
@@ -377,5 +378,47 @@ test('同一对话编号的旧计划按账号和角色分别续跑，单次收�
     }
     assert.equal(list.mock.callCount(), 0);
     assert.deepEqual(one.mock.calls.map(call => call.arguments[0]), keys);
+  });
+});
+
+test('超时后不重做有外部效果的步骤，工具状态未明时不续跑和不发成品', async () => {
+  await withTmp(async (tmp) => {
+    const mgr = makeManager(tmp, new FairGate(1));
+    const queued = makeJob('retry-first', donePlan);
+    const signal = JSON.stringify({ type: 'recoverable_restart' });
+    queued.lines = [signal];
+    let sends = 0;
+    Object.assign(mgr, {
+      media: { resolveByUrl() { sends++; return undefined; } },
+      wechatGateway: {},
+      spawnEngine: () => assert.fail('任务已经中断'),
+    });
+    assert.equal(mgr.retryTimedOutRound(queued, 75), true);
+    assert.equal(mgr.retryTimedOutRound(queued, 75), false);
+    queued.cancelled = true;
+    for (const line of [
+      '{"type": "tool", "name": "save"}',
+      '{"path": "doc.pdf", "type": "file"}',
+      '{"type": "delta", "text": "已写入半句"}',
+      donePlan,
+    ]) {
+      const job = makeJob('acted');
+      job.lines = [line, signal];
+      assert.equal(mgr.retryTimedOutRound(job, 75), false, line);
+      job.cancelled = true;
+    }
+    const uncertain = makeJob('unknown');
+    uncertain.pendingTools = new Map([['publish', [Date.now()]]]);
+    assert.equal(mgr.maybeAutoContinue(uncertain), false);
+    for (const state of ['cancelled', 'failed', 'no-result', 'done']) {
+      const job = makeJob('delivery-' + state, donePlan);
+      job.autoSendWechat = true;
+      job.producedFiles = [{ url: 'fake', name: 'report' }];
+      if (state === 'cancelled') job.cancelled = true;
+      if (state === 'failed') job.lines.push('{"type":"error","error":"引擎异常"}');
+      if (state === 'no-result') job.pendingTools = uncertain.pendingTools;
+      await mgr.finalizeWithWechat(job);
+      assert.equal(sends, state === 'done' ? 1 : 0);
+    }
   });
 });

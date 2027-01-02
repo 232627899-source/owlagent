@@ -2,7 +2,7 @@
 
 [中文](CHANGELOG.md) · [Project home](README.md) · [Downloads](https://github.com/232627899-source/owlagent/releases)
 
-**2026**　[June](#2026-06) · [July](#2026-07) · [August](#2026-08) · [September](#2026-09) · [October](#2026-10) · [November](#2026-11) · [December](#2026-12) · [Latest · QA22](#2026-12-31--qa22-first-public-source-snapshot)
+**2026**　[June](#2026-06) · [July](#2026-07) · [August](#2026-08) · [September](#2026-09) · [October](#2026-10) · [November](#2026-11) · [December](#2026-12) · [Latest · QA24](#2027-01-02--qa24)
 
 Daily entries run from oldest to newest. To find a build, see the [release index](#release-index) or search for its full tag with Ctrl+F (⌘F on Mac).
 
@@ -784,11 +784,25 @@ The archive before QA22 summarizes development logs for 115 distinct dates and n
 - Improved startup, upgrades and conversation search. Diagnostics include a summary by default, with logs available by choice.
 - Improved long command checks on Linux ARM64. Severe CPU contention in emulation could still cause timeouts. The portable Mac builds passed architecture and script checks. At release they had yet to run on macOS or receive Apple notarization.
 
+## 2027-01
+
+### 2027-01-01 · Long tasks and Traditional Chinese
+
+- Chats keep waiting while model output, tools or delegated tasks are making progress. When a model stops sending data, the app keeps partial results and avoids resubmitting the original command.
+- Improved queueing and cancellation for video exports, 3D generation and document conversion.
+- Added a Traditional Chinese interface and improved task selection for Traditional Chinese prompts.
+
+### 2027-01-02 · QA24
+
+- The conversation sidebar groups environment details, outputs, server status and background tasks. Inspect citations, locate generated files and jump from a subtask to its original message.
+- Review and remove individual queued requests. Checks on the current conversation prevent stale confirmations from affecting a different job.
+- File comparisons explain read-only access. Older entries cannot overwrite newer changes to the same file.
+
 ## Release index
 
 The 54 releases and 7 prereleases before QA22 are listed in publication order, oldest first. Dates use Beijing time (UTC+8). Some builds included changes only through the previous day.
 
-[Back to top](#owlagent-changelog) · [中文](CHANGELOG.md#安装包版本对照) · [Latest · QA22](#2026-12-31--qa22-first-public-source-snapshot)
+[Back to top](#owlagent-changelog) · [中文](CHANGELOG.md#安装包版本对照) · [Latest · QA24](#2027-01-02--qa24)
 
 ### July releases
 

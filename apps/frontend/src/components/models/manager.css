@@ -30,6 +30,8 @@
   flex:1; width:100%; min-width:0; height:100%; padding:0; border:0; background:none; color:var(--fg);
   box-shadow:none; outline:0; min-height:0;
 }
+/* 搜索框外层已通过 :focus-within 提供完整焦点环。 */
+.model-ui .model-search input[type=search]:not([hidden]):focus-visible { box-shadow:none; }
 .model-ui .model-search input::-webkit-search-cancel-button { display:none; }
 .model-ui .model-search button { font:20px/1 system-ui; padding:4px; color:var(--fg-dim); }
 .model-ui .model-search button:hover { color:var(--fg); }

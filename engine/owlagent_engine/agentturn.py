@@ -17,6 +17,7 @@ import json
 import re
 import sys
 
+from .agentnotes import append_work_note
 from .execution_state import ToolOutcome, current_run_scope
 
 # HTTP 错误的人话简述（2026-08-15·报错文案友好化）：原文 JSON（如 {"error":{"message":...}}）
@@ -136,7 +137,10 @@ def note_assistant_text(text):
     """记一段**已经给用户看过**的正文（换家时告诉下一家别重复说）。"""
     t = (text or "").strip()
     if t:
-        _TURN["says"].append(t)
+        # 交棒只需要最近一段正文。长期任务不在内存再复制一整份历史。
+        says = _TURN["says"]
+        recent = (says[0] + "\n" if says else "") + t[-(_SAYS_CAP + 1):]
+        says[:] = [recent[-(_SAYS_CAP + 1):]]
 
 
 def mark_boundary():
@@ -175,8 +179,36 @@ def safe_to_switch() -> bool:
 
 
 def _steps_line():
-    return "【全部步骤，依次为】" + " ".join(
-        "%d.%s" % (i + 1, it["name"]) for i, it in enumerate(_TURN["log"]))
+    """小清单逐步列全，长清单先按相同工具与状态的连续区间折叠。"""
+    log = _TURN["log"]
+
+    def label(it):
+        return it["name"] + ("" if it.get("status") == "succeeded" else "（" + _outcome_label(it) + "）")
+
+    labels = [label(it) for it in log]
+    steps = " ".join("%d.%s" % (i + 1, name) for i, name in enumerate(labels))
+    if len(steps) <= 3800:
+        return "【全部步骤，依次为】" + steps
+    groups = []
+    start = 0
+    for i in range(1, len(labels) + 1):
+        if i == len(labels) or labels[i] != labels[start]:
+            span = str(i) if i == start + 1 else "%d~%d" % (start + 1, i)
+            groups.append("%s.%s" % (span, labels[start]))
+            start = i
+    result = " ".join(groups)
+    if len(result) <= 3800:
+        return "【全部步骤，依次为】" + result
+    # 交错执行数千步时，准备可检索的全清单。归档失败仍保留回执。
+    from .agentcompress import _spill_dropped
+
+    path = _spill_dropped([{"role": "user", "content": "【工具步骤清单】" + steps}])
+    if not path:
+        return "【全部步骤，依次为】" + result
+    incomplete = [(i + 1, name) for i, name in enumerate(labels) if log[i].get("status") != "succeeded"]
+    recent = " ".join("%d.%s" % pair for pair in incomplete[-20:])
+    return ("【共 %d 步，未成功 %d 步。完整步骤与状态见 %s】" % (len(log), len(incomplete), path)
+            + ("\n最近未成功的步骤：" + recent if recent else ""))
 
 
 def all_tools_succeeded():
@@ -206,7 +238,7 @@ def work_log_text(head=None) -> str:
         head = ("【本轮已完成的工作记录】（上一个模型没接上，换我接着做。以下每一步**都已经成功执行完毕**，"
                 "请勿重复调用；直接从「还没做的部分」往下做，做完按用户原始要求收尾。）") if all_tools_succeeded() else (
                 "【本轮工具执行记录】（上一个模型没接上，换我接着做。只有标「成功」的步骤可沿用原回执、不得重跑；"
-                "标「未成功」的步骤没有完成，须按回执重做或换法处理，绝不当作已成功。）")
+                "标「未成功」的步骤没有完成，先核对回执。等待确认和已拒绝的操作不得擅自重试。）")
     steps = _steps_line()
     lines = ["%d. %s　状态：%s　参数：%s　结果：%s" % (
         i + 1, it["name"], _outcome_label(it), it["args"], it["out"])
@@ -248,8 +280,8 @@ def handoff_next(providers, i, user_messages, head):
     nm = _ag._provider_label(providers[i + 1])
     log = work_log_text()
     if log:
-        user_messages.append({"role": "user", "content": log})
-    tail = ("（真实执行记录会交接过去；成功回执不重跑，未成功步骤会标明待重做）…" if not all_tools_succeeded()
+        append_work_note(user_messages, log, handoff=True)
+    tail = ("（真实执行记录会交接过去；保留成功回执和未完成步骤的状态）…" if not all_tools_succeeded()
             else "（本轮已做完的活会交接过去、已成功的步骤不重复跑）…") if log else "…"
     scope = current_run_scope()
     if scope is not None:

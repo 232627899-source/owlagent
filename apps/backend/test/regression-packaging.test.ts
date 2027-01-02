@@ -285,18 +285,19 @@ test('运行资源清单门禁：后端 定时器/子进程/监听 逐文件登�
     'channels/dingtalk-gateway.ts': { interval: 1 }, // 客户端心跳（2026-09-19）：连上起、每 20 秒发一个协议层 ping 帧；连接断开 / 停连接（onConnStop）/ 换新连接三处都清并置空
     'channels/engine-chat.ts': { spawn: 1 }, // 引擎对话驱动族（2026-08-30 从 wechat-gateway 拆出）：spawnEngineChat 的引擎 chat 子进程（收完事件即退出·runEngineChat finally 释放公平闸名额）
     'channels/wecom-gateway.ts': { interval: 1, spawn: 1 }, // spawn=语音条 amr 转码 ffmpeg（2026-08-31·60s 超时强杀+exit 即释·临时文件 finally 清）
-    'chat/jobs.ts': { interval: 2, spawn: 1 }, // 仅保留单次聊天进程。自动记忆提取复用 runEngineOnce 的并发、超时与回收逻辑。
+    'chat/jobs.ts': { interval: 1, spawn: 1 }, // 仅保留单次聊天进程。自动记忆提取复用 runEngineOnce 的并发、超时与回收逻辑。
     'chat/job-restore.ts': { interval: 1 }, // P1-5 盘上作业留档的运行期清理（2026-10-18 审查）：每小时一拍，尺同启动扫描（已送达 1 天 / 未接走 7 天 / 坏文件就地清）；定时器 unref，manager 不持有也绝不拖住进程退出
     'chat/worker-pool.ts': { interval: 1, spawn: 1 }, // 常驻对话工作进程池族（2026-09-05 T114 从 jobs.ts 拆出即登记·拆分必登记）：spawn=按用户一个 chat-serve 常驻进程（unref 全家·关停链 taskkill /T 收树·pid 台账 trackEngineChild 自注销）；interval=空闲回收巡检（60s 一拍·只杀 busy=false 且空闲超 TTL 的·已 unref·OWLAGENT_CHAT_WORKER_IDLE_MS=0 则压根不起）
     'chat/media-prep.ts': { spawn: 1 }, // 作业内媒体预处理族（2026-08-24）：genDocxFromMarkdown 引擎子进程（docgen·跑完即退）
-    'chat/routes.ts': { interval: 1, spawn: 2 },
+    'chat/job-stream.ts': { interval: 1 }, // SSE 心跳随结束、断开或写入超时释放。
+    'chat/routes.ts': { spawn: 2 },
     'chat/system-routes.ts': { spawn: 3 }, // T91 开机自启双写：spawn①=runSync 同步壳（调 register-autostart.ps1 注册/反注册、查计划任务·30s 超时收完即回）、②=一键拉起监督器（detached+unref·此后由监督器自带的单例锁与停止旗标管生命周期）；③=P4 健康读数查计划任务的**异步**版 taskStateAsync（2026-09-08 补：execFile·5s 超时·超时即掐断并落 unverified。刻意不复用①——①的 30s 同步等待跑在 async handler 里会顶满事件循环看门狗 OWLAGENT_LOOP_STALL_MS 的默认 30s，反而把后端弄重启）
     'core/engine-once.ts': { spawn: 1 }, // 图片、PPT、文档换图和视频解析共用
     'core/platform/run-tool.ts': { spawn: 3 }, // 平台适配层调系统命令的唯一出口（2026-12-23·系统代理 / 桌面目录 / 选文件夹 / 机器标识共用）：①异步 execFile ②同步 execFileSync；都不经外壳、都带超时（缺省 5 秒，选文件夹 180 秒），到点即杀、收完即回；③runDetached 的 spawn（detached+unref）：只在后端退出途中发「系统代理变了」的通知用，命令自己跑完就退出，不归后端释放
     'core/proxy.ts': { spawn: 2 }, // Windows 系统代理注册表读取（2026-11-22 去主线程阻塞）：①首次冷读 execFileSync('reg', …, 3s 超时收完即回，省去原 execSync 的 cmd.exe 壳）；②后续 15s 刷新改走异步 execFile('reg', …, 3s 超时收完即回，regRefreshing 单飞去重）
-    'channels/routes.ts': { interval: 1 }, // SSE 实时流式端点（2026-08-28）：/:id/stream 的 setInterval(200ms)·连接关闭/5 分钟兜底/3 秒会话结束即 clearInterval
+    'channels/progress.ts': { interval: 1 }, // 200ms 合并快照。长任务不设连接总时限，空闲收尾、流关闭或写端异常时释放。
     'chatlog/executor.ts': { spawn: 1 },
-    'core/engine-run.ts': { interval: 1, spawn: 6 }, // 语音/翻译运行族拆出 engine-voice（7 封装随迁）+ 取文本常驻 chat-serve 工作池（2026-08-24）；interval=取文本工位空闲回收巡检（2026-09-05 T114·60s 一拍·只杀空闲超 TTL 的·已 unref·TTL 设 0 则压根不起）
+    'core/engine-run.ts': { interval: 1, spawn: 5 }, // 创作台进程交由 engine-once 统一启动与释放，退出、超时、停止都归还队列名额。
     'core/engine-voice.ts': { spawn: 1 }, // 只有常驻翻译进程在这里启动。语音、识别和单次翻译共用 engine-once.ts。
     'knowledge/vector-store.ts': { interval: 1 }, // 2026-10-18 架构审查 S2b：空闲收线巡检器（unref·每 1–5 分钟看一眼；没有线程/有在途请求一律不动；线程被收后下次检索自动再拉起；OWL_EMBED_IDLE_MIN=0 关闭）
     'core/task-store.ts': { interval: 1 }, // 任务状态没写进盘时每 10 秒再写一次：写失败才起，存进去就 clearInterval，已 unref
@@ -311,7 +312,7 @@ test('运行资源清单门禁：后端 定时器/子进程/监听 逐文件登�
     // nanny 运行体：两个定时器——20 秒巡检 + 一个极慢的保活句柄（让事件循环别退出）；进程见到停止旗标/数据根消失即退出。
     'core/nanny-run.ts': { interval: 2, spawn: 1 }, // spawn＝拉起监督器（detached·unref；监督器自己再拉后端）
     'index.ts': { listen: 1 },
-    'jobs/executor.ts': { interval: 1, spawn: 1 },
+    'jobs/executor.ts': { spawn: 1 },
     'jobs/scheduler.ts': { interval: 2 },
     'kbcompile/executor.ts': { interval: 1, spawn: 1 },
     'kbtask/executor.ts': { spawn: 1 },
@@ -326,9 +327,11 @@ test('运行资源清单门禁：后端 定时器/子进程/监听 逐文件登�
     'net/vless.ts': { listen: 2 }, // VPN 回环代理桥（2026-09-01·扫码直连 VPN）：disconnectVpn 时 bridge.close() 释放；listen②=固定口被占回退随机口（2026-09-02）
     'net/vpn.ts': { interval: 2 }, // interval①=系统代理值守 ②=节点探活巡检（T42）；断开、后端有序退出（运行作用域「vpn」）时都 clearInterval。改系统代理的命令 2026-12-23 起经 core/platform/run-tool.ts
     'rpa/list-worker.ts': { spawn: 1 }, // 流程列表短时进程，身份变更、空闲 20 秒或关闭时收回，挂起的请求也有看门狗。
-    'rpa/routes.ts': { interval: 1, spawn: 1 }, // interval＝流式执行每 25 秒发一行注释保活（2026-12-24）：响应结束或连接断开后的下一拍自己 clearInterval，已 unref
-    'rpa/run-finalize.ts': { interval: 1 }, // T130 活性看门狗（每 tick 看一眼"上次有动静到现在"·已 unref；子进程 close/error/判死三条路都 stop() 清）
+    'rpa/routes.ts': { spawn: 1 }, // 流式执行由 core/http 统一保活。
+    'core/http.ts': { interval: 1 }, // SSE 与 NDJSON 每个直接响应共用一个定时器，finish、close 或写失败即清除。
+    // rpa/run-finalize.ts 只保留一次性超时检查，结束时清理，不再创建常驻轮询。
     'rpa/routes-recording.ts': { spawn: 1 }, // 录制族 record-loop 常驻子进程（2026-08-25 拆出即登记·拆分必登记）
+    'runtime/task-awake.ts': { spawn: 2 }, // 按平台二选一。空闲与关停关闭输入管道，退出超时有清理兜底。
     'runtime/process-guard.ts': { interval: 1, spawn: 1 }, // execOutput 唯一同步出口：netstat 3s / PowerShell CIM 真实身份查询 5s，收完即回、无滞留句柄；查询失败按各调用点口径接管或拒绝停止
     'runtime/posix-process.ts': { spawn: 1 }, // macOS / Linux 上唯一的同步查询出口（ps / lsof，带超时，收完即回、无滞留进程），进程身份、端口归属和杀树都从这里走
     'runtime/loop-watchdog.ts': { interval: 1 }, // T97 事件循环看门狗·主线程心跳（5s 一拍·已 unref·stopLoopWatchdog/关停链与致命崩退路径都会清）
@@ -336,7 +339,7 @@ test('运行资源清单门禁：后端 定时器/子进程/监听 逐文件登�
     'runtime/engine-pids.ts': { spawn: 1 }, // T94 引擎 pid 台账：唯一一处 execFile（核对/回收时跑 powershell/ps/taskkill·带 15s 超时·收完即回）
     'core/runtime-scope.ts': { interval: 1 }, // 作用域登记表自身的 setInterval 包装（7.1 落地）
     'server/proxy-protocol.ts': { listen: 1 }, // 云端 HTTPS 域名版专用（2026-09-16·只在 OWLAGENT_PROXY_PROTOCOL=1 时起）：外层 net 服务替 HTTP 服务监听原端口、读掉代理递来的真实来源再交接；释放＝server.close 被接管成「外层 close 等交接出去的连接全收完」，关停链照原样调 server.close 即释放；默认形态压根不起
-    'server/bootstrap.ts': { interval: 7 }, // 2026-11-23：少一处（一条已下线的接入路径自带的那个周期任务随之撤掉·8→7）；程序内检查更新每日巡检（2026-09-22·24h 一次向发布页问最新版，有新版进系统提醒；scopedInterval 关停即释、已 unref；首查 3 分钟后一次 setTimeout 已 unref）；interval⑤=监督器心跳看护（T91·30s 查一次 supervisor.lock，失联 WARN 一次、恢复再报；scopedInterval 关停即释、已 unref）；interval⑥=每日自动备份轮询（T96·60s 判「到时且今日未跑」，打包在工作线程里跑；scopedInterval 关停即释、已 unref） interval⑦=开机自启提醒（2026-09-20·每 5 分钟看一眼「看护计划任务装没装」，没装且起够 10 分钟就往收件箱提醒一次；scopedInterval 关停即释、已 unref）
+    'server/bootstrap.ts': { interval: 8 }, // 原有 7 项，另加运行中任务的休眠保护采样，均由 coreScope 统一释放。
     'studio/preview-proxy.ts': { spawn: 1 },
   };
   const PATS: Array<[keyof NonNullable<(typeof REGISTRY)[string]>, RegExp]> = [

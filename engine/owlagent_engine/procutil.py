@@ -458,7 +458,25 @@ def link_child(proc):
         return False
 
 
-def _run_linked(cmd, *, timeout=None, check=False, **kw):
+def _communicate_active(child, timeout, progress):
+    """普通程序仍按总时间退出。可观察的编码任务只在实际进度前进时重新计时。"""
+    if progress is None or not timeout or timeout <= 0:
+        return child.communicate(timeout=timeout)
+    interval = min(20.0, max(0.05, timeout / 4))
+    deadline = time.monotonic() + timeout
+    while True:
+        remaining = max(0.001, deadline - time.monotonic())
+        try:
+            return child.communicate(timeout=min(interval, remaining))
+        except subprocess.TimeoutExpired as exc:
+            if progress():
+                deadline = time.monotonic() + timeout
+            elif time.monotonic() >= deadline:
+                exc.timeout = timeout
+                raise
+
+
+def _run_linked(cmd, *, timeout=None, check=False, progress=None, **kw):
     """与 run(capture_output=True) 一致，启动后立即与引擎绑定。回收超时任务和它的两个输出管道。"""
     # Windows 满载时，强制降级会让 ffprobe 和短转码长时间拿不到时间片。
     # 由 media_budget 限制并发和线程数，保留调用方原有标志及默认的隐藏窗口行为。
@@ -471,7 +489,7 @@ def _run_linked(cmd, *, timeout=None, check=False, **kw):
             except OSError:
                 pass
         try:
-            stdout, stderr = child.communicate(timeout=timeout)
+            stdout, stderr = _communicate_active(child, timeout, progress)
         except subprocess.TimeoutExpired as exc:
             kill_tree(child)  # PATH 里的 ffmpeg 可能只是个启动壳：只结束壳的话，真正的那个还攥着输出管道，下面会一直等
             exc.stdout, exc.stderr = child.communicate()

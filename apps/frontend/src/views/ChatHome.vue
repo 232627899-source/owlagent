@@ -3,7 +3,7 @@ import { ui as uiText } from '../i18n/ui';
 import MessageMenu from '../components/chat/MessageMenu.vue';
 // ★共享消息样式（2026-08-28 修复：<style src> 在 Vite 构建中不生效·改用标准 import 确保进产物）
 import '../styles/chat-messages.css';
-import { defineAsyncComponent, ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick, provide, type Ref } from 'vue';
+import { defineAsyncComponent, ref, shallowRef, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick, provide, type Ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { historyHeaders } from '../utils/conversationHistory';
 import { useAppStore } from '../stores/app';
@@ -30,6 +30,9 @@ import { plansLeftText as planLeftTextOf, plansLeftPct as planLeftPctOf } from '
 import { docFileNameFrom } from '../utils/docFileName';
 import { settlePlanTerminal as settlePlanTerminalOf, settleLoadedPlans } from '../utils/planSettle';
 import { collectChangedFiles, buildDeliveryNote, isVerifyFailed, hasOwlSelfChange, previewFileUrl, type ChangedFile } from '../utils/workbenchReview';
+import { confirmationTurn } from '../utils/dockTasks';
+import { isCurrentBackup, latestFileRevisions, sourceRevision, type FileRevision } from '../utils/fileRestoreGuard';
+import { dockHtmlPages, type DockHtmlPage } from '../utils/dockServers';
 import { canSubmitEdited, canEditMessage } from '../utils/msgEdit';
 import { useAttachmentPipeline, useComposerFileDrop, useSessionAttachments, type Attachment } from '../utils/attachments';
 import { runEscCloseChain, boolLayer, valueLayer, isTypingTarget, type EscLayer, isImeEvent } from '../utils/panelStack';
@@ -538,7 +541,10 @@ function flashCopied(idx: number) {
  * 实现住 utils/msgcopy（与外部通道记录页同一份）。
  */
 async function copyMsg(m: ViewMessage, idx: number) {
-  if (await copyMessageRich(m.content || '', m.images || [])) flashCopied(idx);
+  const copied = await copyMessageRich(m.content || '', m.images || []);
+  if (messages.value[idx] !== m) return;
+  if (copied) flashCopied(idx);
+  else showToast(uiText('复制失败'));
 }
 onBeforeUnmount(() => {
   stopSpeaking(); // 卸载时停掉浏览器嗓音 + 服务器音频 + 在途合成请求
@@ -1282,14 +1288,7 @@ watch(topbar, (bar, _, clear) => {
 });
 
 const chatTitle = computed(() => conversations.value.find(c => c.id === currentId.value)?.title || uiText('新对话'));
-const actionTurn = computed(() => {
-  for (let i = messages.value.length - 1; i >= 0; i--) {
-    const m = messages.value[i];
-    if (m.role === 'user') break;
-    if (m.confirm || (m.plans && !plansDone(m))) return i;
-  }
-  return -1;
-});
+const actionTurn = computed(() => confirmationTurn(messages.value));
 
 function locateTurn(index: number) {
   if (!messages.value[index]) return;
@@ -1520,19 +1519,65 @@ function showToast(msg: string, ms = 6000) {
 //   点一次把 backup copyFileSync 到 target（备份不删·用户可再次还原或手动清理）。
 const revertingFiles = ref<Set<string>>(new Set());
 const revertedFiles = ref<Set<string>>(new Set());
-async function revertFile(target: string, backup: string): Promise<void> {
-  if (revertingFiles.value.has(target)) return;
-  revertingFiles.value.add(target);
-  try {
-    const r = await apiPost<{ ok?: boolean; error?: string }>('/api/chat/revert-file', { backup, target });
-    if (r && r.ok === false) throw new Error(r.error || uiText('还原未成功'));
-    revertedFiles.value.add(target);
-    showToast(uiText('已把覆盖前备份恢复回「') + target.split(/[\\/]/).pop() + uiText('」（备份原样留着、可再次还原）'));
-  } catch (e) {
-    showToast(uiText('还原失败：') + (e instanceof Error ? e.message : String(e)));
-  } finally {
-    revertingFiles.value.delete(target);
+const latestRevisions = computed(() => latestFileRevisions(messages.value));
+const fileOwner = { user: auth.user?.username, token: auth.token, epoch: auth.identityEpoch };
+let fileSession = 0;
+const pendingRestores = reactive(new Map<string, boolean>()); // 跨会话同一路径只发一次；收到新写入后旧回执失效。
+function canReadChatFiles() {
+  return !asyncScope.disposed && auth.can('chat') && auth.token === fileOwner.token &&
+    auth.user?.username === fileOwner.user && auth.identityEpoch === fileOwner.epoch;
+}
+const fileHistoryReady = computed(() => {
+  const conv = conversations.value.find(c => c.id === currentId.value);
+  return !loadingConv.value && (!conv || Array.isArray(conv.messages)); // 取不到正文时展示的旧缓存仅供核对。
+});
+const readOnlyHistory = computed(() => {
+  if (!canReadChatFiles()) return uiText('只读 · 无还原权限');
+  if (sending.value) return uiText('只读 · 生成中');
+  return fileHistoryReady.value ? '' : uiText('只读 · 未获取最新记录');
+});
+function readOnlyReason(target: string, backup: string | undefined, revision?: FileRevision, earlier = false) {
+  return readOnlyHistory.value || (isCurrentBackup(revision, latestRevisions.value.get(target), backup, earlier)
+    ? '' : uiText('只读 · 非最新改动'));
+}
+function fileReadOnlyReason(message: ViewMessage, target: string, backup: string) {
+  return readOnlyHistory.value || readOnlyReason(target, backup, sourceRevision(latestRevisions.value.get(target), message));
+}
+async function restoreBackup(target: string, backup: string, revision?: FileRevision, earlier = false, batch = false): Promise<boolean> {
+  const reason = readOnlyReason(target, backup, revision, earlier);
+  if (asyncScope.disposed || pendingRestores.has(target) || (!batch && changesOverview.value.busy) || reason) {
+    if (!batch && !asyncScope.disposed) showToast(reason || uiText('只读'));
+    return false;
   }
+  const id = currentId.value;
+  const pending = revertingFiles.value;
+  const current = () => !asyncScope.disposed && currentId.value === id && pending === revertingFiles.value &&
+    pendingRestores.get(target) && !readOnlyReason(target, backup, revision, earlier);
+  pendingRestores.set(target, true);
+  pending.add(target);
+  try {
+    const r = await apiPost<{ ok?: boolean; restored?: string; backupKept?: string; error?: string }>('/api/chat/revert-file', { backup, target });
+    if (!current()) return false;
+    if (r?.ok !== true || (r.restored !== undefined && r.restored !== target) || (r.backupKept !== undefined && r.backupKept !== backup)) {
+      throw new Error(r?.error || uiText('还原未成功'));
+    }
+    revertedFiles.value.add(target);
+    if (!batch) showToast(uiText('已把覆盖前备份恢复回「') + target.split(/[\\/]/).pop() + uiText('」（备份原样留着、可再次还原）'));
+    return true;
+  } catch (e) {
+    if (!batch && current()) showToast(uiText('还原失败：') + (e instanceof Error ? e.message : String(e)));
+    return false;
+  } finally {
+    pending.delete(target);
+    pendingRestores.delete(target);
+  }
+}
+async function revertFile(target: string, backup: string, message: ViewMessage): Promise<void> {
+  await restoreBackup(target, backup, sourceRevision(latestRevisions.value.get(target), message));
+}
+async function revertDockFile(target: string, backup: string, message: ViewMessage): Promise<void> {
+  // DockTasks 已核对选中任务、最新改动与二次确认；提交及回包仍需复核同一份备份。
+  if (!revertedFiles.value.has(target)) await revertFile(target, backup, message);
 }
 
 interface DiffHunk { type: 'del' | 'add' | 'same'; lines: string[] }
@@ -1555,7 +1600,10 @@ function toggleDiffHunk(hunkIdx: number): void {
   diffExpanded.value = next;
 }
 function copyDiffPath(path: string): void {
-  void copyText(path).then((ok) => showToast(ok ? uiText('文件路径已复制') : uiText('复制失败')));
+  const reqId = diffReqSeq;
+  void copyText(path).then((ok) => {
+    if (reqId === diffReqSeq && canReadChatFiles()) showToast(ok ? uiText('文件路径已复制') : uiText('复制失败'));
+  });
 }
 
 // ① 改动总览+批量还原（用户 2026-07-30 优化①）：本次对话改过的全部文件（跨消息去重、最新操作为准），
@@ -1563,11 +1611,16 @@ function copyDiffPath(path: string): void {
 const allChangedFiles = computed(() => collectChangedFiles(messages.value)); // 合并口径在 utils/workbenchReview（纯函数·单测钉住）
 const changesOverview = ref({ open: false, sel: new Set<string>(), busy: false, scoped: false });
 const overviewFiles = ref<ChangedFile[]>([]);
+const overviewRevisions = shallowRef(new Map<string, FileRevision>());
 const canRestartFor = (m: ViewMessage) => auth.user?.role === 'admin' && hasOwlSelfChange(m);
-watch(currentId, () => {
+watch([currentId, () => auth.token, () => auth.user?.username, () => auth.identityEpoch, () => auth.can('chat')], () => {
+  fileSession++;
   asyncScope.invalidate('acceptance-shot');
+  revertingFiles.value = new Set();
+  revertedFiles.value = new Set();
   changesOverview.value = { open: false, sel: new Set(), busy: false, scoped: false };
   overviewFiles.value = [];
+  overviewRevisions.value = new Map();
   closeFileDiff();
 }, { flush: 'sync' });
 
@@ -1605,37 +1658,55 @@ function settlePlanTerminal(m: ViewMessage): boolean {
 
 
 function openChangesOverview(message?: ViewMessage): void {
-  if (changesOverview.value.busy) return;
+  if (!canReadChatFiles() || changesOverview.value.busy || (message && !messages.value.includes(message))) return;
   // 固定弹窗打开时的范围和备份。对话中随后到达的事件不能替换已经选中的还原目标。
   overviewFiles.value = message ? collectChangedFiles([message]) : allChangedFiles.value;
+  const revisions = new Map<string, FileRevision>();
+  for (const file of overviewFiles.value) {
+    const latest = latestRevisions.value.get(file.path);
+    if (latest && (!message || latest.message === message)) revisions.set(file.path, latest);
+  }
+  overviewRevisions.value = revisions;
   changesOverview.value = { open: true, sel: new Set(), busy: false, scoped: !!message };
 }
+function overviewReadOnlyReason(target: string, backup?: string, earlier = false) {
+  return readOnlyReason(target, backup, overviewRevisions.value.get(target), earlier);
+}
+function canRestoreOverview(target: string, backup?: string, earlier = false) {
+  return changesOverview.value.open && !changesOverview.value.busy && !pendingRestores.has(target) &&
+    !overviewReadOnlyReason(target, backup, earlier);
+}
+async function revertOverviewFile(target: string, backup: string, earlier = false) {
+  if (canRestoreOverview(target, backup, earlier)) await restoreBackup(target, backup, overviewRevisions.value.get(target), earlier);
+}
+const selectedFiles = computed(() => overviewFiles.value.filter(f => changesOverview.value.sel.has(f.path)));
+const canRestoreSelection = computed(() => !!selectedFiles.value.length &&
+  selectedFiles.value.every(f => canRestoreOverview(f.path, f.backup)));
 function toggleOverviewSel(path: string): void {
+  if (!changesOverview.value.open || changesOverview.value.busy) return;
   const s = new Set(changesOverview.value.sel);
-  if (s.has(path)) s.delete(path); else s.add(path);
+  if (s.has(path)) s.delete(path);
+  else if (canRestoreOverview(path, overviewFiles.value.find(f => f.path === path)?.backup)) s.add(path);
   changesOverview.value.sel = s;
 }
 async function revertSelectedFiles(): Promise<void> {
   const dialog = changesOverview.value;
-  const picked = overviewFiles.value.filter((f) => dialog.sel.has(f.path) && f.backup);
-  if (!picked.length || dialog.busy || sending.value) return;
+  const picked = selectedFiles.value;
+  if (!canRestoreSelection.value) return;
   if (!window.confirm((uiText('将用备份覆盖所选的') + ' ') + picked.length + (' ' + uiText('个文件，之后的改动可能丢失。确认还原？')))) return;
+  if (dialog !== changesOverview.value || !canRestoreSelection.value) return;
   dialog.busy = true;
   let okCount = 0;
   for (const f of picked) {
-    if (dialog !== changesOverview.value || sending.value) break;
-    try {
-      const r = await apiPost<{ ok?: boolean }>('/api/chat/revert-file', { backup: f.backup, target: f.path });
-      if (dialog !== changesOverview.value) return;
-      if (r.ok) {
-        okCount++;
-        revertedFiles.value.add(f.path);
-        dialog.sel.delete(f.path);
-      }
-    } catch { /* 留下失败项供单独重试 */ }
+    if (dialog !== changesOverview.value || !dialog.open || sending.value || !canReadChatFiles()) break;
+    if (f.backup && await restoreBackup(f.path, f.backup, overviewRevisions.value.get(f.path), false, true)) {
+      okCount++;
+      dialog.sel.delete(f.path);
+    }
   }
   if (dialog !== changesOverview.value) return;
   dialog.busy = false;
+  if (!canReadChatFiles()) return;
   if (!dialog.sel.size) dialog.open = false;
   showToast((uiText('已还原') + ' ') + okCount + '/' + picked.length + (' ' + uiText('个文件')) + (dialog.sel.size ? uiText('，未还原的文件仍保留勾选。') : '。'));
 }
@@ -1772,48 +1843,84 @@ async function openPreview(filePath: string): Promise<string> {
   if (!result.ok || result.url !== url) throw new Error(uiText('当前打开的页面与目标文件不一致。'));
   return url;
 }
-async function previewHtml(filePath: string): Promise<void> {
+async function previewHtml(filePath: string, stillAvailable?: () => boolean): Promise<void> {
   const token = asyncScope.next('acceptance-shot');
+  const current = () => asyncScope.isCurrent(token) && (!stillAvailable || stillAvailable());
   try {
     await openPreview(filePath);
-    if (asyncScope.isCurrent(token)) showBrowser.value = true;
+    if (current()) showBrowser.value = true;
   } catch (e) {
-    if (asyncScope.isCurrent(token)) showToast(uiText('预览打开失败，') + (e instanceof Error ? e.message : String(e)));
+    if (current()) showToast(uiText('预览打开失败，') + (e instanceof Error ? e.message : String(e)));
   }
+}
+const dockPages = computed(() => dockHtmlPages(messages.value,
+  !!currentId.value && canReadChatFiles() && auth.can('browser') && fileHistoryReady.value));
+async function previewDockPage(page: DockHtmlPage) {
+  if (!workbenchOpen.value || !canReadChatFiles() || !dockPages.value.includes(page)) return;
+  // 只接受当下这份列表的条目。导航中切换会话会使令牌失效，删除页面或撤销授权后也不再打开面板。
+  await previewHtml(page.path, () => dockPages.value.some(item => item.path === page.path));
 }
 const diffableFiles = computed(() => (changesOverview.value.open ? overviewFiles.value : allChangedFiles.value).filter((f) => !!f.backup));
 const diffNavCount = computed(() => diffableFiles.value.length);
+// 工作区「对比」只读，按键切换也不能绕过任务卡的还原确认。原文/总览固定到打开时的那条改动。
+const diffRevision = shallowRef<FileRevision>();
+const dockDiff = ref(false);
+const diffReadOnlyReason = computed(() => {
+  const { open, target, backup, error } = diffModal.value;
+  if (!open || error || changesOverview.value.busy) return uiText('只读');
+  return dockDiff.value ? uiText('只读 · 工作区对比') : readOnlyReason(target, backup, diffRevision.value);
+});
+async function revertDiffFile() {
+  if (diffReadOnlyReason.value || diffModal.value.loading) return;
+  await restoreBackup(diffModal.value.target, diffModal.value.backup, diffRevision.value);
+}
 function stepDiffFile(delta: number): void {
   const list = diffableFiles.value;
-  if (list.length <= 1) return;
+  if (!diffModal.value.open || list.length <= 1) return;
   const curIdx = list.findIndex((f) => f.path === diffModal.value.target);
   const nextIdx = curIdx < 0 ? 0 : (curIdx + delta + list.length) % list.length;
   const hit = list[nextIdx];
-  if (hit && hit.backup) void openFileDiff(hit.path, hit.backup);
+  if (!hit?.backup) return;
+  const revisions = changesOverview.value.open ? overviewRevisions.value : latestRevisions.value;
+  void loadFileDiff(hit.path, hit.backup, diffReadOnlyReason.value ? undefined : revisions.get(hit.path), dockDiff.value);
 }
 
 let diffReqSeq = 0;
-async function openFileDiff(target: string, backup: string): Promise<void> {
+async function openFileDiff(target: string, backup: string, message: ViewMessage, fromDock = false): Promise<void> {
+  if (!messages.value.includes(message)) return;
+  await loadFileDiff(target, backup, sourceRevision(latestRevisions.value.get(target), message), fromDock);
+}
+async function openOverviewDiff(target: string, backup: string) {
+  if (changesOverview.value.open) await loadFileDiff(target, backup, overviewRevisions.value.get(target));
+}
+async function loadFileDiff(target: string, backup: string, revision?: FileRevision, fromDock = false): Promise<void> {
+  if (!canReadChatFiles() || !target || !backup) return;
   const reqId = ++diffReqSeq;
   diffExpanded.value = new Set();
+  dockDiff.value = fromDock;
+  diffRevision.value = fromDock ? undefined : revision;
   if (/\.(docx?|xlsx?|pptx?|pdf)$/i.test(target)) {
-    diffModal.value = { open: true, target, backup, hunks: [], loading: false, error: uiText('Word / Excel / PPT / PDF 没法逐行对比；要回到改之前的样子，点这一行的「↩ 还原」（改之前那份在「版本备份」里）。') };
+    diffModal.value = { open: true, target, backup, hunks: [], loading: false, error: uiText('Word / Excel / PPT / PDF 没法逐行对比。') };
     return;
   }
   diffModal.value = { open: true, target, backup, hunks: [], loading: true, error: '' };
   try {
-    const r = await apiGet<{ hunks: DiffHunk[]; error?: string }>(`/api/chat/file-diff?backup=${encodeURIComponent(backup)}&target=${encodeURIComponent(target)}`);
-    if (reqId !== diffReqSeq) return;
-    diffModal.value.hunks = r.hunks || [];
+    const r = await apiGet<{ hunks: DiffHunk[]; error?: string; target?: string; backup?: string }>(`/api/chat/file-diff?backup=${encodeURIComponent(backup)}&target=${encodeURIComponent(target)}`);
+    if (reqId !== diffReqSeq || !canReadChatFiles()) return;
+    if (r.error || !Array.isArray(r.hunks) || (r.target !== undefined && r.target !== target) || (r.backup !== undefined && r.backup !== backup)) {
+      throw new Error(r.error || uiText('预览打开失败，') + target);
+    }
+    diffModal.value.hunks = r.hunks;
     diffModal.value.loading = false;
   } catch (e) {
-    if (reqId !== diffReqSeq) return;
+    if (reqId !== diffReqSeq || !canReadChatFiles()) return;
     diffModal.value.loading = false;
     diffModal.value.error = e instanceof Error ? e.message : String(e);
   }
 }
 function closeFileDiff(): void {
   diffReqSeq++;
+  diffRevision.value = undefined;
   diffExpanded.value = new Set();
   diffModal.value = { open: false, target: '', backup: '', hunks: [], loading: false, error: '' };
 }
@@ -1838,7 +1945,6 @@ function newChat(enter = false, discardDraft = false) {
   closeFeedbackReason();
   cancelEditMsg();
   clearSkill();
-  revertedFiles.value = new Set();
   const nid = newId();
   switchDraft(nid, discardDraft);
   messages.value = [];
@@ -1872,7 +1978,6 @@ async function openConversationAsync(id: string) {
   }
   closeFeedbackReason();
   cancelEditMsg();
-  if (id !== currentId.value) revertedFiles.value = new Set();
   clearSkill();
   switchDraft(id);
   resetFold();
@@ -2284,12 +2389,21 @@ async function coopWatchTick(): Promise<void> {
 // 音视频「上传→发送时转写」、超大文件人话提示绝不静默丢）；拖拽/粘贴入口事件同样拆出。
 const { addFiles, removeAttachment, retryAttachment, pauseAttachments, abortAllMediaUploads } = useAttachmentPipeline(attachments, mediaCaps, showToast);
 const { dragOver, onComposerDragOver, onComposerDragLeave, onDrop, onPaste } = useComposerFileDrop(addFiles);
+// 系统选择器可能在切换对话后才返回。每次选择绑定当时的会话和附件列表，包括尚无历史的新对话。
+const pickerOrigins = new WeakMap<HTMLInputElement, { session: number; list: Attachment[] }>();
 function pickFiles() {
-  fileInput.value?.click();
+  const el = fileInput.value;
+  if (!el) return;
+  pickerOrigins.set(el, { session: fileSession, list: attachments.value });
+  el.click();
 }
 function onFilePicked(e: Event) {
   const el = e.target as HTMLInputElement;
-  addFiles(el.files);
+  const origin = pickerOrigins.get(el);
+  pickerOrigins.delete(el);
+  if (el === fileInput.value && canReadChatFiles() && (!origin || (origin.session === fileSession && origin.list === attachments.value))) {
+    void addFiles(el.files);
+  }
   el.value = '';
 }
 // Esc 模态关闭链（BUG-11 修复链序的**唯一处**·2026-08-23 拆出 utils/panelStack.ts）：一次只关一层、
@@ -2760,7 +2874,7 @@ let scheduledPollTimer: ReturnType<typeof setInterval> | undefined;
 // 协同旁观定时器（用户 2026-07-05）：每几秒问一下后台「我名下的对话有没有 AI 在跑」（代登管理员/定时任务在本账号里干活），发现有就自动接上、把实时过程播到眼前。
 let coopWatchTimer: ReturnType<typeof setInterval> | undefined;
 
-const { currentScheduledPreview, schedElapsedLabel, attachScheduledPreview, scheduledPreviews, scheduledWatching, scheduledAborters } = createSchedPreview({ currentId, messages, nowTs, scrollToBottom }); // T52 定时旁观下沉
+const { currentScheduledPreview, schedElapsedLabel, attachScheduledPreview, scheduledPreviews, scheduledWatching } = createSchedPreview({ currentId, messages, nowTs, scrollToBottom });
 const { history: historyDirectory, rememberHistory, fetchLinkedConversation, loadEarlier: loadOlderConversations, allConversationIds, loadConversations, ensureConvLoaded, peekCachedBody, ensureAllLoaded, normalizeImagesToDisk, saveConversations, writeConversations, pushConvToServer, deleteConvsOnServer, dropLiveSnapshotIfRemoved, reconcileLostImages, persistConv, syncConvsFromServer } = createConvStore({
   auth, messages, conversations, saveError, inflight, liveArrays, activeJobs, LEGACY_CONV_KEY, LIVE_KEY, MAX_CONVERSATIONS, convKey, prependConv, writePendingNewDraft,
 }); // T52 会话持久化下沉（函数体逐字未动·deps 注入）
@@ -2770,13 +2884,38 @@ const { onSend, sendToConv, retryTurn, reconnectJob, watchAttach, onStopClick, o
   pendingSelection: modelPicker.pendingSelection,
   expectedSelection: modelPicker.expectedSelection,
   app, messages, conversations, currentId, input, entered, sending, isCodingRun, operateOn, attachments, activeSkillIds, inflight, liveArrays, showToast, markStatus, settlePlanTerminal, startPlansCountdown, mergeSources, lastAssistant, scrollToBottom, clearDraft, persistConv, saveConversations, normalizeImagesToDisk, syncConvsFromServer, speakFeedDone, speakFeedAbort, autoSpeakOnDelta, stopSpeakForConv, ensureConvLoaded, auth, generatingIds, aborters, activeJobs, stoppedConvs,
-  onFileTouched: (p: string) => { revertedFiles.value.delete(p); },
+  onFileTouched: (p: string) => {
+    revertedFiles.value.delete(p);
+    if (pendingRestores.has(p)) pendingRestores.set(p, false);
+    if (diffModal.value.target === p) diffRevision.value = undefined;
+    if (changesOverview.value.open && overviewRevisions.value.has(p)) {
+      const keep = new Map(overviewRevisions.value);
+      keep.delete(p);
+      overviewRevisions.value = keep;
+    }
+  },
 }); // T52 发送管线下沉
 
 // —— T52 拆分·上下文注入（统一放发送管线挂回之后：全部依赖已就位）——
 provide(MODEL_PICKER, modelPicker);
 provide(SIDE_DOCK_CTX, { showBrowser, operateOn });
-provide(WORKBENCH_DOCK_CTX, { messages, sending, entered, workbenchOpen, currentId, openFileDiff, revertFile, revertedFiles, revertingFiles });
+provide(WORKBENCH_DOCK_CTX, {
+  messages, sending, entered, workbenchOpen, currentId, fileReadOnlyReason,
+  openFileDiff: (target, backup, message) => openFileDiff(target, backup, message, true),
+  revertFile: revertDockFile, revertedFiles, revertingFiles,
+  dockPages, previewDockPage,
+  roleName: computed(() => workspaceProps.value.roleName), availablePanels, onMenuSelect,
+  backendDown, supervisorMissing, mediaUnavailable, activeJobs, nowTs,
+});
+
+// 详情展开后任务可能已经完成，也可能切到另一条对话。不能让旧按钮停止下一轮或清空队列。
+function stopDockTask(id: string, job: string, event: MouseEvent) {
+  if (!job || !sending.value || id !== currentId.value || activeJobs.get(id) !== job || queuedTasks.value.length) {
+    showToast(uiText('任务状态已变化，请重新查看'));
+    return;
+  }
+  onStopClick(event);
+}
 provide(CHAT_COMPOSER_CTX, {
   attachments, removeAttachment, retryAttachment, activeSkills, removeSkillAt, queuedTasks, cancelQueued,
   dragOver, onComposerDragOver, onComposerDragLeave, onDrop, input, sending, isCodingRun,
@@ -2784,10 +2923,13 @@ provide(CHAT_COMPOSER_CTX, {
   messages, allChangedFiles, selectSkill, runSlashCommand,
 });
 provide(CHAT_THREAD_CTX, {
+  fileReadOnlyReason,
   FOLD_STEP, acceptanceShot, answeredChips, assetThumb, cancelConfirm, cancelEditMsg, closeFeedbackReason, closeWizard, confirmRun, continueProject, copiedIdx, copyDeliveryNote, copyMsg, curStep, currentScheduledPreview, editingIdx, editingText, elapsedLabel, entered, loadingConv, exportExcel, exportWord, exportingIdx, feedbackReasonIdx, feedbackReasonText, foldFrom, goRelogin, goStep, goStepTo, imgFailed, imgFailReason, imgDisplaySrc, waitedSeconds, lightbox, onImgError, onImgLoad, retryImg, hasMarkdownTable, hasModel, canRestartFor, hiddenCount, imgCutout, isGenerating, isImageFile, isTouchDevice, loadEarlier, messages, msgKey, onDocContext, onThreadScroll, pauseAutoScroll, openCanvas, openChangesOverview, openFileDiff, openImgMenu, openMsgMenu, openPptEdit, pickOption, plansAuto, plansCur, plansDone, plansLeftPct, plansLeftText, plansStepsCount, previewHtml, reduceMotionActive, rememberFromFeedback, restartBackend, retryTurn, retryVerifyFix, revertFile, revertedFiles, revertingFiles, savingPref, schedElapsedLabel, sending, setFeedback, setWizDraft, showModels, showSettings, skipStep, speakMsg, speakingIdx, submitCustomStep, submitEditMsg, submitFeedbackReason, threadEl, ttsSupported, useExample, verifyFailed, wizDraft,
 });
 provide(CHAT_PREVIEW_CTX, {
-  overviewFiles, changesOverview, closeFileDiff, convImages, copyDiffPath, copyImage, diffExpanded, diffModal, diffMode, diffNavCount, diffSideRows, diffUnifiedRows, hlSegs, imgMenu, imgMenuCanvas, imgMenuCutout, openFileDiff, previewHtml, revertFile, revertSelectedFiles, revertedFiles, revertingFiles, stepDiffFile, timeText, toggleDiffHunk, toggleOverviewSel,
+  overviewFiles, changesOverview, overviewReadOnlyReason, canRestoreOverview, canRestoreSelection, closeFileDiff, convImages, copyDiffPath, copyImage,
+  diffExpanded, diffModal, diffReadOnlyReason, revertDiffFile, diffMode, diffNavCount, diffSideRows, diffUnifiedRows, hlSegs, imgMenu, imgMenuCanvas, imgMenuCutout,
+  openFileDiff: openOverviewDiff, previewHtml, revertFile: revertOverviewFile, revertSelectedFiles, revertedFiles, revertingFiles, stepDiffFile, timeText, toggleDiffHunk, toggleOverviewSel,
   downloadImage, downloadSelectedImages, gallery, galleryBusy, galleryDone, galleryInvert, galleryList, galleryLoaded, gallerySel, gallerySelectAll, galleryTotal, lightbox, lightboxDim, lightboxNav, onGalleryCellClick, onLightboxLoad, openGallery, zipBusy, zipSelectedImages,
 });
 let cancelPanelPrefetch: (() => void) | undefined;
@@ -2880,8 +3022,6 @@ onBeforeUnmount(() => {
   if (coopWatchTimer) clearInterval(coopWatchTimer);
   if (toastTimer) clearTimeout(toastTimer);
   disposeSendTimers();
-  for (const ab of scheduledAborters.values()) { try { ab.abort(); } catch { /* 撤订阅出错无妨 */ } }
-  scheduledAborters.clear();
   if (backendWatchTimerRef.get()) { window.clearInterval(backendWatchTimerRef.get()); backendWatchTimerRef.set(0); } // 失联守望计时器随组件卸载清掉
   // 卸载时也中止在途的常规对话 SSE 与媒体上传（用户 2026-08-11）：先前只清了 scheduledAborters，
   //   常规 aborters（587）与 mediaAborters（媒体上传）没 abort——组件级卸载（登出/路由切走）会把在途请求悬着、短暂占用。
@@ -3015,7 +3155,8 @@ onBeforeUnmount(() => {
     <AccountPanel v-if="accountOpen && auth.user" :role-name="workspaceProps.roleName"
       @close="accountOpen = false" @exit="accountOpen = false; onMenuSelect('exit-impersonation')" />
     <WorkbenchDock :menu-open="workspaceExpanded" :session-title="chatTitle" :confirmation="actionTurn >= 0"
-      @locate="locateTurn" @review="draftReview" @copy="copyTurn" @confirm="locateLiveTurn" @journal="openJournal" />
+      @locate="locateTurn" @review="draftReview" @copy="copyTurn" @confirm="locateLiveTurn" @journal="openJournal"
+      @stop="stopDockTask" @image="lightbox = $event" />
 
     <!-- 面板插件挂载（2026-08-23·注册表驱动渲染·「UI 也是插件」第二刀）：注册表登记的组件型面板
          全部经这一处循环挂载（v-if 显隐 + v-bind 属性 + v-on 事件）——新增面板只登记注册表，模板零改动。 -->
@@ -3058,7 +3199,7 @@ onBeforeUnmount(() => {
     ]" />
 
     <!-- 隐藏的文件选择（点附件按钮触发；也支持拖拽/粘贴） -->
-    <input ref="fileInput" type="file" multiple style="display: none" @change="onFilePicked" />
+    <input :key="currentId" ref="fileInput" type="file" multiple style="display: none" @change="onFilePicked" />
 
     <!-- 工具气泡的悬浮说明浮层：自定义、整段显示、永不截断（贴到 body 上，免被聊天容器的滤镜/裁剪框住） -->
     <!-- 工具气泡悬浮浮层（tool-tip-pop）已随消息流迁至 ChatThread.vue（T52） -->

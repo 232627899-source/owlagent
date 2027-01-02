@@ -199,8 +199,8 @@ function fairGateSourceOfTruthScene(dir: string): void {
   replaceInFixture(
     dir,
     'apps/backend/src/core/engine-run.ts',
-    "const release = await acquireEngineSlot(opts.fairKey || '创作台');",
-    'const release = (): void => {};',
+    "sharedEngineGate(), owner, () => runEngineStudioNow(",
+    'standaloneGate, owner, () => runEngineStudioNow(',
   );
   editManifest(dir, (m) => {
     const cap = m.capabilities.find((c) => c.id === 'fair-gate');

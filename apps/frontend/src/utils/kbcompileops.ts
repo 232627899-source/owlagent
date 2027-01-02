@@ -54,9 +54,9 @@ export function useKbCompileOps(deps: KbCompileOpsDeps) {
 
   function deriveKbType(name: string): string {
     const n = cleanPath(name);
-    if (!n) return '销售';
-    const t = n.replace(/[\s·]*(知识库|知识手册|手册|大全|宝典|word|文档|资料)\s*$/i, '').trim();
-    return t || '销售';
+    if (!n) return uiText('销售');
+    const t = n.replace(/[\s·]*(知识库|知識庫|知识手册|知識手冊|手册|手冊|大全|宝典|寶典|word|文档|文件|资料|資料)\s*$/i, '').trim();
+    return t || uiText('销售');
   }
 
   function elapsed(t: { startedAt?: number; finishedAt?: number; updatedAt: number; status: string }): string {
@@ -66,7 +66,7 @@ export function useKbCompileOps(deps: KbCompileOpsDeps) {
   }
 
   function kbStatusText(s: KbCompileStatus): string {
-    return { running: '整理中', done: '已生成', error: '出错', cancelled: '已中止' }[s] || s;
+    return uiText({ running: '整理中', done: '已生成', error: '出错', cancelled: '已中止' }[s] || s);
   }
 
   const focusKbTask = createFocusHighlight(kbHighlightId, 'kb-task-');

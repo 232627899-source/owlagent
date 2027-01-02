@@ -4,6 +4,7 @@ import os
 import re
 
 from .prompt import _msg_text, _RULE_PACKS
+from .routing_zh import routing_zh
 
 
 # 提示命中只决定先展开哪些参数。没命中的工具仍可通过 load_tools 一次取回多份。
@@ -12,11 +13,11 @@ _ROUTES = (
     (r"文件|目录|文件夹|路径|附件|[.](?:txt|md|csv|docx?|xlsx?|pptx?|pdf)|files?|folder|directory", "list_dir read_folder read_file search_files send_file"),
     (r"代码|编程|程序|脚本|源码|项目|仓库|命令|测试|调试|开发|构建|重构|打包|bug|code|script|debug|repo|terminal|python|npm|git ", "list_dir read_file search_files write_file edit_file run_command coding_plan"),
     (r"写入|新建|保存|复制|移动|删除|改名|重命名|rename|save|delete|copy", "list_dir read_file write_file edit_file copy_file delete_file"),
-    (r"文档|表格|报告|材料|公文|课件|简历|演示|幻灯|生成文件|word|excel|ppt|[.]doc|xlsx|pdf|document|spreadsheet|slides?", "make_document send_file read_file inspect_document edit_document"),
+    (r"文档|表格|报告|材料|公文|课件|简历|演示|幻灯|纪要|生成文件|word|excel|ppt|[.]doc|xlsx|pdf|document|spreadsheet|slides?", "make_document send_file read_file inspect_document edit_document"),
     (r"转换|转成|合并|拆分|分页|翻译|格式转|convert|merge|split|translate", "transform_document merge_documents split_document translate_pdf_keep_layout read_file send_file"),
     (r"网页|网站|浏览器|爬取|抓取|采集|browser|crawl|scrape", "browser harvest"),
-    (r"图片|绘图|图像|海报|插画|画一|画个|照片|生图|配图|抠图|image|photo|draw|poster", "make_image edit_image cutout_image cutout_batch send_file"),
-    (r"音乐|歌曲|音频|配乐|BGM|[.]mp3|[.]wav|配音|朗读|语音|音效|music|song|voice|speech|audio", "make_music make_speech probe_media trim_video fetch_media_task"),
+    (r"图片|绘图|图像|海报|插画|画一|画个|照片|生图|配图|抠图|去背景|透明背景|image|photo|draw|poster", "make_image edit_image cutout_image cutout_batch send_file"),
+    (r"音乐|歌曲|音频|配乐|BGM|[.]mp3|[.]wav|配音|朗读|语音|音效|转写|music|song|voice|speech|audio", "make_music make_speech probe_media trim_video fetch_media_task"),
     (r"三维|3D|[.]glb|轮轴|车轮|轮胎|底盘|搬运车|搬运机器人|叉车|牵引车|举升车|转向架|悬挂动画|AGV|AMR", "make_3d rig_vehicle showcase_animation"),
     (r"视频|短片|动画|剪辑|电影|video|movie|animation", "make_video parse_video_link trim_video probe_media fetch_media_task video_comments"),
     (r"记住|记忆|偏好|忘掉|忘记|以后|习惯|remember|forget|preference", "remember update_profile forget"),
@@ -45,7 +46,7 @@ def _recent(messages):
 
 def _initial(catalog, messages, packs, files, skills):
     from . import tools
-    text = _recent(messages)
+    text = routing_zh(_recent(messages))
     if files:
         text += "\n附件 " + " ".join(str(f.get("name") or "") for f in files[:3] if isinstance(f, dict))
     wanted = _BASE.copy()

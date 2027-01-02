@@ -48,7 +48,7 @@ def set_unattended(v):
 from .agentcompress import (  # noqa: F401  上下文压缩族原样再导出（保持 agent.XXX 访问面不变·2026-08-25 第五族拆出）
     _CTX_SOFT_LIMIT, _CTX_KEEP_BUDGET, _SPILL_COUNT, configure_limits,
     _spill_path, _spill_dropped, _content_len, _openai_msg_len,
-    _compress_openai, HistoryMeter,
+    _compress_openai, HistoryMeter, _is_real_user_openai, _pin_of,
     _anthropic_msg_len, _compress_anthropic, ctx_rescuer,
 )
 from .agentcoding import (  # noqa: F401  编程参数族原样再导出（保持 agent.XXX 访问面不变·2026-08-25 第三族拆出）
@@ -61,7 +61,7 @@ from .agentthink import (  # noqa: F401  思考剥离族原样再导出（保持
     _strip_think, _strip_think_history, _extract_reasoning_delta,
 )
 from .agentretry import (  # noqa: F401  连接复用与重试族原样再导出（保持 agent.XXX 访问面不变·2026-08-25 第二族拆出）
-    _Recoverable, set_retry_event_hook, _retry_notify, is_transient_http, is_context_overflow, is_param_capability_error,
+    ModelReadIdle, _Recoverable, set_retry_event_hook, _retry_notify, is_transient_http, is_context_overflow, is_param_capability_error,
     start_with_backup, limit_reason, readable_error_body,
     _httpx_client_for, _PooledHTTPError, _PooledResp, _open_pooled, _open_with_retry, open_with_param_fallback,
     _reconnect_cap, _call_with_reconnect, _HTTPX_CLIENTS, _httpx_ready, _RETRY_EVENT_HOOK, _RECONNECT_NUDGE, _MIDSTREAM_RESUME_CAP, _MIDSTREAM_CONTINUE_NUDGE,
@@ -258,7 +258,7 @@ def _loop_openai(provider, system_text, user_messages, system_parts=None, tool_s
     if _pass_specs and tool_specs is None:
         tool_specs = tool_specs_openai()
     # 只为含图的本轮消息保留定位引用，文本工具回合无需反复遍历整段历史。
-    _turn_msg = messages[-1] if messages and messages[-1].get("role") == "user" else None
+    _turn_msg = _pin_of(messages, _is_real_user_openai)
     if _turn_msg is not None:
         content = _turn_msg.get("content")
         if not isinstance(content, list) or not any(isinstance(b, dict) and b.get("type") == "image_url" for b in content):
@@ -593,8 +593,10 @@ def _one_anthropic_call(url, api_key, model, system_blocks, messages, allow_tool
     #   原地写会逐轮累积、且事后甩不掉）；这家不认就摘掉原样重发，正文一个字不少（见 anthropic_chat.send）。
     #   unrelated：识图拒收那类「明摆着与断点无关」的失败跳过整份重传（省一次大 payload 上传；判不出仍照常重发）。
     _timer = agentusage.Timer()  # 首字从发请求起算（同上·2026-09-26 自检 F-04）
-    resp = _anthropic_send(url, api_key, payload, timeout=240, unrelated=_cache_retry_unrelated)
+    resp = _anthropic_send(url, api_key, payload, unrelated=_cache_retry_unrelated)
     _tokens = {}   # T146：Anthropic 的真 token 分两段——message_start 给输入量与缓存命中、message_delta 给最终输出量
+    from .toolheartbeat import hidden_stream_progress
+    hidden = hidden_stream_progress()
     blocks = {}  # index -> {type,id,name,json,text,thinking,signature,data}
     order = []  # block 出现顺序（回灌 assistant content 须按原序，思考块还要原样带回签名）
     reasoning_open = False  # 扩展思考流是否已开 <think> 还没闭合（实时吐给前端「深度思考」卡片）
@@ -638,12 +640,15 @@ def _one_anthropic_call(url, api_key, model, system_blocks, messages, allow_tool
                         _timer.first()  # T146 首字延迟
                         if slot is not None:
                             slot["text"].append(d)  # 回灌给模型的那份照记全（过渡话闸只管给不给用户看）
-                        d = _hold.feed(d)  # 思考块没闭合的先闭合、记账都在 _vis 里
-                        if d:
-                            yield from _vis(d)
+                        visible = _hold.feed(d)
+                        if visible:
+                            yield from _vis(visible)
+                        else:
+                            hidden(d)
                 elif dt == "input_json_delta":
                     if slot is not None:
                         slot["json"].append(delta.get("partial_json") or "")
+                        hidden(delta.get("partial_json"))
                 elif dt == "thinking_delta":
                     # 扩展思考正文：实时包进 <think>…</think> 吐给前端（「深度思考」卡片据此展示，与推理模型通道一致），
                     # 同时累计到 slot——带工具时须把整块（含签名）原样回灌、否则下一轮判 400。
@@ -661,6 +666,7 @@ def _one_anthropic_call(url, api_key, model, system_blocks, messages, allow_tool
                     # 思考块签名：回灌时必须原样带上（接口据此校验思考块未被篡改）。
                     if slot is not None:
                         slot["signature"].append(delta.get("signature") or "")
+                        hidden(delta.get("signature"))
             elif etype == "error":
                 raise _stream_recoverable(_state, (obj.get("error") or {}).get("message") or "Claude 接口返回错误")
             elif etype == "message_start":
@@ -1181,6 +1187,12 @@ def run_agent(providers, user_messages, caller_system=None, memory_block=None, s
                     emitted = True
                     yield ev
                 yield {"type": "done"}
+                return
+            except ModelReadIdle:
+                yield {
+                    "type": "error", "transient": False, "interrupted": True, "reason": "model_idle",
+                    "error": "长时间未收到模型的新内容，已停止等待。为避免重复执行，未自动重发。请先核对已有结果。",
+                }
                 return
             except ModelPolicyError as e:
                 if not emitted and i + 1 < len(providers):

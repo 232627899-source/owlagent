@@ -1,4 +1,6 @@
-import { ui as uiText } from '../i18n/ui.js';
+import { errorBody, fetchWithDeadline, sseData, waitForRetry } from './jobStream.js';
+import { ui as uiText, uiLocale } from '../i18n/ui.js';
+import { taskErrorLabel, taskStatusLabel } from '../utils/journalfmt.js';
 import { copyReplyModel } from '../utils/conversation.js';
 import { useAuthStore } from '../stores/auth.js';
 import { friendlyStatus, NETWORK_ERR } from './client.js';
@@ -45,7 +47,7 @@ export interface StreamHandlers {
   /** 快通道升级重跑（Z-01）：引擎发出 turn_reset——本轮已流出的半截正文作废，气泡清掉等重跑稿。 */
   onTurnReset?: () => void;
   /** 出错。retryable=true＝这轮可原样重试（如「模型没返回任何内容」）→ 界面给「重新生成」，而不是一条死路。 */
-  onError: (error: string, retryable?: boolean) => void;
+  onError: (error: string, retryable?: boolean, taskNotice?: boolean) => void;
   onDone: () => void;
   /** 服务端生成作业标识：拿到后可在断线/刷新后重连同一作业。 */
   onJob?: (jobId: string) => void;
@@ -743,11 +745,6 @@ export async function loadPptRender(input: PptRenderInput, signal?: AbortSignal)
   };
 }
 
-/**
- * 逐块解析 SSE 事件流（发起对话与重连作业共用）。
- * 返回 { ended, sawEvent }：ended 表示正常收到 end，sawEvent 表示是否收到有效事件；缓冲事件给 counter 计数供断点续传。
- * **连接中断不在这里报错、也不调 onDone**——交给上层 runJobStream 决定"自动重连续传"还是收尾（长任务断网/代理掐断都能续上）。
- */
 /** 已告警过的未知 SSE 事件类型（每种只报一次，防刷屏）——升级方案 4.1「未知事件零丢失」的界面侧留痕。 */
 const unknownSseTypes = new Set<string>();
 
@@ -756,384 +753,335 @@ function reportReplyModel(source: ReplyModel | undefined, handlers: StreamHandle
   if (receipt) handlers.onReplyModel?.(receipt);
 }
 
-async function readSseChunk(
-  reader: ReadableStreamDefaultReader<Uint8Array>,
-  idleTimeoutMs: number,
-  awaitingFirst: boolean,
-): Promise<ReadableStreamReadResult<Uint8Array> | null> {
-  if (!awaitingFirst) return reader.read();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      reader.read(),
-      new Promise<null>((resolve) => {
-        timer = setTimeout(() => resolve(null), Math.max(1, idleTimeoutMs));
-      }),
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
-
 async function consumeSSE(
   resp: Response,
   handlers: StreamHandlers,
   counter: { n: number },
-  firstEventTimeoutMs = 15_000,
-): Promise<{ ended: boolean; sawEvent: boolean }> {
-  if (!resp.body) return { ended: false, sawEvent: false };
-  const reader = resp.body.getReader();
-  const dec = new TextDecoder();
-  let buf = '';
-  let ended = false;
-  let sawEvent = false;
+  firstEventTimeoutMs: number,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const terminal = { received: false };
   try {
-    for (;;) {
-      const part = await readSseChunk(reader, firstEventTimeoutMs, !sawEvent);
-      if (!part || part.done) break;
-      buf += dec.decode(part.value, { stream: true });
-      let idx: number;
-      while ((idx = buf.indexOf('\n\n')) >= 0) {
-        const chunk = buf.slice(0, idx).trim();
-        buf = buf.slice(idx + 2);
-        if (!chunk.startsWith('data:')) continue; // 心跳 ": ping" 等非 data 行 → 跳过
-        const json = chunk.slice(5).trim();
-        if (!json) continue;
-        let obj: {
-          replyModel?: ReplyModel;
-          type?: string;
-          jobId?: string;
-          text?: string;
-          error?: string;
-          name?: string;
-          args?: string;
-          summary?: string | { total?: number; done?: number; failed?: number; media?: number; checkup?: { ok?: boolean; issues?: Array<{ file?: string; problem?: string }> }; mediaByKind?: Record<string, number>; files?: Array<{ path?: string; op?: string }> };
-          url?: string;
-          ext?: string;
-          mime?: string;
-          savedPath?: string;
-          images?: Array<{ b64?: string; mime?: string; url?: string }>;
-          command?: string;
-          kind?: string;
-          human?: string;
-          action?: string;
-          fingerprint?: string;
-          title?: string;
-          risk?: string;
-          signal?: string;
-          steps?: Array<{ text?: string; status?: string; note?: string; doing_since?: number }>;
-          ended_at?: number; // 运行收尾的计划终态时刻（秒·OA-20260819-01：计时冻结）
-          set_at?: number; // 计划挂出时刻（秒）——配 ended_at 算冻结总耗时
-          verify?: { cmd?: string; ok?: boolean };
-          tasks?: Array<{ title?: string; status?: string; note?: string; elapsed?: number }>;
-          path?: string;
-          op?: string;
-          backup?: string;
-          backup2?: string;
-          at?: number;
-          cmd?: string;
-          code?: number;
-          cwd?: string;
-          out?: string;
-          err?: string;
-          saved?: string;
-          hint?: string; // 终端卡：失败的人话说明（引擎给，与回执同句）
-          retryable?: boolean; // T115：这条错误可原样重试（空回合补报）→ 前端出「重新生成」
-          applied?: Array<{ name?: string; reason?: string; confidence?: string; nameOnly?: boolean }>;
-          question?: string;
-          recommended?: number;
-          items?: Array<{ source?: string; ref?: string; score?: number; title?: string; note?: string }>;
-          stats?: {
-            mem?: number;
-            kb?: number;
-            skill?: number;
-            memTruncated?: boolean;
-            kbTruncated?: boolean;
-            empty?: boolean;
-          } | null;
-        };
-        try {
-          obj = JSON.parse(json);
-        } catch {
-          continue; // 跳过无法解析的行
-        }
-        sawEvent = true;
-        // 除 'job' 元事件外都是后端 job.lines 里的缓冲事件 → 计数（重连据此续传，绝不重复正文）
-        if (obj.type !== 'job') counter.n++;
-        if (obj.type === 'job' && obj.jobId) handlers.onJob?.(obj.jobId);
-        else if (obj.type === 'delta' && obj.text) handlers.onDelta(obj.text);
-        else if (obj.type === 'turn_reset') handlers.onTurnReset?.(); // Z-01：快通道升级重跑——作废本轮已发的半截正文
-        else if (obj.type === 'status' && obj.text) handlers.onStatus?.(obj.text);
-        else if (obj.type === 'media' && obj.url)
-          handlers.onMedia?.(obj.url, obj.name || '', obj.text || '');
-        else if (obj.type === 'file' && obj.url)
-          handlers.onFile?.({
-            url: obj.url,
-            name: obj.name || '文档',
-            mime: obj.mime,
-            ext: obj.ext,
-            savedPath: obj.savedPath,
-          });
-        else if (obj.type === 'tool' && obj.name) handlers.onTool?.(obj.name, obj.args);
-        else if (obj.type === 'tool_result' && obj.name)
-          handlers.onToolResult?.(obj.name, typeof obj.summary === 'string' ? obj.summary : undefined);
-        else if (obj.type === 'image' && obj.images?.length) {
-          const srcs = obj.images
-            .map((im) => (im.b64 ? `data:${im.mime || 'image/png'};base64,${im.b64}` : im.url))
-            .filter((s): s is string => !!s);
-          if (srcs.length) handlers.onImage?.(srcs);
-        } else if (obj.type === 'video' && obj.url) handlers.onVideo?.({ url: obj.url, mime: obj.mime });
-        else if (obj.type === 'confirm' && (obj.command || (obj.kind === 'operate' && (obj.human || obj.fingerprint))))
-          handlers.onConfirm?.({
-            command: obj.command,
-            kind: obj.kind,
-            human: obj.human,
-            action: obj.action,
-            fingerprint: obj.fingerprint,
-            title: obj.title,
-            risk: obj.risk,
-          });
-        else if (obj.type === 'coding') handlers.onCoding?.({ signal: obj.signal });
-        else if (obj.type === 'plans' && (Array.isArray(obj.items) || Array.isArray(obj.steps))) {
-          // 方案选择向导（用户 2026-08-15 首发·08-17 多步形态）：复杂且需求不明确 -> 向导卡（编号选项+自定义+跳过+上一步/下一步）；
-          // 30 秒不选完自动按推荐补齐执行。steps 多步与 question/items 单步都收（整条链 5e 对齐：引擎给什么就传什么，绝不掐掉 steps）。
-          const steps = Array.isArray(obj.steps)
-            ? (obj.steps as Array<Record<string, unknown>>)
-                .filter((s) => s && Array.isArray(s.items))
-                .map((s) => ({
-                  question: typeof s.question === 'string' ? s.question : '',
-                  items: (s.items as Array<Record<string, unknown>>)
-                    .filter((p) => p && typeof p.title === 'string')
-                    .map((p) => ({ title: String(p.title), detail: typeof p.detail === 'string' ? p.detail : '' })),
-                  recommended: typeof s.recommended === 'number' ? s.recommended : 0,
-                }))
-            : undefined;
-          handlers.onPlans?.({
-            question: typeof obj.question === 'string' ? obj.question : '',
-            items: Array.isArray(obj.items)
-              ? (obj.items as Array<Record<string, unknown>>)
+    for await (const json of sseData(resp, signal, firstEventTimeoutMs, terminal)) {
+      let obj: {
+        replyModel?: ReplyModel;
+        type?: string;
+        jobId?: string;
+        text?: string;
+        error?: string;
+        name?: string;
+        args?: string;
+        summary?: string | { total?: number; done?: number; failed?: number; media?: number; checkup?: { ok?: boolean; issues?: Array<{ file?: string; problem?: string }> }; mediaByKind?: Record<string, number>; files?: Array<{ path?: string; op?: string }> };
+        url?: string;
+        ext?: string;
+        mime?: string;
+        savedPath?: string;
+        images?: Array<{ b64?: string; mime?: string; url?: string }>;
+        command?: string;
+        kind?: string;
+        human?: string;
+        action?: string;
+        fingerprint?: string;
+        title?: string;
+        risk?: string;
+        signal?: string;
+        steps?: Array<{ text?: string; status?: string; note?: string; doing_since?: number }>;
+        ended_at?: number; // 运行收尾的计划终态时刻（秒·OA-20260819-01：计时冻结）
+        set_at?: number; // 计划挂出时刻（秒）——配 ended_at 算冻结总耗时
+        verify?: { cmd?: string; ok?: boolean };
+        tasks?: Array<{ title?: string; status?: string; note?: string; elapsed?: number }>;
+        path?: string;
+        op?: string;
+        backup?: string;
+        backup2?: string;
+        at?: number;
+        cmd?: string;
+        code?: number;
+        cwd?: string;
+        out?: string;
+        err?: string;
+        saved?: string;
+        hint?: string; // 终端卡：失败的人话说明（引擎给，与回执同句）
+        interrupted?: boolean;
+        reason?: string;
+        retryable?: boolean; // T115：这条错误可原样重试（空回合补报）→ 前端出「重新生成」
+        applied?: Array<{ name?: string; reason?: string; confidence?: string; nameOnly?: boolean }>;
+        question?: string;
+        recommended?: number;
+        items?: Array<{ source?: string; ref?: string; score?: number; title?: string; note?: string }>;
+        stats?: {
+          mem?: number;
+          kb?: number;
+          skill?: number;
+          memTruncated?: boolean;
+          kbTruncated?: boolean;
+          empty?: boolean;
+        } | null;
+      };
+      try {
+        obj = JSON.parse(json);
+      } catch {
+        return false; // 不越过坏帧，否则游标与服务端错位
+      }
+      if (!obj || typeof obj.type !== 'string') return false;
+      // 除 'job' 元事件外都是后端 job.lines 里的缓冲事件 → 计数（重连据此续传，绝不重复正文）
+      if (obj.type !== 'job') counter.n++;
+      if (obj.type === 'job' && obj.jobId) handlers.onJob?.(obj.jobId);
+      else if (obj.type === 'delta' && obj.text) handlers.onDelta(obj.text);
+      else if (obj.type === 'turn_reset') handlers.onTurnReset?.(); // Z-01：快通道升级重跑——作废本轮已发的半截正文
+      else if (obj.type === 'status' && typeof obj.text === 'string' && obj.text) handlers.onStatus?.(taskStatusLabel(obj.text));
+      else if (obj.type === 'media' && obj.url)
+        handlers.onMedia?.(obj.url, obj.name || '', obj.text || '');
+      else if (obj.type === 'file' && obj.url)
+        handlers.onFile?.({
+          url: obj.url,
+          name: obj.name || '文档',
+          mime: obj.mime,
+          ext: obj.ext,
+          savedPath: obj.savedPath,
+        });
+      else if (obj.type === 'tool' && obj.name) handlers.onTool?.(obj.name, obj.args);
+      else if (obj.type === 'tool_result' && obj.name)
+        handlers.onToolResult?.(obj.name, typeof obj.summary === 'string' ? obj.summary : undefined);
+      else if (obj.type === 'image' && obj.images?.length) {
+        const srcs = obj.images
+          .map((im) => (im.b64 ? `data:${im.mime || 'image/png'};base64,${im.b64}` : im.url))
+          .filter((s): s is string => !!s);
+        if (srcs.length) handlers.onImage?.(srcs);
+      } else if (obj.type === 'video' && obj.url) handlers.onVideo?.({ url: obj.url, mime: obj.mime });
+      else if (obj.type === 'confirm' && (obj.command || (obj.kind === 'operate' && (obj.human || obj.fingerprint))))
+        handlers.onConfirm?.({
+          command: obj.command,
+          kind: obj.kind,
+          human: obj.human,
+          action: obj.action,
+          fingerprint: obj.fingerprint,
+          title: obj.title,
+          risk: obj.risk,
+        });
+      else if (obj.type === 'coding') handlers.onCoding?.({ signal: obj.signal });
+      else if (obj.type === 'plans' && (Array.isArray(obj.items) || Array.isArray(obj.steps))) {
+        // 方案选择向导（用户 2026-08-15 首发·08-17 多步形态）：复杂且需求不明确 -> 向导卡（编号选项+自定义+跳过+上一步/下一步）；
+        // 30 秒不选完自动按推荐补齐执行。steps 多步与 question/items 单步都收（整条链 5e 对齐：引擎给什么就传什么，绝不掐掉 steps）。
+        const steps = Array.isArray(obj.steps)
+          ? (obj.steps as Array<Record<string, unknown>>)
+              .filter((s) => s && Array.isArray(s.items))
+              .map((s) => ({
+                question: typeof s.question === 'string' ? s.question : '',
+                items: (s.items as Array<Record<string, unknown>>)
                   .filter((p) => p && typeof p.title === 'string')
-                  .map((p) => ({ title: String(p.title), detail: typeof p.detail === 'string' ? p.detail : '' }))
-              : (steps && steps.length ? steps[0].items : []),
-            recommended: typeof obj.recommended === 'number' ? obj.recommended : 0,
-            steps,
-          });
-        }
-        else if (obj.type === 'coding_plan' && Array.isArray(obj.steps)) {
-          const steps = obj.steps
-            .filter((s) => s && typeof s.text === 'string')
-            .map((s) => ({ text: String(s.text), status: String(s.status || 'pending'), note: s.note ? String(s.note) : '', doing_since: typeof s.doing_since === 'number' ? s.doing_since : undefined }));
-          const verify = obj.verify && typeof obj.verify.cmd === 'string'
-            ? { cmd: String(obj.verify.cmd), ok: !!obj.verify.ok }
-            : undefined;
-          const rawSummary = typeof obj.summary === 'object' && obj.summary ? obj.summary : null;
-          const summary = rawSummary && typeof rawSummary.total === 'number'
-            ? {
-                total: Number(rawSummary.total),
-                done: Number(rawSummary.done || 0),
-                failed: Number(rawSummary.failed || 0),
-                media: rawSummary.media ? Number(rawSummary.media) : undefined,
-                mediaByKind: rawSummary.mediaByKind && typeof rawSummary.mediaByKind === 'object' ? rawSummary.mediaByKind : undefined,
-                checkup: rawSummary.checkup
-                  ? { ok: !!rawSummary.checkup.ok, issues: Array.isArray(rawSummary.checkup.issues) ? rawSummary.checkup.issues.map((i) => ({ file: String(i?.file ?? ''), problem: String(i?.problem ?? '') })) : [] }
-                  : undefined,
-                files: Array.isArray(rawSummary.files)
-                  ? rawSummary.files.map((f) => ({ path: String(f?.path ?? ''), op: String(f?.op ?? 'edit') }))
-                  : [],
-              }
-            : undefined;
-          if (steps.length) handlers.onCodingPlan?.(
-            steps,
-            verify,
-            summary,
-            typeof obj.kind === 'string' ? obj.kind : undefined,
-            typeof obj.ended_at === 'number' ? obj.ended_at : undefined, // 运行收尾的终态时刻（秒）——计时据此冻结
-            typeof obj.set_at === 'number' ? obj.set_at : undefined, // 计划挂出时刻（秒）——配 ended_at 算冻结总耗时
-          );
-        } else if (obj.type === 'files_changed' && obj.path) handlers.onFilesChanged?.(obj.path, obj.op || 'edit', obj.backup || undefined, obj.backup2 || undefined, typeof obj.at === 'number' ? obj.at : undefined);
-        else if (obj.type === 'delegate_progress' && Array.isArray(obj.tasks)) {
-          const tasks = obj.tasks
-            .filter((t) => t && typeof t.title === 'string')
-            .map((t) => ({ title: String(t.title), status: String(t.status || 'doing'), note: t.note ? String(t.note) : undefined, elapsed: typeof t.elapsed === 'number' ? t.elapsed : undefined }));
-          if (tasks.length) handlers.onDelegateProgress?.(tasks, typeof obj.kind === 'string' ? obj.kind : undefined);
-        }
-        else if (obj.type === 'steer' && obj.text) handlers.onSteer?.(String(obj.text));
-        else if (obj.type === 'shell' && typeof obj.cmd === 'string')
-          handlers.onShell?.({
-            cmd: obj.cmd,
-            code: Number(obj.code ?? -1),
-            cwd: String(obj.cwd ?? ''),
-            out: String(obj.out ?? ''),
-            err: String(obj.err ?? ''),
-            saved: String(obj.saved ?? ''),
-            ...(typeof obj.hint === 'string' && obj.hint ? { hint: obj.hint } : {}),
-          });
-        else if (obj.type === 'skills' && obj.applied?.length) {
-          const applied = obj.applied
-            .map((s) => ({ name: s.name || '', reason: s.reason || '', confidence: s.confidence || '', ...(s.nameOnly ? { nameOnly: true } : {}) }))
-            .filter((s) => s.name);
-          if (applied.length) handlers.onSkills?.(applied);
-        }
-        else if (obj.type === 'sources') {
-          // 模块H·依据来源：后端起始那次带 stats（即便 items 为空也照发，让"本次没有本地依据"也透明）；引擎 web 命中那次只带 items。
-          //   note＝记忆条目的时效小标签（一事一议·某事 / 有效到某天）：后端 2026-09-21 起就带、界面也会画，这里原先没接——从没显示过（2026-09-25 补）
-          const items = (obj.items || [])
-            .map((s) => ({ source: s.source || '', ref: s.ref || '', score: s.score, title: s.title, ...(s.note ? { note: String(s.note) } : {}) }))
-            .filter((s) => s.source && s.ref);
-          const stats = obj.stats
-            ? {
-                mem: obj.stats.mem || 0,
-                kb: obj.stats.kb || 0,
-                skill: obj.stats.skill || 0,
-                memTruncated: !!obj.stats.memTruncated,
-                kbTruncated: !!obj.stats.kbTruncated,
-                empty: !!obj.stats.empty,
-              }
-            : null;
-          handlers.onSources?.(items, stats);
-        }
-        else if (obj.type === 'error') handlers.onError(obj.error || uiText('出错了'), obj.retryable === true);
-        else if (obj.type === 'done') { /* 引擎「本轮结束」标记（后端靠它立刻落盘）：作业真正结束只认下面的 end——这里认下、不进未知类型告警 */ }
-        else if (obj.type === 'end') {
-          reportReplyModel(obj.replyModel, handlers);
-          ended = true;
-        }
-        else if (obj.type) {
-          // 未知事件类型留痕（升级方案 4.1「执行已发生、界面静默忽略」收口·2026-08-22）：引擎/后端加了新事件
-          // 而前端还没跟上时，绝不无声吞掉——控制台每种类型只告警一次（带字段轮廓·不含正文），排障有据、用户无感。
-          if (!unknownSseTypes.has(obj.type)) {
-            unknownSseTypes.add(obj.type);
-            try {
-              console.warn(`[OwlAgent] 收到未识别的事件类型「${obj.type}」（字段：${Object.keys(obj).join('/')}）——界面暂未展示它，如频繁出现请反馈。`);
-            } catch {
-              /* 控制台不可用时也不影响主流程 */
+                  .map((p) => ({ title: String(p.title), detail: typeof p.detail === 'string' ? p.detail : '' })),
+                recommended: typeof s.recommended === 'number' ? s.recommended : 0,
+              }))
+          : undefined;
+        handlers.onPlans?.({
+          question: typeof obj.question === 'string' ? obj.question : '',
+          items: Array.isArray(obj.items)
+            ? (obj.items as Array<Record<string, unknown>>)
+                .filter((p) => p && typeof p.title === 'string')
+                .map((p) => ({ title: String(p.title), detail: typeof p.detail === 'string' ? p.detail : '' }))
+            : (steps && steps.length ? steps[0].items : []),
+          recommended: typeof obj.recommended === 'number' ? obj.recommended : 0,
+          steps,
+        });
+      }
+      else if (obj.type === 'coding_plan' && Array.isArray(obj.steps)) {
+        const steps = obj.steps
+          .filter((s) => s && typeof s.text === 'string')
+          .map((s) => ({ text: String(s.text), status: String(s.status || 'pending'), note: s.note ? String(s.note) : '', doing_since: typeof s.doing_since === 'number' ? s.doing_since : undefined }));
+        const verify = obj.verify && typeof obj.verify.cmd === 'string'
+          ? { cmd: String(obj.verify.cmd), ok: !!obj.verify.ok }
+          : undefined;
+        const rawSummary = typeof obj.summary === 'object' && obj.summary ? obj.summary : null;
+        const summary = rawSummary && typeof rawSummary.total === 'number'
+          ? {
+              total: Number(rawSummary.total),
+              done: Number(rawSummary.done || 0),
+              failed: Number(rawSummary.failed || 0),
+              media: rawSummary.media ? Number(rawSummary.media) : undefined,
+              mediaByKind: rawSummary.mediaByKind && typeof rawSummary.mediaByKind === 'object' ? rawSummary.mediaByKind : undefined,
+              checkup: rawSummary.checkup
+                ? { ok: !!rawSummary.checkup.ok, issues: Array.isArray(rawSummary.checkup.issues) ? rawSummary.checkup.issues.map((i) => ({ file: String(i?.file ?? ''), problem: String(i?.problem ?? '') })) : [] }
+                : undefined,
+              files: Array.isArray(rawSummary.files)
+                ? rawSummary.files.map((f) => ({ path: String(f?.path ?? ''), op: String(f?.op ?? 'edit') }))
+                : [],
             }
+          : undefined;
+        if (steps.length) handlers.onCodingPlan?.(
+          steps,
+          verify,
+          summary,
+          typeof obj.kind === 'string' ? obj.kind : undefined,
+          typeof obj.ended_at === 'number' ? obj.ended_at : undefined, // 运行收尾的终态时刻（秒）——计时据此冻结
+          typeof obj.set_at === 'number' ? obj.set_at : undefined, // 计划挂出时刻（秒）——配 ended_at 算冻结总耗时
+        );
+      } else if (obj.type === 'files_changed' && obj.path) handlers.onFilesChanged?.(obj.path, obj.op || 'edit', obj.backup || undefined, obj.backup2 || undefined, typeof obj.at === 'number' ? obj.at : undefined);
+      else if (obj.type === 'delegate_progress' && Array.isArray(obj.tasks)) {
+        const tasks = obj.tasks
+          .filter((t) => t && typeof t.title === 'string')
+          .map((t) => ({ title: String(t.title), status: String(t.status || 'doing'), note: t.note ? String(t.note) : undefined, elapsed: typeof t.elapsed === 'number' ? t.elapsed : undefined }));
+        if (tasks.length) handlers.onDelegateProgress?.(tasks, typeof obj.kind === 'string' ? obj.kind : undefined);
+      }
+      else if (obj.type === 'steer' && obj.text) handlers.onSteer?.(String(obj.text));
+      else if (obj.type === 'shell' && typeof obj.cmd === 'string')
+        handlers.onShell?.({
+          cmd: obj.cmd,
+          code: Number(obj.code ?? -1),
+          cwd: String(obj.cwd ?? ''),
+          out: String(obj.out ?? ''),
+          err: String(obj.err ?? ''),
+          saved: String(obj.saved ?? ''),
+          ...(typeof obj.hint === 'string' && obj.hint ? { hint: obj.hint } : {}),
+        });
+      else if (obj.type === 'skills' && obj.applied?.length) {
+        const applied = obj.applied
+          .map((s) => ({ name: s.name || '', reason: s.reason || '', confidence: s.confidence || '', ...(s.nameOnly ? { nameOnly: true } : {}) }))
+          .filter((s) => s.name);
+        if (applied.length) handlers.onSkills?.(applied);
+      }
+      else if (obj.type === 'sources') {
+        // 模块H·依据来源：后端起始那次带 stats（即便 items 为空也照发，让"本次没有本地依据"也透明）；引擎 web 命中那次只带 items。
+        //   note＝记忆条目的时效小标签（一事一议·某事 / 有效到某天）：后端 2026-09-21 起就带、界面也会画，这里原先没接——从没显示过（2026-09-25 补）
+        const items = (obj.items || [])
+          .map((s) => ({ source: s.source || '', ref: s.ref || '', score: s.score, title: s.title, ...(s.note ? { note: String(s.note) } : {}) }))
+          .filter((s) => s.source && s.ref);
+        const stats = obj.stats
+          ? {
+              mem: obj.stats.mem || 0,
+              kb: obj.stats.kb || 0,
+              skill: obj.stats.skill || 0,
+              memTruncated: !!obj.stats.memTruncated,
+              kbTruncated: !!obj.stats.kbTruncated,
+              empty: !!obj.stats.empty,
+            }
+          : null;
+        handlers.onSources?.(items, stats);
+      }
+      else if (obj.type === 'error') {
+        const message = typeof obj.error === 'string' && obj.error ? taskErrorLabel(obj.error) : uiText('出错了');
+        const taskNotice = obj.interrupted === true && (obj.reason === 'model_idle' || obj.reason === 'no_progress');
+        handlers.onError(message, obj.retryable === true, taskNotice);
+      }
+      else if (obj.type === 'done') { /* 引擎「本轮结束」标记（后端靠它立刻落盘）：作业真正结束只认下面的 end——这里认下、不进未知类型告警 */ }
+      else if (obj.type === 'end') {
+        terminal.received = true;
+        reportReplyModel(obj.replyModel, handlers);
+        return true;
+      }
+      else if (obj.type) {
+        // 未知事件类型留痕（升级方案 4.1「执行已发生、界面静默忽略」收口·2026-08-22）：引擎/后端加了新事件
+        // 而前端还没跟上时，绝不无声吞掉——控制台每种类型只告警一次（带字段轮廓·不含正文），排障有据、用户无感。
+        if (!unknownSseTypes.has(obj.type)) {
+          unknownSseTypes.add(obj.type);
+          try {
+            console.warn(`[OwlAgent] 收到未识别的事件类型「${obj.type}」（字段：${Object.keys(obj).join('/')}）——界面暂未展示它，如频繁出现请反馈。`);
+          } catch {
+            /* 控制台不可用时也不影响主流程 */
           }
         }
       }
     }
   } catch {
-    /* 连接中断 → 不报错，返回 ended=false，交上层自动重连续传 */
-  } finally {
-    // 释放 reader（用户 2026-08-11）：长任务反复重连会一次次新开 reader，若不主动 cancel，中断的底层流/socket
-    //   不会被立即回收、累积占用。无论正常结束、break、还是异常，这里都取消当前 reader（幂等·失败静默）。
-    try {
-      await reader.cancel();
-    } catch {
-      /* 已关闭/已释放 → 忽略 */
-    }
+    /* 流中断，交上层按最后一条完整事件续接。 */
   }
-  return { ended, sawEvent };
+  return false;
 }
 
-/**
- * 跑一条"服务端作业"的事件流，断开后重连续传。健康任务不限总时长；
- * 连续连接失败或连接始终不响应时有界退出并如实报错，不无限显示生成中。
- */
-function recoverySignal(parent: AbortSignal | undefined, timeoutMs: number): { signal: AbortSignal; clear: () => void } {
-  const controller = new AbortController();
-  const onAbort = () => controller.abort(parent?.reason);
-  if (parent) {
-    if (parent.aborted) onAbort();
-    else parent.addEventListener('abort', onAbort, { once: true });
-  }
-  const timer = setTimeout(() => controller.abort(new DOMException('连接等待超时', 'TimeoutError')), Math.max(1, timeoutMs));
-  // 响应头到达后只撤掉超时；父级主动取消仍继续传给正文流。
-  return { signal: controller.signal, clear: () => clearTimeout(timer) };
-}
-
+/** 只有第一次发送可使用 POST。后续严格按原作业号和已收事件数续接。 */
 async function runJobStream(
-  getInitial: () => Promise<Response>,
+  getInitial: (requestSignal: AbortSignal) => Promise<Response>,
   handlers: StreamHandlers,
   signal?: AbortSignal,
   knownJobId?: string,
-  recoveryTimeoutMs = 15_000,
+  timeoutOverride?: number,
+  hasAttachments = false,
 ): Promise<void> {
+  // POST 的等待时间还包含上行、附件解析与准备模型。单次提交和故障探测不能共用短时限。
+  const firstRequestMs = timeoutOverride ?? (hasAttachments ? 240_000 : 60_000);
+  const recoveryTimeoutMs = timeoutOverride ?? 15_000;
+  const firstByteMs = timeoutOverride ?? 60_000;
   const counter = { n: 0 };
-  let jobId: string | null = knownJobId || null;
+  let jobId = knownJobId;
   const h: StreamHandlers = {
     ...handlers,
     onJob: (id) => {
+      if (jobId && id !== jobId) throw new Error('作业号不匹配');
+      if (jobId) return;
       jobId = id;
       handlers.onJob?.(id);
     },
   };
+  let initial = true;
+  let failures = 0;
+  let backoff = 800;
   try {
-    let resp: Response;
-    try {
-      resp = await getInitial();
-    } catch (e) {
-      if ((e as Error)?.name === 'AbortError' || signal?.aborted) return; // 用户主动取消，不当错误报
-      handlers.onError(NETWORK_ERR);
-      return;
-    }
-    if (!resp.ok) {
-      let msg = friendlyStatus(resp.status);
-      try {
-        const d = (await resp.json()) as { error?: string; code?: string };
-        if (d?.error) msg = d.error;
-        if (resp.status === 409 && typeof window !== 'undefined') {
-          if (d?.code === 'MODEL_CHANGED') window.dispatchEvent(new Event('owlagent:model-changed'));
-          if (d?.code === 'MODEL_SCOPE_CHANGED') window.dispatchEvent(new Event('owlagent:model-scope-changed'));
-        }
-      } catch {
-        /* 非 JSON */
+    while (!signal?.aborted) {
+      const from = counter.n;
+      if (!initial) {
+        await waitForRetry(backoff, signal);
+        if (signal?.aborted) return;
+        backoff = Math.min(Math.round(backoff * 1.6), 8000);
       }
-      handlers.onError(msg);
-      return;
-    }
-    // ★stability-24（2026-09-12）：作业号随响应头先到——首条 SSE 事件还没送到流就断时，照样能据此重连接回
-    //   （原先作业号只由首事件带：断早了 jobId=null → 下方重连循环进不去，不重连也不报错，气泡永远空着）。
-    if (!jobId) {
-      const headerJob = resp.headers.get('x-owlagent-job');
-      if (headerJob) jobId = headerJob;
-    }
-    let ended = (await consumeSSE(resp, h, counter, recoveryTimeoutMs)).ended;
-    let backoff = 800;
-    let recoveryFailures = 0;
-    while (!ended && jobId && !signal?.aborted) {
-      await new Promise((r) => setTimeout(r, backoff));
-      backoff = Math.min(Math.round(backoff * 1.6), 8000);
-      if (signal?.aborted) break;
-      let r2: Response;
-      const timed = recoverySignal(signal, recoveryTimeoutMs);
+      const resumeId = jobId;
+      let resp: Response | undefined;
       try {
-        r2 = await fetch(`/api/chat/jobs/${encodeURIComponent(jobId)}?from=${counter.n}`, {
-          headers: authHeaders(),
-          signal: timed.signal,
-        });
+        resp = await fetchWithDeadline(initial ? getInitial : (requestSignal) =>
+          fetch('/api/chat/jobs/' + encodeURIComponent(resumeId!) + '?from=' + from, {
+            headers: authHeaders(), signal: requestSignal,
+          }), signal, initial && !knownJobId ? firstRequestMs : recoveryTimeoutMs);
       } catch {
-        recoveryFailures += 1;
-        if (recoveryFailures >= 6) {
-          handlers.onError(uiText('连接连续中断，已停止自动等待。请检查网络后重试；不会自动重新发送原命令。'), true);
+        // 已知作业号时允许重试读取。首次 POST 未取得编号时，无法判断服务端是否已经执行。
+      }
+      if (signal?.aborted) {
+        void resp?.body?.cancel().catch(() => {});
+        return;
+      }
+      if (resp?.ok) {
+        const id = resp.headers.get('x-owlagent-job');
+        if (id && jobId && id !== jobId) {
+          void resp.body?.cancel().catch(() => {});
+          handlers.onError(uiText('连接断开、且重连失败，请重试'));
           return;
         }
-        continue; // 偶发断网仍重连；连续失败到上限才报错收尾，不无限等待。
-      } finally {
-        timed.clear();
-      }
-      if (!r2.ok) {
-        // 任务跑到一半会话过期（401）→ 给出会话过期的确定文案，让界面把死路一条的「重试」换成「请重新登录」；
-        // 其余重连失败仍是可「重试」的一般错误，措辞不变（零回归）。
-        handlers.onError(r2.status === 401 ? uiText('未登录或登录已过期') : uiText('连接断开、且重连失败，请重试'));
-        break;
-      }
-      const recovered = await consumeSSE(r2, h, counter, recoveryTimeoutMs);
-      ended = recovered.ended;
-      if (!recovered.sawEvent) {
-        recoveryFailures += 1;
-        if (recoveryFailures >= 6) {
-          handlers.onError(uiText('连接连续中断，已停止自动等待。请检查网络后重试；不会自动重新发送原命令。'), true);
+        if (id) h.onJob?.(id);
+        if (await consumeSSE(resp, h, counter, firstByteMs, signal)) return;
+      } else if (resp) {
+        const transient = resp.status === 408 || resp.status === 429 || resp.status >= 500;
+        if (!jobId || !transient) {
+          if (!initial || (jobId && resp.status === 401)) {
+            void resp.body?.cancel().catch(() => {});
+            handlers.onError(resp.status === 401 ? uiText('未登录或登录已过期') : uiText('连接断开、且重连失败，请重试'));
+            return;
+          }
+          let msg = friendlyStatus(resp.status);
+          try {
+            const d = await errorBody(resp, signal, recoveryTimeoutMs);
+            if (d?.error) msg = d.error;
+            if (resp.status === 409 && typeof window !== 'undefined') {
+              if (d?.code === 'MODEL_CHANGED') window.dispatchEvent(new Event('owlagent:model-changed'));
+              if (d?.code === 'MODEL_SCOPE_CHANGED') window.dispatchEvent(new Event('owlagent:model-scope-changed'));
+            }
+          } catch { /* 错误正文缺失，保留 HTTP 提示 */ }
+          if (!signal?.aborted) handlers.onError(msg);
           return;
         }
-        continue;
+        void resp.body?.cancel().catch(() => {});
       }
-      recoveryFailures = 0;
-    }
-    // ★stability-24 兜底：流到不了尾、又不是用户取消、却连作业号都没拿到（无从续连）——
-    //   如实报错让气泡出「重试」，绝不闷声留一个永远空着的泡泡（旧气泡那句「图片记录已丢失」对此情形是误导）。
-    if (!ended && !signal?.aborted && !jobId && counter.n === 0) {
-      handlers.onError(NETWORK_ERR, true);
+      if (signal?.aborted) return;
+      if (!jobId) {
+        handlers.onError(NETWORK_ERR, true);
+        return;
+      }
+      // 作业号、心跳、空响应都不能推进游标；成功补到新内容才重新开始计算失败次数。
+      if (counter.n > from) {
+        failures = 0;
+        backoff = 800;
+      } else if (!initial && ++failures >= 6) {
+        handlers.onError(uiText('连接连续中断，已停止自动等待。请检查网络后重试；不会自动重新发送原命令。'), true);
+        return;
+      }
+      initial = false;
     }
   } finally {
     handlers.onDone();
@@ -1175,43 +1123,38 @@ export async function streamChat(
   } = {},
 ): Promise<void> {
   await runJobStream(
-    async () => {
-      const timed = recoverySignal(opts.signal, opts.recoveryTimeoutMs ?? 15_000);
-      try {
-        return await fetch('/api/chat', {
-          method: 'POST',
-          headers: authHeaders(true),
-          // wechatFiles：「发我微信」时精确指定当前对话上方那些产物（可多份）+ 用真实文件名发送（不发 UUID）。
-          // wechatFileUrl/Name 保留作单份兼容（后端两者都认）。
-          body: JSON.stringify({
-            messages,
-            convId: opts.convId,
-            wechatFileUrl: opts.wechatFileUrl,
-            wechatFileName: opts.wechatFileName,
-            wechatFiles: opts.wechatFiles,
-            // 篇19 操作电脑：只在用户为这次对话打开开关时才带上（后端仍只对管理员放行、每步动作走确认卡）。缺省不带＝关。
-            allowOperate: opts.allowOperate,
-            allowOperateAct: opts.allowOperateAct,
-            // 编程识别专用：用户真正打的那句话（不含技能提示词前缀）。防开了技能后被误判进编程模式。
-            expected: opts.expected,
-            routingText: opts.routingText,
-            // 手动点选的技能 id（按选用顺序）：后端用 renderSelected 渲染同款分层块拼到本轮内容前。空/缺省＝无手动技能、零影响。
-            skillIds: opts.skillIds,
-            // 极简模式：开着则后端本轮跳过全部自动加注、推理档压底（极速直答）。缺省不带＝普通模式逐字节不变。
-            minimal: opts.minimal === true ? true : undefined,
-            // T115：助手消息时间戳——后端作业收尾把本轮回复权威落库时用同一个 at，与本地 PUT 的那条对得上、不产生第二条。
-            assistantAt: opts.assistantAt,
-          }),
-          signal: timed.signal,
-        });
-      } finally {
-        timed.clear();
-      }
-    },
+    (signal) => fetch('/api/chat', {
+      method: 'POST',
+      headers: authHeaders(true),
+      // wechatFiles：「发我微信」时精确指定当前对话上方那些产物（可多份）+ 用真实文件名发送（不发 UUID）。
+      // wechatFileUrl/Name 保留作单份兼容（后端两者都认）。
+      body: JSON.stringify({
+        messages,
+        convId: opts.convId,
+        wechatFileUrl: opts.wechatFileUrl,
+        wechatFileName: opts.wechatFileName,
+        wechatFiles: opts.wechatFiles,
+        // 篇19 操作电脑：只在用户为这次对话打开开关时才带上（后端仍只对管理员放行、每步动作走确认卡）。缺省不带＝关。
+        allowOperate: opts.allowOperate,
+        allowOperateAct: opts.allowOperateAct,
+        // 编程识别专用：用户真正打的那句话（不含技能提示词前缀）。防开了技能后被误判进编程模式。
+        expected: opts.expected,
+        routingText: opts.routingText,
+        uiLocale: uiLocale.value === 'zh-TW' ? 'zh-TW' : undefined,
+        // 手动点选的技能 id（按选用顺序）：后端用 renderSelected 渲染同款分层块拼到本轮内容前。空/缺省＝无手动技能、零影响。
+        skillIds: opts.skillIds,
+        // 极简模式：开着则后端本轮跳过全部自动加注、推理档压底（极速直答）。缺省不带＝普通模式逐字节不变。
+        minimal: opts.minimal === true ? true : undefined,
+        // T115：助手消息时间戳——后端作业收尾把本轮回复权威落库时用同一个 at，与本地 PUT 的那条对得上、不产生第二条。
+        assistantAt: opts.assistantAt,
+      }),
+      signal,
+    }),
     handlers,
     opts.signal,
     undefined,
     opts.recoveryTimeoutMs,
+    messages.some(m => m.files?.length || m.images?.length),
   );
 }
 
@@ -1222,17 +1165,7 @@ export async function subscribeJob(
   opts: { signal?: AbortSignal; recoveryTimeoutMs?: number } = {},
 ): Promise<void> {
   await runJobStream(
-    async () => {
-      const timed = recoverySignal(opts.signal, opts.recoveryTimeoutMs ?? 15_000);
-      try {
-        return await fetch(`/api/chat/jobs/${encodeURIComponent(jobId)}`, {
-          headers: authHeaders(),
-          signal: timed.signal,
-        });
-      } finally {
-        timed.clear();
-      }
-    },
+    (signal) => fetch('/api/chat/jobs/' + encodeURIComponent(jobId), { headers: authHeaders(), signal }),
     handlers,
     opts.signal,
     jobId,

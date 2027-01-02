@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// 回归用例会写入并清理临时附件，禁止继承服务实际使用的独立附件卷。
+delete process.env.OWLAGENT_FILES_ROOT;
 // npm 会把额外参数放在最后。Node 遇到第一个文件名就结束选项解析，须把并发数放在所有 glob 之前。
 import { testConcurrencyArgs } from './test-concurrency.mjs';
 

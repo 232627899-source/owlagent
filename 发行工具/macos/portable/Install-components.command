@@ -11,7 +11,7 @@ for option; do
             /bin/cat <<'USAGE'
 OwlAgent  ·  Mac 一键安装可选依赖
   /bin/bash "Install-components.command" [--desktop | --server] [--check]
-        [--app "$HOME/Applications/OwlAgent-QA22"] [--from "$HOME/Downloads/OwlAgent资源"] [--check-assets]
+        [--app "$HOME/Applications/OwlAgent-QA24"] [--from "$HOME/Downloads/OwlAgent资源"] [--check-assets]
 
   --desktop   使用本机目录 ~/.owlagent/components 。
   --server    使用独立服务器目录 ~/.owlagent-server/components 。
@@ -81,8 +81,8 @@ if [[ -z "$app" ]]; then
     here=$(cd -P -- "$(/usr/bin/dirname "$0")" && pwd -P)
     if [[ -f "$here/owlagent-version.json" && -f "$here/app/scripts/posix-launcher.mjs" ]]; then
         app=$here
-    elif [[ -d "$HOME/Applications/OwlAgent-QA22" && ! -L "$HOME/Applications/OwlAgent-QA22" ]]; then
-        app=$HOME/Applications/OwlAgent-QA22
+    elif [[ -d "$HOME/Applications/OwlAgent-QA24" && ! -L "$HOME/Applications/OwlAgent-QA24" ]]; then
+        app=$HOME/Applications/OwlAgent-QA24
     fi
 fi
 if [[ -z "$app" ]]; then

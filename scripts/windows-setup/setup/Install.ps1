@@ -21,9 +21,9 @@ $script:Message = ''
 $script:Failure = ''
 $script:Root = ''
 $script:Work = ''
-$script:ManifestHash = 'fd539e20f85a9904b14a45f7a8b22011a95b97b723f9be969d8361ceb0877428'
+$script:ManifestHash = '092891890f09261e36fe3bf62b68e708ea8af531ce7a9bcfa57da79148748608'
 $script:Result = [ordered]@{
-    edition = 'QA22'; ok = $false; status = 'initializing'; installation = ''; core = 'unchecked'
+    edition = 'QA24'; ok = $false; status = 'initializing'; installation = ''; core = 'unchecked'
     components = [ordered]@{}; installed = @(); reused = @(); downloads = 0
 }
 $labels = @{
@@ -65,7 +65,7 @@ function Get-Catalog {
         Stop-Setup 'catalog' '依赖清单与安装程序不一致，请重新解压完整的 04 文件夹。' 'Setup files do not match. Extract the entire 04 folder again.'
     }
     $catalog = [Text.Encoding]::UTF8.GetString($data) | ConvertFrom-Json
-    if ($catalog.version -ne 'QA22' -or $catalog.schema -ne 1) {
+    if ($catalog.version -ne 'QA24' -or $catalog.schema -ne 1) {
         Stop-Setup 'catalog' '依赖清单版本不兼容。' 'Incompatible component catalog.'
     }
     return $catalog
@@ -187,7 +187,7 @@ function Test-Core {
         $file = Get-ChildPath $script:Root $pin.path
         Assert-LocalPath $file
         if (-not [IO.File]::Exists($file) -or (Get-FileDigest $file) -cne $pin.sha256) {
-            Stop-Setup 'core-integrity' "核心文件缺失或版本不匹配，请用 QA22 完整包修复：$($pin.path)" "Missing or mismatched core file. Repair it with the complete QA22 package. $($pin.path)"
+            Stop-Setup 'core-integrity' "核心文件缺失或版本不匹配，请用 QA24 完整包修复：$($pin.path)" "Missing or mismatched core file. Repair it with the complete QA24 package. $($pin.path)"
         }
     }
     $script:Result.core = 'verified'
@@ -581,7 +581,7 @@ function Invoke-DependencySetup {
     $script:Catalog = Get-Catalog
     $script:Root = Select-Installation
     Assert-LocalPath $script:Root
-    Write-SetupMessage (Get-SetupText 'OwlAgent QA22 依赖检查' 'OwlAgent QA22 dependency check')
+    Write-SetupMessage (Get-SetupText 'OwlAgent QA24 依赖检查' 'OwlAgent QA24 dependency check')
     if ($script:Interactive) { Write-SetupMessage $script:Root }
     Test-Core
     Show-Modules

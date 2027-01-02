@@ -1,3 +1,4 @@
+import { ui } from '../i18n/ui.js';
 import { isImeEvent } from './panelStack';
 import { nextTick, type Ref } from 'vue';
 
@@ -76,9 +77,9 @@ export function fmtTs(ts: number): string {
  *  2026-08-29 归一进 msgstream（此前通道视图与工作台子组件各持一份）。 */
 export function relTs(ts: number): string {
   const diff = Date.now() - ts;
-  if (diff < 60_000) return '刚刚';
-  if (diff < 3_600_000) return Math.floor(diff / 60_000) + ' 分钟前';
-  if (diff < 86_400_000) return Math.floor(diff / 3_600_000) + ' 小时前';
-  if (diff < 30 * 86_400_000) return Math.floor(diff / 86_400_000) + ' 天前';
+  if (diff < 60_000) return ui('刚刚');
+  if (diff < 3_600_000) return ui('{0} 分钟前', [Math.floor(diff / 60_000)]);
+  if (diff < 86_400_000) return ui('{0} 小时前', [Math.floor(diff / 3_600_000)]);
+  if (diff < 30 * 86_400_000) return ui('{0} 天前', [Math.floor(diff / 86_400_000)]);
   return fmtTs(ts);
 }

@@ -7,6 +7,7 @@ agentdraft —— 主循环·草稿与兜底交付族（2026-08-25 从 agent.py 
 兜底交付（_auto_deliver_doc/_final_text_as_draft/_maybe_autodeliver——模型嘴上说交付了却没真出文件时，拿工作区成稿替它真生成真发卡·绝不丢产出）。
 自足零模块级环（tools/fsafety 皆函数内就地 import）；agent.py 顶部原样再导出（各个循环与 run_agent 调用、既有测试直引零改动）。
 """
+from .agentnotes import InternalNote
 import os
 import re
 import time
@@ -81,7 +82,7 @@ def msg_text(m):
 def _user_texts(user_messages):
     """从新到旧读取用户原话，忽略工具、助手消息和空白。"""
     for msg in reversed(user_messages or []):
-        if isinstance(msg, dict) and (msg.get("role") or "user") == "user":
+        if isinstance(msg, dict) and not isinstance(msg, InternalNote) and (msg.get("role") or "user") == "user":
             text = msg_text(msg)
             if text.strip():
                 yield text
@@ -527,6 +528,11 @@ def _maybe_autodeliver(user_messages, delivered_file, turn_start, final_text="")
     直接把这段回复转成 Word 交付——专治「要 Word 却只回了文字」。"""
     if delivered_file:
         return  # 本轮已给过文件，绝不重复发卡
+    from . import tools
+    # 子任务只产中间稿。提示中的「不要声称已生成文档」也可能命中文档意图。
+    # 统一由父任务出文件，避免多个子进程重复导出、覆盖同一份临时稿。
+    if os.environ.get("OWLAGENT_SUBAGENT") == "1" or "make_document" in tools._DISABLED_TOOLS:
+        return
     req = _user_doc_request(user_messages, final_text)
     if not req:
         return  # 本轮没有「该交付文档」之责

@@ -1,3 +1,4 @@
+import { setNDJSON } from '../core/http.js';
 import { Router } from 'express';
 import * as fs from 'node:fs';
 import path from 'node:path';
@@ -100,11 +101,7 @@ export function createTranslateRouter(store: ModelStore): Router {
       return;
     }
     // 流式 NDJSON：{delta:分片}×N + {result:全文} / {error}——面板逐字涌现、不等整句
-    res.writeHead(200, {
-      'Content-Type': 'application/x-ndjson; charset=utf-8',
-      'Cache-Control': 'no-cache',
-      'X-Accel-Buffering': 'no',
-    });
+    setNDJSON(res);
     const send = (obj: unknown) => {
       try {
         res.write(JSON.stringify(obj) + '\n');

@@ -47,3 +47,18 @@ test('Z-01·源码闸：引擎升级时先 emit turn_reset 再发状态；后端
   const bufSrc = readFileSync(new URL('../../../frontend/src/utils/streamingText.ts', import.meta.url), 'utf8');
   assert.ok(bufSrc.includes('clear(): void'), 'StreamingTextBuffer 必须有 clear()（丢弃未刷缓冲）');
 });
+
+test('超时落库保留提问和半截结果的中断标记，不把内部错误伪装成模型回答', () => {
+  const error = (reason?: string) => JSON.stringify({ type: 'error', interrupted: true, reason, error: 'private/debug/secret' });
+  const partial = JSON.stringify({ type: 'delta', text: '收到设备 23 台' });
+  const timeout = error('model_idle');
+  const notice = assembleAssistantReply([timeout], true);
+  assert.match(notice, /等待模型响应超时.*本轮未完成/);
+  assert.doesNotMatch(notice, /secret/);
+  assert.equal(assembleAssistantReply([partial, timeout, error()], true), '收到设备 23 台\n\n' + notice);
+  assert.equal(assembleAssistantReply([partial, timeout]), '收到设备 23 台');
+  assert.equal(assembleAssistantReply([timeout, '{"type":"turn_reset"}', partial], true), '收到设备 23 台');
+  assert.match(assembleAssistantReply([error('no_progress')], true), /长时间没有进展/);
+  assert.match(assembleAssistantReply([error('unknown')], true), /处理程序中途退出/);
+  assert.equal(assembleAssistantReply(['{"type":"error","error":"secret"}'], true), '');
+});

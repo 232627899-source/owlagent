@@ -1125,7 +1125,7 @@ test('音频转文字·接线：asrGen 由 resolveAsrGen 解析·backend-only·�
   const iAsr = jobs.indexOf('asrGen?: unknown');
   const iPayload = jobs.indexOf('payload: {');
   assert.ok(iAsr > 0 && iPayload > iAsr, 'asrGen 必须声明在 payload 之前（backend-only 兄弟字段·不在 payload 内）');
-  assert.ok(/child\.stdin\.write\(JSON\.stringify\(\{ \.\.\.opts\.payload, job_id: job\.id, toolAuth: this\.toolAuth\.toEnginePayload\(job\.id\) \}\)\)/.test(jobs), '下发引擎 stdin 的必须是 opts.payload+job_id+票据摘要（asrGen 天然不随对话下发·job_id 供中途补充读档·toolAuth=RWR-S02 只含摘要）');
+  // 常驻和一次性引擎实际收到的 stdin 由 unit/engine-handoff.test.ts 覆盖。
 });
 
 // —— 云端语音识别·瞬时错退避重试（2026-08-30 真机日志审计：163 次失败全是火山 ark「acquire failed」并发争抢/瞬时错，
@@ -4357,19 +4357,19 @@ test('录屏创作·智能海报把 LOGO 当独立画中画下发：runImage 仅
 
 // —— 录屏创作·智能海报把「AI 通读全片凝练的主标题」回给前端（用户 2026-07-17：标题由 AI 通读全片总结）——
 //   生图模型画中文字偶尔糊，用户光看海报图未必认得清 AI 到底把这条视频总结成了什么标题——故把这个干净的标题文字随海报结果回给前端明确显示。
-//   接线钉死三环：① 引擎 image 事件带 title（引擎侧另有 test_studio_cli 真跑门禁），② engine-run 从 image 事件接住 ev.title→out.title 并在收尾带出，
+//   接线钉死三环：① 引擎 image 事件带 title（引擎侧另有 test_studio_cli 真跑门禁），② engine-run 从 image 事件接住 ev.title→studioResult.title 并在收尾带出，
 //   ③ routes.ts 仅海报分支把 out.title 塞进 payload.title。漏任一环，前端就拿不到那个干净标题、回到「只画进图里·糊了也看不清」。
 test('录屏创作·智能海报把 AI 凝练的主标题回给前端：engine-run 从 image 事件接住 title 并带出、runImage 仅海报分支塞进 payload.title（用户 2026-07-17：标题由 AI 通读全片总结）', () => {
   const erSrc = readEngineRunSrc().replace(/\r\n/g, '\n');
   // ① StudioResult 带可选 title 字段（海报 image 事件带回的 AI 主标题落它）。
   assert.ok(/interface StudioResult\s*\{[\s\S]*?\btitle\?:\s*string/.test(erSrc),
     'StudioResult 必须有可选 title 字段（承接海报 image 事件带回的 AI 主标题）');
-  // ② 处理 image 事件时若带 title 就接住进 out.title（漏了标题就丢在引擎侧）。
-  assert.ok(/ev\.type === 'image'[\s\S]{0,200}ev\.title[\s\S]{0,60}out\.title\s*=\s*ev\.title/.test(erSrc),
-    'engine-run 处理 image 事件时必须把 ev.title 接住进 out.title');
-  // ③ 收尾（有图/有 data 分支）把 out.title 一并 resolve 出去（否则 finish 丢字段·routes 拿不到）。
-  assert.ok(/images:\s*out\.images,\s*data:\s*out\.data,\s*status:\s*out\.status,\s*title:\s*out\.title/.test(erSrc),
-    'engine-run 收尾必须把 out.title 一并带出');
+  // ② 处理 image 事件时若带 title 就接住进 studioResult.title（漏了标题就丢在引擎侧）。
+  assert.ok(/ev\.type === 'image'[\s\S]{0,200}ev\.title[\s\S]{0,60}studioResult\.title\s*=\s*ev\.title/.test(erSrc),
+    'engine-run 处理 image 事件时必须把 ev.title 接住进 studioResult.title');
+  // ③ 收尾（有图/有 data 分支）把 studioResult.title 一并 resolve 出去（否则 finish 丢字段·routes 拿不到）。
+  assert.ok(/images:\s*studioResult\.images,\s*data:\s*studioResult\.data,\s*status:\s*studioResult\.status,\s*title:\s*studioResult\.title/.test(erSrc),
+    'engine-run 收尾必须把 studioResult.title 一并带出');
   // ④ routes.ts 把 out.title 塞进 payload.title（海报与剪辑器智能封面都带——封面也让 AI 通读全片凝练标题·用户 2026-07-20）；LOGO 仅海报分支（封面 LOGO 烧进设计里·零回归）。
   const routesSrc = fs.readFileSync(new URL('../src/studio/routes.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const runImageBlock = /const runImage[\s\S]*?\n  };/.exec(routesSrc)?.[0] || '';
@@ -4760,7 +4760,7 @@ test('录屏创作·自动剪辑进度流式回传：纯读流真跑（跨块/�
   );
 
   const routesSrc = readStudioRoutesSrc().replace(/\r\n/g, '\n'); // 2026-08-25 前言归一 studio/upload——NDJSON 头在 upload.ts·合并读
-  assert.ok(/x-ndjson/.test(routesSrc), '/autocut 必须以 NDJSON（application/x-ndjson）边剪边推进度');
+  assert.ok(/ndjsonHead\(res\)/.test(routesSrc), '/autocut 必须以 NDJSON（application/x-ndjson）边剪边推进度');
   assert.ok(/onStatus/.test(routesSrc), '/autocut 必须把 onStatus 接进 runEngineStudio 实时转发进度');
   assert.ok(
     /bytes === 0[\s\S]{0,120}\.status\(400\)/.test(routesSrc),
@@ -8103,8 +8103,8 @@ test('录屏创作·一键成片前端入口（第四期 4.4+4.3 后台化）：
   const ed = readStudioEditorSrc().replace(/\r\n/g, '\n');
   assert.ok(/async function doOneclick\(\)/.test(ed) && /@click="doOneclick"/.test(ed), '剪辑器必须有 doOneclick 并绑定「🎬 一键成片」按钮');
   assert.ok(/studioUploadMaterial\(/.test(ed), '必须先把素材逐条落盘成媒体 URL（后台任务要落盘路径）');
-  assert.ok(/studioStartOneclickJob\(/.test(ed) && /studioGetJob\(/.test(ed), '必须走后台任务（发起+轮询）');
-  assert.ok(/studioListJobs\(\)[\s\S]{0,400}watchOneJob\(/.test(ed), '打开剪辑器必须恢复在跑的一键成片任务（关页/刷新回来接着看·与图文成片同待遇）');
+  assert.ok(/studioStartOneclickJob\(/.test(ed) && /read:\s*studioGetJob\b/.test(ed), '必须走后台任务（发起+轮询）');
+  assert.ok(/kind: 'oneclick', list: studioListJobs/.test(ed) && /oneTracker\.restore\(\)/.test(ed), '打开剪辑器必须恢复在跑的一键成片任务（关页/刷新回来接着看·与图文成片同待遇）');
   assert.ok(/kind: 'asr'/.test(ed), '字幕轨时间轴必须作 asr 转写交引擎（字幕步配字幕·剪辑步剪停顿）');
   assert.ok(/oneReport\.value\s*=\s*rep/.test(ed) && /label: ui\('一键成片'\)/.test(ed), '逐步小结必须接住展示·成片落 opResults');
   const rt = fs.readFileSync(new URL('../src/studio/routes.ts', import.meta.url), 'utf8');
@@ -11030,7 +11030,7 @@ test('录屏创作·录制中确认录的是哪块：实时标出「整个屏幕
   assert.ok(/const recSurface = ref\(''\)/.test(panelSrc), '有 recSurface 存录制来源文案');
   assert.ok(/recSurfaceLabel/.test(panelSrc), '面板用 recSurfaceLabel 把 displaySurface 映射成人话');
   assert.ok(/displaySurface/.test(panelSrc), '从屏幕轨的 getSettings().displaySurface 读真实来源');
-  assert.ok(/\{\{ recSurface \}\}/.test(panelSrc), '正在录制那一行显示 recSurface');
+  assert.ok(/\{\{ \$ui\(recSurface\) \}\}/.test(panelSrc), '正在录制那一行显示 recSurface');
   assert.ok(/v-if="recSurface"/.test(panelSrc), '读不到来源就不显示，绝不瞎标');
   assert.ok(/recSurface\.value = ''/.test(panelSrc), 'clearRecording 重置 recSurface，不把上段来源带给下一段');
 });
@@ -11095,7 +11095,7 @@ test('录屏创作·一键「转成 GIF」：把短录屏降帧+缩宽转成到�
   const routesSrc = readStudioRoutesSrc().replace(/\r\n/g, '\n');
   assert.ok(/\/gif/.test(routesSrc), '后端必须挂 POST /gif 路由');
   assert.ok(/'studio-gif'/.test(routesSrc), '/gif 必须调引擎 studio-gif 真跑 ffmpeg');
-  assert.ok(/x-ndjson/.test(routesSrc), '/gif 必须以 NDJSON 边转边推进度');
+  assert.ok(/ndjsonHead\(res\)/.test(routesSrc), '/gif 必须以 NDJSON 边转边推进度');
   assert.ok(
     /bytes === 0/.test(routesSrc) && routesSrc.includes('没有收到录像数据（请先录制或选择一段视频再转成 GIF）'),
     '/gif 空录像体仍必须在 spawn/流式之前先如实 400、且报 gif 专属人话（2026-08-25 前言归一·守住 e2e-studio ⑪ 诚实边界）',
@@ -11119,7 +11119,7 @@ test('录屏创作·一键「裁掉片头片尾」：按秒数掐掉开头手忙
   const routesSrc = readStudioRoutesSrc().replace(/\r\n/g, '\n');
   assert.ok(/'\/trim'/.test(routesSrc), '后端必须挂 POST /trim 路由');
   assert.ok(/'studio-trim'/.test(routesSrc), '/trim 必须调引擎 studio-trim 真跑 ffmpeg');
-  assert.ok(/x-ndjson/.test(routesSrc), '/trim 必须以 NDJSON 边裁边推进度（含「没什么可裁」「裁完没画面」也走流内事件）');
+  assert.ok(/ndjsonHead\(res\)/.test(routesSrc), '/trim 必须以 NDJSON 边裁边推进度（含「没什么可裁」「裁完没画面」也走流内事件）');
   assert.ok(
     /bytes === 0/.test(routesSrc) && routesSrc.includes('没有收到录像数据（请先录制或选择一段视频再裁剪片头片尾）'),
     '/trim 空录像体仍必须在 spawn/流式之前先如实 400、且报 trim 专属人话（2026-08-25 前言归一·守住 e2e-studio ⑬ 诚实边界）',
@@ -11145,7 +11145,7 @@ test('录屏创作·一键「截取封面图」：把预览此刻定格的画面
   const routesSrc = readStudioRoutesSrc().replace(/\r\n/g, '\n');
   assert.ok(/'\/frame'/.test(routesSrc), '后端必须挂 POST /frame 路由');
   assert.ok(/'studio-frame'/.test(routesSrc), '/frame 必须调引擎 studio-frame 真跑 ffmpeg 截帧');
-  assert.ok(/x-ndjson/.test(routesSrc), '/frame 必须以 NDJSON 边截边推进度（含「时刻非法」也走流内事件）');
+  assert.ok(/ndjsonHead\(res\)/.test(routesSrc), '/frame 必须以 NDJSON 边截边推进度（含「时刻非法」也走流内事件）');
   assert.ok(
     /bytes === 0/.test(routesSrc) && routesSrc.includes('没有收到录像数据（请先录制或选择一段视频再截取封面图）'),
     '/frame 空录像体仍必须在 spawn/流式之前先如实 400、且报 frame 专属人话（2026-08-25 前言归一·守住 e2e-studio ⑮ 诚实边界）',
@@ -11172,7 +11172,7 @@ test('录屏创作·一键「视频概览图」：把整段屏幕录像等距抽
   const routesSrc = readStudioRoutesSrc().replace(/\r\n/g, '\n');
   assert.ok(/'\/storyboard'/.test(routesSrc), '后端必须挂 POST /storyboard 路由');
   assert.ok(/'studio-storyboard'/.test(routesSrc), '/storyboard 必须调引擎 studio-storyboard 真跑 ffmpeg 抽帧拼图');
-  assert.ok(/x-ndjson/.test(routesSrc), '/storyboard 必须以 NDJSON 边抽帧边推进度');
+  assert.ok(/ndjsonHead\(res\)/.test(routesSrc), '/storyboard 必须以 NDJSON 边抽帧边推进度');
   assert.ok(
     /bytes === 0/.test(routesSrc) && routesSrc.includes('没有收到录像数据（请先录制或选择一段视频再生成概览图）'),
     '/storyboard 空录像体仍必须在 spawn/流式之前先如实 400、且报 storyboard 专属人话（2026-08-25 前言归一·守住 e2e-studio ⑰ 诚实边界）',
@@ -11197,7 +11197,7 @@ test('录屏创作·一键「转竖屏」：把横屏录像一键转成 9:16 手
   const routesSrc = readStudioRoutesSrc().replace(/\r\n/g, '\n');
   assert.ok(/'\/vertical'/.test(routesSrc), '后端必须挂 POST /vertical 路由');
   assert.ok(/'studio-vertical'/.test(routesSrc), '/vertical 必须调引擎 studio-vertical 真跑 ffmpeg 模糊背景 + 居中前景 overlay 重编码');
-  assert.ok(/x-ndjson/.test(routesSrc), '/vertical 必须以 NDJSON 边转边推进度');
+  assert.ok(/ndjsonHead\(res\)/.test(routesSrc), '/vertical 必须以 NDJSON 边转边推进度');
   assert.ok(
     /bytes === 0/.test(routesSrc) && routesSrc.includes('没有收到录像数据（请先录制或选择一段视频再转竖屏）'),
     '/vertical 空录像体仍必须在 spawn/流式之前先如实 400、且报转竖屏专属人话（2026-08-25 前言归一 upload.ts·判在 receiveUpload、专属人话在端点调用点·守住 e2e-studio ㉓ 诚实边界）',
@@ -12191,9 +12191,9 @@ test('快手评论确定性抓取器：摸 GraphQL 接口（请求体带 pcursor
   //    ChatJobManager.spawnEngine 先前只监听 child 'close'，引擎不退出就永远等。补齐与面板同款的无进展看门狗——
   //    引擎任何一行输出刷新计时，连续 15 分钟零输出＝判卡死；可断点续做的知识库任务自动有界重开续做，其余如实报错兜底。
   const chatJobsSrc = fs.readFileSync(new URL('../src/chat/jobs.ts', import.meta.url), 'utf8');
-  assert.ok(chatJobsSrc.includes('NO_PROGRESS_MS') && chatJobsSrc.includes('15 * 60_000'), '对话作业必须有 15 分钟无进展看门狗常量');
+  assert.ok(chatJobsSrc.includes('ENGINE_NO_PROGRESS_MS') && chatJobsSrc.includes('startEngineNoProgressWatchdog('), '对话作业必须使用共享的无进展看门狗');
   assert.ok(chatJobsSrc.includes('onEngineNoProgress'), '看门狗触发必须走统一处置（自动续做 or 兜底报错）');
-  assert.ok(chatJobsSrc.includes('lastActivityAt = Date.now()'), '引擎任何一行输出都刷新看门狗计时（正常干活绝不误杀）');
+  assert.ok(chatJobsSrc.includes('watchdog.touch()'), '引擎任何一行输出都刷新看门狗计时（正常干活绝不误杀）');
   assert.ok(chatJobsSrc.includes('kbResumable') && chatJobsSrc.includes('MAX_AUTO_RESTARTS'), '可断点续做的知识库任务卡死→有界自动重开续做（超上限如实报错）');
   assert.ok(chatJobsSrc.includes('job.restarting') && chatJobsSrc.includes('job.child !== child'), '自动续做过渡窗/被顶替时旧子进程 close 只让位（不收尾/不误还名额）');
   assert.ok(chatJobsSrc.includes('"kb_resumable"'), '拦截引擎 kb_resumable 标记置位（纯服务端·不转发前端）');
@@ -12606,7 +12606,12 @@ test('第二轮同款·全链接线：反馈路由+记住并改进+查看器样�
   assert.ok(/readableLen\(m\.text\) >= 400/.test(crv), '较长回复给字数参考（≥400 字·去排版记号·与主对话同款）');
   // 2026-08-30 用户：断连提示条已删（毫秒级轮询无缝兜底·提示纯噪声）——钉「不再有提示条+兜底机制还在」
   assert.ok(!/实时连接中断——/.test(crv), '断连提示条已删（用户明令·别加回来）');
-  assert.ok(/if \(sseAbort === old\) sseAbort = null/.test(crv), 'SSE 只清理自己那个旧连接，迟到收尾不得顶掉新连接');
+  assert.match(crv, /onSettled:\s*\(old\)\s*=>\s*{\s*(?:\/\/[^\n]*\s*)*if \(sseAbort !== old\) return;\s*sseAbort = null;/,
+    'SSE 只清理自己的连接，迟到收尾不得顶掉新连接');
+  assert.match(crv, /if \(sseAbort && !sseAbort\.signal\.aborted\) return;/,
+    '同一代次已有连接时不重新订阅');
+  assert.match(crv, /if \(progress\.status === 'ok' && !receivingProgress\(\)\)/,
+    '轮询期间恢复收包后，迟到的进度不得覆盖实时状态');
   assert.ok(/pr\.active && pr\.generating && !sseAbort/.test(crv), 'SSE 断开后快速轮询必须接管并按当前代次重连');
   const wb = rd('../../frontend/src/components/ChannelWorkbench.vue');
   assert.ok(/cr-wb-fab/.test(wb) && /任务工作台/.test(wb), '任务工作台子组件：右侧入口+面板（阶段/工具/技能/文件聚合）');

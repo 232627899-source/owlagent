@@ -336,6 +336,145 @@ class TestRpaCapabilityPermit(unittest.TestCase):
         self.assertEqual(real_execute.call_count, 1, "确定的资源许可拒绝不做无效重试")
         self.assert_action_denied("run", events, data, fid, ws, "OUTSIDE_SENTINEL")
 
+    def test_later_audit_cannot_change_file_result(self):
+        # 追加一次相反结论的权限判断，覆盖项目说明 / 预读等二次检查。
+        run_tool = tools.run_tool
+        for sub in ("run", "run-step"):
+            for actual_ok in (False, True):
+                with self.subTest(sub=sub, actual_ok=actual_ok):
+                    owned = self.conv / "owned.txt"
+                    outside = self.outside / "ordinary.txt"
+                    target, another = (owned, outside) if actual_ok else (outside, owned)
+
+                    def with_audit(*args, **kwargs):
+                        answer = run_tool(*args, **kwargs)
+                        self.assertEqual(policy.check_path("read", str(another))[0], not actual_ok)
+                        return answer
+
+                    with mock.patch.object(tools, "run_tool", side_effect=with_audit) as real:
+                        events, data, fid, ws = self.execute(sub, [self.step("file.read", target)], self.permit())
+                    self.assertEqual(real.call_count, 1)
+                    if actual_ok:
+                        self.assertEqual(data["status"], "succeeded")
+                        self.assertIn("USER_A_PRIVATE_0", json.dumps(events))
+                    else:
+                        self.assert_action_denied(sub, events, data, fid, ws, "OUTSIDE_SENTINEL")
+
+    def test_write_only_and_project_notes_do_not_change_replay(self):
+        permit = self.permit([self.conv])
+        permit["fs"]["actions"] = ["write"]
+        target = self.conv / "report.txt"
+        (self.conv / "项目说明.md").write_text("PRIVATE_NOTE", encoding="utf-8")
+        with mock.patch.dict(tools._README_INJECTED, {"done": False}):
+            events, data, _, _ = self.execute("run", [self.step("file.write", target, "done")], permit)
+            self.assertEqual(data["status"], "succeeded")
+            self.assertEqual(target.read_text(encoding="utf-8"), "done")
+            events, data, _, _ = self.execute("run-step", [self.step("file.read", target)], self.permit())
+            self.assertEqual(data["status"], "succeeded")
+            self.assertNotIn("PRIVATE_NOTE", json.dumps(events))
+
+    def test_refusal_on_retry_stops_and_does_not_cache_success(self):
+        from owlagent_engine.rpa import runner as rpa_runner
+
+        step = self.step("file.read", self.outside / "ordinary.txt")
+        step.pop("on_error")
+        original = rpa_runner.execute_step
+        attempts = []
+
+        def once(*args, **kwargs):
+            attempts.append(1)
+            if len(attempts) == 1:
+                return {"status": "failed", "detail": "I/O"}
+            return original(*args, **kwargs)
+
+        with mock.patch.object(rpa_runner, "execute_step", side_effect=once), mock.patch.object(time, "sleep"):
+            events, data, fid, ws = self.execute("run", [step], self.permit())
+        self.assertEqual(len(attempts), 2)
+        self.assert_action_denied("run", events, data, fid, ws, "OUTSIDE_SENTINEL")
+
+    def test_missing_copy_delete_and_folder_write_cannot_satisfy_not_empty(self):
+        folder = self.conv / "folder"
+        folder.mkdir()
+        missing = self.conv / "missing.txt"
+        copy_step = self.step("file.copy", missing)
+        copy_step["params"] = {"source": str(missing), "dest": str(self.conv / "new.txt")}
+        for step in (copy_step, self.step("file.write", folder, "x"), self.step("file.delete", missing)):
+            with self.subTest(kind=step["kind"]):
+                events, data, fid, ws = self.execute("run", [step], self.permit())
+                self.assert_action_denied("run", events, data, fid, ws)
+        self.assertFalse((self.conv / "new.txt").exists())
+
+    def test_policy_exception_never_grants_file_access(self):
+        from owlagent_engine import fsafety
+
+        target = self.conv / "owned.txt"
+        with mock.patch.object(policy, "check_path", side_effect=RuntimeError("unavailable")):
+            for resolve in (fsafety.resolve_for_read, fsafety.resolve_in_root):
+                with self.subTest(resolver=resolve.__name__):
+                    with self.assertRaisesRegex(fsafety.SafetyError, "无法核对"):
+                        resolve(str(target))
+
+    def test_same_name_hint_never_converts_refusal_to_text_success(self):
+        folder = self.conv / "sub"
+        folder.mkdir()
+        other = folder / "unrelated.txt"
+        other.write_text("keep", encoding="utf-8")
+        for sub in ("run", "run-step"):
+            step = self.step("file.write", other.name, "bad")
+            events, data, fid, ws = self.execute(sub, [step], self.permit([folder]))
+            self.assert_action_denied(sub, events, data, fid, ws)
+            self.assertFalse((self.conv / other.name).exists())
+            self.assertEqual(other.read_text(encoding="utf-8"), "keep")
+
+    def test_binary_and_unreadable_files_never_count_as_success(self):
+        for name, content in (("opaque.bin", bytes(32)), ("broken.docx", b"PK" + bytes(16))):
+            target = self.conv / name
+            target.write_bytes(content)
+            with self.subTest(name=name), mock.patch.object(tools, "_extract_office_text", return_value=None):
+                events, data, fid, ws = self.execute("run", [self.step("file.read", target)], self.permit())
+                self.assert_action_denied("run", events, data, fid, ws)
+
+    def test_repeated_scanned_pdf_is_recognized_once_per_flow(self):
+        from owlagent_engine import fileread
+
+        target = self.conv / "scan.pdf"
+        target.write_bytes(b"%PDF-1.4")
+        step = self.step("file.read", target)
+        with mock.patch.object(tools, "_extract_office_text", return_value=""), mock.patch.object(
+                fileread, "_pdf_scanned_ocr_text", return_value="SCANNED_CONTENT") as ocr:
+            for expected in (1, 2):
+                events, data, _, _ = self.execute("run", [step, dict(step, id="s2")], self.permit())
+                self.assertEqual(data["status"], "succeeded", json.dumps(events))
+                self.assertEqual(ocr.call_count, expected)
+                for action in data["steps"]:
+                    self.assertIn("SCANNED_CONTENT", action["detail"])
+
+    def test_failed_read_and_updated_file_are_not_reused(self):
+        from owlagent_engine import fileread, fsafety
+        from owlagent_engine.rpa.readcache import scoped_reads
+
+        target = self.conv / "revision.pdf"
+        target.write_bytes(b"%PDF-1.4")
+
+        def read():
+            return fileread.tool_read_file({"path": str(target)})
+
+        @scoped_reads
+        def process():
+            self.assertIsInstance(read(), fsafety.FileRefusal)
+            self.assertIn("OCR_FIRST", read())
+            self.assertIn("OCR_FIRST", read())
+            target.write_bytes(b"%PDF-1.4 revised")
+            self.assertIn("OCR_UPDATED", read())
+            with mock.patch.object(policy, "check_path", return_value=(False, "denied")):
+                self.assertIsInstance(read(), fsafety.FileRefusal)
+
+        with mock.patch.dict(tools._RPA_REPLAY, {"on": True}), \
+                mock.patch.object(tools, "_extract_office_text", return_value=""), \
+                mock.patch.object(fileread, "_pdf_scanned_ocr_text", side_effect=[None, "OCR_FIRST", "OCR_UPDATED"]) as ocr:
+            process()
+            self.assertEqual(ocr.call_count, 3)
+
     def test_round_reset_clears_permit(self):
         from owlagent_engine import roundreset
 

@@ -196,7 +196,7 @@ export const FAMILIES = [
   {
     id: 'agent',
     root: E('agent.py'),
-    base: ['agent.py', 'agentdraft.py', 'agentretry.py', 'agentcoding.py', 'agentthink.py', 'agentcompress.py', 'agentturn.py', 'agenttrunc.py', 'agentround.py', 'agentshape.py', 'agentreceipts.py', 'tool_menu.py'].map(E), // agentshape：2026-09-22 第九族（消息成形与错误归类）从 agent.py 等价拆出、agent.py 原样再导出；正向闸钉的文案本就在这一撮里，故进 base 而非 autoMerged。agentreceipts：2026-10-24 工具回执、截图回灌与推理协商族等价拆出，同样进 base 保持合并读覆盖
+    base: ['agent.py', 'agentdraft.py', 'agentretry.py', 'agentcoding.py', 'agentthink.py', 'agentcompress.py', 'agentturn.py', 'agenttrunc.py', 'agentround.py', 'agentshape.py', 'agentreceipts.py', 'routing_zh.py', 'tool_menu.py'].map(E), // agentshape：2026-09-22 第九族（消息成形与错误归类）从 agent.py 等价拆出、agent.py 原样再导出；正向闸钉的文案本就在这一撮里，故进 base 而非 autoMerged。agentreceipts：2026-10-24 工具回执、截图回灌与推理协商族等价拆出，同样进 base 保持合并读覆盖
     extra: [
       {
         file: E('agentusage.py'),
@@ -235,7 +235,7 @@ export const FAMILIES = [
     //   「引擎族模块必进合并读名单」闸与工具登记闸都要读到它，故同样进 base 而非 autoMerged。
     // deckgen / fontcheck：2026-10-22 内置《通用培训课件生成程序》桥 + 字体回退（只被 doctools 用，判据 ② 看不见），进 base 走合并读。
     // localurl：2026-12-23 本地网页地址规整从 tools.py 拆出（tools.py 原样再导出，regression-chat 钉着它的定义）。
-    base: ['tools.py', 'localurl.py', 'attachops.py', 'delegate.py', 'progressops.py', 'mediatools.py', 'media_specs.py', 'mediatoolregistry.py', 'rpatools.py', 'moa.py', 'coding_workbench.py', 'webtools.py', 'doctools.py', 'doubao.py', 'pdfops.py', 'fileread.py', 'filewrite.py', 'operate.py', 'browser.py', 'cmdtools.py', 'leads.py', 'kbtools.py', 'expertthink.py', 'memevents.py', 'convmirror.py', 'mediaassets.py', 'kpleads.py', 'kbsearch.py', 'sidetools.py', 'cutouttools.py', 'checkuptool.py', 'deckgen.py', 'fontcheck.py', 'officeinspect_spec.py', 'motionqa.py', 'video_layout.py', 'video_framing.py', 'vehicle_film.py', 'video_titles.py'].map(E),
+    base: ['tools.py', 'localurl.py', 'attachops.py', 'delegate.py', 'delegate_drafts.py', 'progressops.py', 'mediatools.py', 'media_specs.py', 'mediatoolregistry.py', 'rpatools.py', 'moa.py', 'coding_workbench.py', 'webtools.py', 'doctools.py', 'doubao.py', 'pdfops.py', 'fileread.py', 'filewrite.py', 'operate.py', 'browser.py', 'cmdtools.py', 'leads.py', 'kbtools.py', 'expertthink.py', 'memevents.py', 'convmirror.py', 'mediaassets.py', 'kpleads.py', 'kbsearch.py', 'sidetools.py', 'cutouttools.py', 'checkuptool.py', 'deckgen.py', 'fontcheck.py', 'officeinspect_spec.py', 'motionqa.py', 'video_layout.py', 'video_framing.py', 'vehicle_film.py', 'video_titles.py'].map(E),
     extra: [],
     drop: [],
   },
@@ -286,7 +286,7 @@ export const FAMILIES = [
   {
     id: 'chatJobs',
     root: B('chat/jobs.ts'),
-    base: ['chat/jobs.ts', 'chat/media-prep.ts', 'chat/worker-pool.ts', 'chat/interrupted-tools.ts', 'chat/auto-continue.ts', 'chat/job-tool-events.ts'].map(B), // job-tool-events：2026-10-24 从 jobs.ts 拆出的技能/知识/待办/确认事件消费族，保留基础合并读覆盖
+    base: ['chat/jobs.ts', 'chat/media-prep.ts', 'chat/worker-pool.ts', 'chat/interrupted-tools.ts', 'chat/auto-continue.ts', 'chat/job-tool-events.ts', 'chat/job-grants.ts'].map(B), // job-tool-events：2026-10-24 从 jobs.ts 拆出的技能/知识/待办/确认事件消费族，保留基础合并读覆盖
     extra: [
       {
         file: B('chat/job-lessons.ts'),

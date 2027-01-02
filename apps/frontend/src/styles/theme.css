@@ -131,6 +131,11 @@
   --ui-mono: ui-monospace, 'SF Mono', Menlo, 'PingFang SC', monospace;
 }
 
+/* 繁体字优先采用当地字形。未装对应字体的离线环境仍可用包内思源黑体。 */
+:root:lang(zh-TW) {
+  --ui-font: 'Source Han Sans TW', 'Source Han Sans TC', '思源黑體', 'PingFang TC', 'Noto Sans TC', 'Noto Sans CJK TC', 'Microsoft JhengHei', 'Source Han Sans CN', system-ui, sans-serif;
+}
+
 :root[data-reading-size='12'] {
   --font-caption: 12px;
   --font-control: 12px;

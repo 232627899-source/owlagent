@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import http from 'node:http';
+import type http from 'node:http';
+import { createBackendHttpServer } from './server/route-start.js';
 import { PROGRAM_ROOT, resolveAppDataRoot, resolveDataRoots, type DataRoots } from './config/paths.js';
 import { createLogger, installConsoleRedaction } from './core/logger.js';
 import { checkStartupPolicy } from './config/startup-policy.js';
@@ -98,7 +99,7 @@ async function main(): Promise<void> {
   if (publicMode) log.info('运行在公开/云端模式：静态令牌禁用、强制登录');
 
   const { app, loadRoutes } = createMinimalApp(roots, auth);
-  const server = http.createServer(app);
+  const server = createBackendHttpServer(app);
 
   const realtime = new RealtimeRegistry();
   realtime.attach(server);

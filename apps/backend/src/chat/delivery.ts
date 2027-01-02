@@ -434,23 +434,39 @@ export function parseExtractedCandidates(out: string): ExtractCandidate[] {
 /** 把本回合缓冲事件里的 delta 文本按序拼成助手回复全文（只认 delta，忽略文件/记忆/来源等其它事件）。纯函数。
  *  ★Z-01（2026-09-11）：见到 turn_reset 事件（快通道升级重跑时引擎发出）就把此前累的正文作废——
  *  那截是快通道被腰斩的半截话术，绝不再焊在重跑稿前面（真机曾拼出「…我这一轮没法执<think>」这种断头话）。 */
-export function assembleAssistantReply(lines: string[]): string {
+export function assembleAssistantReply(lines: string[], saveInterruption = false): string {
   let text = '';
+  let notice = '';
   for (const line of lines || []) {
     if (line.includes('"turn_reset"')) {
       try {
-        if ((JSON.parse(line) as { type?: string }).type === 'turn_reset') { text = ''; continue; }
+        if ((JSON.parse(line) as { type?: string }).type === 'turn_reset') { text = ''; notice = ''; continue; }
       } catch { /* 坏行当普通行 */ }
     }
-    if (!line.includes('"delta"')) continue;
+    if (!line.includes('"delta"') && !(saveInterruption && line.includes('"interrupted"'))) continue;
     try {
-      const ev = JSON.parse(line) as { type?: string; text?: string };
+      const ev = JSON.parse(line) as { type?: string; text?: string; interrupted?: boolean; reason?: string };
       if (ev.type === 'delta' && typeof ev.text === 'string') text += ev.text;
+      // 关闭页面后，历史也要能区分正常结束与半截结果。不把服务商报错或内部路径写进正文。
+      if (saveInterruption && ev.type === 'error' && ev.interrupted === true) {
+        // 只存一次，并保留最先识别的具体原因，避免停止进程时的后续事件覆盖它。
+        if (ev.reason === 'model_idle') notice ||= '⚠️ 等待模型响应超时，本轮未完成。请核对已有结果后再继续。';
+        else if (ev.reason === 'no_progress') notice ||= '⚠️ 任务长时间没有进展，已停止等待。请核对已有结果后再继续。';
+        else notice ||= '⚠️ 处理程序中途退出，本轮未完成。请核对已经执行的操作后再继续。';
+      }
     } catch {
       /* 坏行跳过 */
     }
   }
-  return text;
+  return notice ? text + (text ? '\n\n' : '') + notice : text;
+}
+
+/** 文件交付时即可停止扫描，避免在每次计划交接时重新装配附件清单。 */
+export function hasJobProduct(lines: string[]): boolean {
+  return lines.some((line) => {
+    if (!/"(?:image|video|file)"/.test(line)) return false;
+    try { return ['image', 'video', 'file'].includes(JSON.parse(line)?.type); } catch { return false; }
+  });
 }
 
 /**

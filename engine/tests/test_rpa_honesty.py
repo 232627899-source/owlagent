@@ -35,13 +35,25 @@ class TestHonestRunStatus(unittest.TestCase):
 
         def stub(name, args):
             calls.append(name)
-            return "「browser」这项能力当前未开启或未授权、不可用。", {"refused": True}
+            return "工具执行出错：暂时无法连接", {"error": True}
 
         flow = {"id": "f1", "name": "测试", "steps": [_nav_step(on_error="retry")]}
         r = runner.run_flow(flow, run_tool_fn=stub)
         self.assertEqual(r.status, "failed", "步骤失败（重试耗尽）整单必须 failed，绝不假成功")
         self.assertIn("失败", r.error)
         self.assertEqual(len(calls), 3, "retry 要真重试：首败后再试 2 次（共 3 次调用）")
+
+    def test_refused_is_not_a_transient_error(self):
+        calls = []
+
+        def stub(name, args):
+            calls.append(name)
+            return "「browser」这项能力当前未开启或未授权、不可用。", {"refused": True}
+
+        flow = {"id": "f1", "name": "测试", "steps": [_nav_step(on_error="retry")]}
+        result = runner.run_flow(flow, run_tool_fn=stub)
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(len(calls), 1)
 
     def test_failed_step_skip_still_fails_run(self):
         def stub(name, args):

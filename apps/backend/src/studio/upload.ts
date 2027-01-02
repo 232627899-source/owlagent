@@ -6,6 +6,7 @@
  * 各端点只留两句话术（媒体缺/空片）与各自的引擎调用；subtitle-burn/auto-subtitle 的信封头拆包收片形状独特、
  * 只复用 studioTmp/ndjsonHead/cleanup，不走 receiveUpload。
  */
+import { setNDJSON } from '../core/http.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -52,10 +53,7 @@ export async function receiveUpload(req: Request, res: Response, srcPath: string
  *  空录像/超上限已在 receiveUpload 守住。返回 writeLine（连接已断静默忽略）。 */
 export function ndjsonHead(res: Response): (obj: unknown) => void {
   res.status(200);
-  res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-cache, no-transform');
-  res.setHeader('X-Accel-Buffering', 'no');
-  res.flushHeaders();
+  setNDJSON(res);
   return (obj: unknown) => {
     try {
       res.write(JSON.stringify(obj) + '\n');

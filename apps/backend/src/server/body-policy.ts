@@ -7,7 +7,7 @@ export const SELF_AUTH_PREFIXES = ['/api/v1'];
 /** Guard Token 只保护精确 shutdown 路由，不覆盖管理员 restart / autostart。 */
 export const MACHINE_TOKEN_ROUTES = ['/api/chat/system/shutdown'];
 
-export const INTERNAL_ONLY_PREFIXES = ['/api/knowledge-internal', '/api/selfcheck-internal'];
+export const INTERNAL_ONLY_PREFIXES = ['/api/knowledge-internal', '/api/selfcheck-internal', '/api/engine-internal'];
 export const SESSION_OR_INTERNAL_PREFIXES = ['/api/browser'];
 export const INTERNAL_TOKEN_PREFIXES = [...INTERNAL_ONLY_PREFIXES, ...SESSION_OR_INTERNAL_PREFIXES];
 

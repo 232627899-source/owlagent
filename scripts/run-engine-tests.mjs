@@ -220,6 +220,12 @@ if (setupOnly) {
 
 // 建议版本（engine/.python-version）与本机不一致只 **WARN**，绝不拒跑：
 // 硬拒＝本机 3.10 的开发者从此跑不了引擎测试，5900 多条用例整套失联（铁律 0）。
+// 从 OwlAgent 终端运行测试时，隔离当前账号、工作区和任务。每个分片由
+// test_000_suite_guard 在系统临时目录各自建立数据根，避免并发覆盖或命中旧断点。
+for (const key of Object.keys(env)) {
+  if (/^OWLAGENT_(APP_DATA|AGENT_DATA|DATA_ROOTS|FS_ROOT|FILES_ROOT|JOB_ID)$/i.test(key)) delete env[key];
+}
+
 const sug = suggestedVersion(root);
 if (sug && v && (sug.major !== v.major || sug.minor !== v.minor)) {
   console.warn(`[engine-tests] 提示：本机受控 venv 是 ${v.text}，而 engine/.python-version 建议 ${sug.text}（CI 也跑这个）——两把尺不同，本机绿了不代表 CI 绿。`);
@@ -234,7 +240,7 @@ const files = args.filter((a) => !a.startsWith('--'));
 // 照字面「必须走 json 口」会把「引擎测试还能跑」这个能力砍掉（铁律 0）。
 const jsonRunner = path.join(engineDir, 'unittest_json_runner.py');
 const useJsonRunner = fs.existsSync(jsonRunner);
-const resultJson = path.join(os.tmpdir(), `owl-engine-result-${process.pid}.json`);
+const resultJson = path.join(os.tmpdir(), `owl-engine-result-${process.pid}-${randomUUID()}.json`);
 if (!useJsonRunner) console.warn('[engine-tests] 未找到 engine/unittest_json_runner.py，回落 `-m unittest`（跳过数将按未验处理，不按 0 处理）');
 const baseForward = useJsonRunner ? ['-X', 'utf8', jsonRunner] : ['-X', 'utf8', '-m', 'unittest'];
 // 文件参数 → 模块名（engine/tests/test_x.py → tests.test_x）；已是模块名（含点且非 .py）则原样直用。
@@ -244,8 +250,8 @@ const modsFromFiles = files.map((f) => {
   const relp = path.relative(engineDir, abs).split(path.sep).join('/').replace(/\.py$/, '');
   return relp.replace(/\//g, '.');
 });
-// 墙钟上限（2026-08-22 升级审查收口）：全量正常约 8 分钟、给 25 分钟冗余；定向文件跑 10 分钟。
-// 挂死的测试超时被杀即失败并如实说明（不再无限拖死 CI）。分片并行时每片各自计时（同一上限）。
+// 每片独立计时。只有 unittest 确实跑完了用例才刷新，刷日志的卡死测试仍会被终止。
+// 不支持机器结果的旧引擎保留原来的总时限。
 const timeout = files.length ? 600_000 : 1_500_000;
 // ── 分片并行（2026-09-23 质检提速）────────────────────────────────────────────
 // 全量 discover 且机器口可用时，按模块分成 N 个解释器进程同时跑，逐片 json 合账后与串行一趟完全相等
@@ -274,17 +280,29 @@ function runOne(forward, idx) {
   const child = spawn(py, forward, {
     cwd: engineDir,
     stdio: ['inherit', 'inherit', 'pipe'],
-    env: { ...env, ...(jsonPath ? { OWL_UNITTEST_JSON: jsonPath } : {}) },
+    env: { ...env, ...(jsonPath ? { OWL_UNITTEST_JSON: jsonPath, OWL_UNITTEST_PROGRESS: jsonPath + '.progress' } : {}) },
   });
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', (d) => { process.stderr.write(d); errText += d; });
   let killedByTimeout = false;
   const timer = setTimeout(() => { killedByTimeout = true; try { child.kill('SIGKILL'); } catch { /* 已退出 */ } }, timeout);
+  let reported = 0;
+  const probe = jsonPath && setInterval(() => {
+    try {
+      const size = fs.statSync(jsonPath + '.progress', { throwIfNoEntry: false })?.size ?? 0;
+      if (size > reported && !killedByTimeout) {
+        reported = size;
+        timer.refresh();
+      }
+    } catch { /* 进度读取失败时保留现有计时 */ }
+  }, 5_000);
   return new Promise((resolve) => {
     const done = (code, signal, spawnErr) => {
       clearTimeout(timer);
+      if (probe) clearInterval(probe);
       let json = null;
       if (jsonPath) {
+        try { fs.rmSync(jsonPath + '.progress', { force: true }); } catch { /* 临时文件 */ }
         try { json = JSON.parse(fs.readFileSync(jsonPath, 'utf8')); } catch { /* 没落成（子进程崩在跑之前等）就回落解析，绝不因此判红 */ }
         try { fs.rmSync(jsonPath, { force: true }); } catch { /* 清不掉无妨，落在临时目录 */ }
       }
@@ -399,7 +417,7 @@ if (!files.length && !killedByTimeout && !signal && !spawnErr) {
   }
 }
 if (killedByTimeout || signal || spawnErr) {
-  console.error(`[engine-tests] ✖ 子进程异常终止${signal ? `（信号 ${signal}）` : ''}${spawnErr ? `：${spawnErr.message}` : ''}${killedByTimeout ? `——超墙钟 ${Math.round(timeout / 1000)}s 被杀` : ''}（按失败处理，绝不假绿）`);
+  console.error(`[engine-tests] ✖ 子进程异常终止${signal ? `（信号 ${signal}）` : ''}${spawnErr ? `：${spawnErr.message}` : ''}${killedByTimeout ? `——无用例完成超过 ${Math.round(timeout / 1000)}s 被杀` : ''}（按失败处理，绝不假绿）`);
   process.exit(1);
 }
 process.exit(code ?? 1);

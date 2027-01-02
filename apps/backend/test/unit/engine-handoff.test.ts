@@ -16,9 +16,12 @@ import { EventEmitter, once } from 'node:events';
 import { syncBuiltinESMExports } from 'node:module';
 import { PassThrough } from 'node:stream';
 import { ChatJobManager, type ChatJob, type ChatJobOpts } from '../../src/chat/jobs.js';
+import type { ChatJobGrants } from '../../src/chat/job-grants.js';
 import type { ChatWorkerPool, ResidentWorker } from '../../src/chat/worker-pool.js';
 import { stopEngineAndWait } from '../../src/core/engine-run.js';
+import { issueKnowledgeGrant, resolveKnowledgeGrant, revokeKnowledgeGrant } from '../../src/knowledge/search-grants.js';
 import { MemoryStore } from '../../src/memory/store.js';
+import { renewFileLease } from '../../src/runtime/file-lease.js';
 
 /** 真机上不可能有的进程号：停引擎会按进程号去查进程树，编一个像样的号可能正好是别人的进程。 */
 let fakePid = 2_000_000_000;
@@ -27,6 +30,7 @@ class StubChild extends EventEmitter {
   readonly stdout = new PassThrough();
   readonly stderr = new PassThrough();
   readonly stdin = new PassThrough();
+  stdinText = '';
   readonly pid = ++fakePid;
   readonly signals: unknown[] = [];
   killed = false;
@@ -36,7 +40,7 @@ class StubChild extends EventEmitter {
 
   constructor() {
     super();
-    this.stdin.resume();
+    this.stdin.on('data', (data: Buffer) => { this.stdinText += data.toString('utf8'); });
   }
 
   kill(signal?: unknown): boolean {
@@ -52,9 +56,9 @@ class StubChild extends EventEmitter {
     this.stdout.write(JSON.stringify(event) + '\n');
   }
 
-  quit(): void {
-    this.exitCode = 0;
-    this.emit('close', 0, null);
+  quit(code = 0): void {
+    this.exitCode = code;
+    this.emit('close', code, null);
   }
 }
 
@@ -65,6 +69,7 @@ async function waitFor(what: string, ok: () => boolean, ms = 6_000): Promise<voi
 }
 
 type JobsPrivate = {
+  grants: ChatJobGrants;
   pool: ChatWorkerPool;
   jobs: Map<string, ChatJob>;
   spawnEngine(job: ChatJob, opts: ChatJobOpts): void;
@@ -77,7 +82,7 @@ const PLAN = JSON.stringify({ type: 'coding_plan', steps: [{ status: 'done' }, {
 /** 起一个正在跑的作业；之后每次要起引擎，都给一个新的假子进程。route 选走常驻工位还是一次性进程。 */
 async function withJob(route: '常驻工位' | '一次性进程', run: (h: {
   mgr: JobsPrivate; job: ChatJob; engines: StubChild[]; finishRound(engine: StubChild): void; text(): string; count(type: string): number;
-}) => Promise<void>): Promise<void> {
+}) => Promise<void>, grant?: { ticket: string; active(user: string, profile: string): boolean }): Promise<void> {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'owl-handoff-'));
   const prev = process.env.OWLAGENT_APP_DATA;
   process.env.OWLAGENT_APP_DATA = tmp;
@@ -107,6 +112,7 @@ async function withJob(route: '常驻工位' | '一次性进程', run: (h: {
     });
     const opts: ChatJobOpts = {
       username: 'A', workspaceKey: 'A', profileDir: 'default', convId: 'c-1', model: 'm', engineDir: '.', py: 'python', childEnv: {},
+      asrGen: { apiKey: 'test-asr-backend-only' },
       payload: { providers: [], memory: null, messages: [{ role: 'user', content: '把这批资料整理成知识库' }] },
     };
     const job: ChatJob = {
@@ -114,12 +120,28 @@ async function withJob(route: '常驻工位' | '一次性进程', run: (h: {
       lines: [], done: false, subs: new Set(), kbResumable: true,
     };
     mgr.jobs.set(job.id, job);
+    if (grant) {
+      // 和 start 一样在首轮启动前绑定，文件租约由真实的 engineRequest 签发。
+      opts.payload.kb_grant = grant.ticket;
+      opts.payload.capabilityPermit = { expires_at: Date.now() - 1, fs: { enabled: true, actions: ['read'], roots: ['/work/A'] } };
+      mgr.grants.attach(job, opts.payload, grant.active);
+    }
     mgr.spawnEngine(job, opts);
     assert.equal(engines.length, 1, '前提：第一个引擎已经起来');
+    // 直接检查两条启动路径写给引擎的字节，避免用源码格式推断凭据隔离。
+    const input = JSON.parse(engines[0].stdinText);
+    assert.equal(input.job_id, job.id);
+    assert.equal(input.toolAuth.run_id, job.id);
+    assert.ok(Array.isArray(input.toolAuth.tickets));
+    assert.ok(!('asrGen' in input));
+    assert.ok(!engines[0].stdinText.includes('test-asr-backend-only'));
     const events = (): Array<{ type?: string; text?: string }> => job.lines.map((l) => JSON.parse(l) as { type?: string; text?: string });
     await run({
       mgr, job, engines,
-      finishRound: (engine) => { if (route === '常驻工位') engine.say({ type: 'job_done' }); else engine.quit(); },
+      finishRound: (engine) => {
+        if (route === '常驻工位') engine.say({ type: 'job_done' });
+        else { engine.say({ type: 'done' }); engine.quit(); }
+      },
       text: () => events().filter((e) => e.type === 'delta').map((e) => e.text).join(''),
       count: (type) => events().filter((e) => e.type === type).length,
     });
@@ -134,6 +156,31 @@ async function withJob(route: '常驻工位' | '一次性进程', run: (h: {
 }
 
 for (const route of ['常驻工位', '一次性进程'] as const) {
+  test(route + '：计划交接始终只传一份累计正文，保留最初要求与之前交付标记', async () => {
+    await withJob(route, async ({ job, engines, finishRound }) => {
+      const snapshots: Array<{ messages: Array<{ role: string; content: string }>; plan_continuation?: boolean; plan_has_product?: boolean }> = [];
+      for (let i = 0; i < 3; i++) {
+        // 常驻工位可能重复使用同一条输入管道，按请求帧取样。
+        const frames = () => engines.flatMap((e) => e.stdinText.split('\n').filter(Boolean));
+        await waitFor('计划交接', () => frames().length > i);
+        const engine = engines[engines.length - 1];
+        snapshots.push(JSON.parse(frames()[i]));
+        engine.say({ type: 'tool', name: 'coding_plan' });
+        if (i === 1) job.lines.push(JSON.stringify({ type: 'file', name: '交接记录.docx' }));
+        engine.say({ type: 'coding_plan', steps: [{ status: i === 2 ? 'done' : 'pending' }] });
+        engine.say({ type: 'delta', text: ['甲', '乙', '丙'][i] });
+        finishRound(engine);
+      }
+      await waitFor('计划完成', () => job.done);
+      assert.deepEqual(snapshots.map((r) => !!r.plan_continuation), [false, true, true]);
+      assert.deepEqual(snapshots.map((r) => !!r.plan_has_product), [false, false, true]);
+      assert.deepEqual(snapshots.map((r) => r.messages.length), [1, 3, 3]);
+      assert.deepEqual(snapshots[2].messages[0], snapshots[0].messages[0]);
+      assert.deepEqual(snapshots[2].messages[1], { role: 'assistant', content: '甲乙' });
+      assert.match(snapshots[2].messages[2].content, /2\/3/);
+    });
+  });
+
   test(`${route}：旧引擎还没退出就不起新的；它一退出马上接着做，两段正文都在同一轮里`, async () => {
     await withJob(route, async ({ mgr, job, engines, finishRound, text, count }) => {
       const [old] = engines;
@@ -244,3 +291,78 @@ test('等旧引擎退出：真进程不理会退出信号也收得掉；没起�
   assert.ok(Date.now() - t0 < 5_000);
   assert.equal(never.listenerCount('close'), 0, '不等了就把监听摘掉');
 });
+
+for (const [route, exit] of [
+  ['一次性进程', '正常续跑'], ['常驻工位', '回退一次性进程'],
+  ['一次性进程', '异常退出续跑'], ['常驻工位', '异常退出续跑'],
+  ['一次性进程', '超时重试'], ['常驻工位', '超时重试'],
+] as const) {
+  const fallback = exit === '回退一次性进程';
+  const title = fallback ? '常驻工位被占用，交接期间清扫过期票后回退一次性进程' : route + exit;
+  test(title + '仍能检索原工作区并续签文件，结束后两票失效', async () => {
+    const scope = { account: 'A', workspaceKey: 'A', channel: 'web' as const, ctxWindow: 8192 };
+    const ticket = issueKnowledgeGrant(scope);
+    const active = (user: string, profile: string) => user === 'A' && profile === 'default';
+    const later = Date.now() + 8 * 3600_000;
+    try {
+      await withJob(route, async ({ mgr, job, engines, finishRound, count }) => {
+        const [first] = engines;
+        const { fileLease: oldLease, kb_grant: firstGrant } = JSON.parse(first.stdinText);
+        assert.equal(firstGrant, ticket);
+        assert.ok(oldLease && renewFileLease(job.id, oldLease, active));
+        assert.deepEqual(resolveKnowledgeGrant(ticket, later), scope);
+
+        if (exit === '超时重试') {
+          // 常驻进程的 onDown 不取退出码，只能依赖引擎在退出前发出的超时事件。
+          if (route === '常驻工位') first.say({ type: 'recoverable_restart' });
+          first.quit(75);
+        } else {
+          first.say({ type: 'coding_plan', steps: [{ status: 'pending' }] });
+          first.say({ type: 'delta', text: '第一批已整理。' });
+          if (exit === '异常退出续跑') first.quit(1);
+          else finishRound(first);
+        }
+        // 换轮定时器尚未触发时取样，等作业真正收尾后再断言，以免失败时定时器跳出假引擎环境。
+        const pending = [exit === '超时重试' ? job.tempRestarts : job.autoTurns, job.done, engines.length];
+        const paused = resolveKnowledgeGrant(ticket, later);
+        const oldRenewal = renewFileLease(job.id, oldLease, active);
+        const other = issueKnowledgeGrant({ ...scope, account: 'B', workspaceKey: 'B' }, later);
+        revokeKnowledgeGrant(other);
+        const worker = fallback && mgr.pool.get(job.username);
+        const available = !!worker && !worker.busy;
+        if (worker) {
+          worker.busy = true;
+          worker.activeJobId = 'another-conversation';
+        }
+
+        await waitFor('续跑引擎收到请求', () => !!engines[1]?.stdinText);
+        const next = engines[1];
+        const input = JSON.parse(next.stdinText);
+        const scoped = resolveKnowledgeGrant(input.kb_grant, later + 1);
+        const renewed = renewFileLease(job.id, input.fileLease, active);
+        const stale = renewFileLease(job.id, oldLease, active);
+        next.say({ type: 'coding_plan', steps: [{ status: 'done' }] });
+        next.say({ type: 'delta', text: '第二批已整理。' });
+        if (fallback) { next.say({ type: 'done' }); next.quit(); }
+        else finishRound(next);
+        await waitFor('续跑收尾', () => job.done);
+
+        assert.deepEqual(pending, [1, false, 1]);
+        assert.equal(paused, undefined, '换轮空窗不接受旧进程的知识调用');
+        assert.equal(oldRenewal, undefined, '换轮空窗不接受旧进程的文件续签');
+        if (fallback) assert.ok(available, '首轮必须先归还常驻工位');
+        assert.equal(input.job_id, job.id);
+        assert.equal('_env' in input, route === '常驻工位' && !fallback);
+        assert.ok(input.fileLease && input.fileLease !== oldLease);
+        assert.equal(stale, undefined, '首轮文件票不可被继续使用');
+        assert.deepEqual(scoped, scope, '续跑必须保留原账号和工作区的知识库授权');
+        assert.ok(renewed, '续跑引擎必须能续签当前作业的文件许可');
+        assert.equal(renewFileLease(job.id, input.fileLease, active), undefined);
+        assert.equal(resolveKnowledgeGrant(input.kb_grant), undefined);
+        assert.deepEqual([engines.length, count('end'), count('error')], [2, 1, 0]);
+      }, { ticket, active });
+    } finally {
+      revokeKnowledgeGrant(ticket);
+    }
+  });
+}

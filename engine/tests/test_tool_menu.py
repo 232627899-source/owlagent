@@ -56,6 +56,29 @@ class TestToolMenu(unittest.TestCase):
         self.assertIn("coding_plan", menu("优化项目的测试脚本").names)
         self.assertIn("web_fetch", menu().names)
 
+    @patch.object(tools, "_ALLOW_FS_READ", True)
+    def test_traditional_chinese_routes_without_editing_messages(self):
+        from owlagent_engine.prompt import select_rule_packs
+        from owlagent_engine.routing_zh import routing_zh
+        for phrase, tool in [
+            ("製作簡報", "make_document"), ("製作試算表", "make_document"),
+            ("請幫產品圖片去背", "cutout_image"), ("調整三維堆高機輪胎與懸吊", "rig_vehicle"),
+            ("請剪接影片與配樂", "trim_video"), ("請幫我審查程式碼", "coding_plan"),
+            ("查詢資料夾中的檔案", "list_dir"), ("整理知識庫", "organize_folder_to_knowledge"),
+        ]:
+            self.assertIn(tool, menu(phrase).names, phrase)
+        history = messages("用「原始碼與檔案.docx」製作一份簡報") + messages("繼續")
+        untouched = json.dumps(history, ensure_ascii=False)
+        self.assertIn("make_document", menu(messages=history).names)
+        self.assertIn("ppt", select_rule_packs(history, set(tools.TOOLS)))
+        self.assertEqual(json.dumps(history, ensure_ascii=False), untouched)
+        self.assertEqual(routing_zh("請幫我審查程式碼"), "请帮我审查代码")
+        self.assertNotIn("coding_plan", menu("您好").names)
+        with patch.object(tools, "_ALLOW_FS_READ", False):
+            self.assertNotIn("rig_vehicle", menu("調整三維堆高機輪胎與懸吊").names)
+        tools.set_disabled_tools(["make_document"])
+        self.assertNotIn("make_document", menu("製作簡報").names)
+
     def test_catalog_is_a_ceiling_not_an_execution_grant(self):
         tools.set_disabled_tools(["make_document", "remember"])
         m = menu("记住，生成PPT")

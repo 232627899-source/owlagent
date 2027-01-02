@@ -263,11 +263,9 @@ def apply_video_format(src: str, out: str, profile, logo_b64: str | None = None,
                      "-crf", crf, "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
                      os.path.abspath(out)]
         try:
-            from . import procutil
             from . import media_budget
             with media_budget.slot("video", media_budget.video_jobs()):
-                completed = procutil.run(media_budget.ffmpeg_cmd(args), bind_lifetime=True,
-                                         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1800)
+                completed = media_budget.run_ffmpeg(args, text=True, encoding="utf-8", errors="replace", timeout=1800)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise VideoFormatError(f"视频格式处理失败: {exc}") from exc
     if completed.returncode:

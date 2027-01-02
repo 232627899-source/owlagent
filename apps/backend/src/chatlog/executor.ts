@@ -190,11 +190,10 @@ export class ChatlogTaskManager {
     const finishError = (error: string): void => {
       if (settled || rt.cancelled || !ownsRuntime()) return;
       settled = true;
-      const t = this.store.get(username, id);
       this.store.patch(username, id, {
         status: 'error',
         error: error.slice(0, 400),
-        warnings: warnings.length ? warnings : t?.warnings || [],
+        ...(warnings.length ? { warnings } : {}),
       });
       releaseRuntime();
       stopChild();

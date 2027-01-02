@@ -29,7 +29,11 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 import unittest
+
+# 只记录本解释器完成的用例，测试内启动的子进程不继承进度通道。
+_PROGRESS = os.environ.pop("OWL_UNITTEST_PROGRESS", "")
 
 
 def _case_id(test: object) -> str:
@@ -41,7 +45,23 @@ def _case_id(test: object) -> str:
 
 
 class _JsonRecordingResult(unittest.TextTestResult):
-    """除了照常打印，什么都不改——数从 TestResult 的公开字段上取。"""
+    """仅在用例结束时报告进度。每秒最多写一个字节，无需解析点阵或普通日志。"""
+
+    _last_report = float("-inf")
+
+    def stopTest(self, test):
+        super().stopTest(test)
+        if not _PROGRESS:
+            return
+        now = time.monotonic()
+        if now - self._last_report < 1:
+            return
+        self._last_report = now
+        try:
+            with open(_PROGRESS, "ab") as signal:
+                signal.write(b".")
+        except OSError:
+            pass  # 进度通道不可用时，由父进程原有超时兜底。
 
 
 class _JsonRecordingRunner(unittest.TextTestRunner):

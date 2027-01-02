@@ -50,3 +50,31 @@ function toolListText(v: unknown): string {
 export function toolTimesText(d: Record<string, unknown>): string {
   return uiText('这一轮最后跑的工具：') + (toolListText(d.tools) || uiText('（没有可读的记录）'));
 }
+
+/** 来源计数、筛选和显示必须使用同一个标识。没有 source 的旧记录回退到 kind。 */
+export function journalSource(event: { source?: string; kind?: string }): string {
+  return event.source || event.kind || '其它';
+}
+
+const knownSources = new Set(['任务计划', '编程计划', '交接记录', '工具调用', '工具耗时', '模型调用', '其它']);
+export function journalSourceLabel(source: string): string {
+  return knownSources.has(source) ? uiText(source) : source;
+}
+
+// 只解析后端约定的系统进度格式，模型的回答、用户命令和工具日志不经过这里。
+export function taskStatusLabel(text: string): string {
+  if (!text.startsWith('计划还有 ') && !text.startsWith('这条任务约 ')) return uiText(text);
+  const values: string[] = [];
+  const key = text.replace(/\d+(?= 步没做完| (?:秒|分钟)没有进展|\/3 轮)/g, n => {
+    values.push(n);
+    return '{' + (values.length - 1) + '}';
+  });
+  if (!values.length || text.includes('{')) return text;
+  return uiText(key, values);
+}
+
+/** 仅处理长任务的固定系统提示。其余错误保留服务商或工具原文。 */
+export function taskErrorLabel(text: string): string {
+  return text.startsWith('这条任务约 ') || text.startsWith('长时间未收到模型的新内容，')
+    ? taskStatusLabel(text) : text;
+}

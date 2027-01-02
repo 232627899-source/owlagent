@@ -76,6 +76,18 @@ class TestCaptureMeta(unittest.TestCase):
 class TestPrecheck(unittest.TestCase):
     """就绪预检：窗口缺失点名·窗口齐不冤枉·分辨率变了且有用坐标的步才提示。"""
 
+    def setUp(self):
+        # 窗口和分辨率场景均为模拟桌面，不应混入宿主机真的锁屏状态。
+        desktop = mock.patch.object(precheck, "_desktop_problem", return_value="")
+        desktop.start()
+        self.addCleanup(desktop.stop)
+
+    def test_locked_desktop_blocks_actions_but_not_background_steps(self):
+        with mock.patch.object(precheck, "_desktop_problem", return_value="屏幕已锁定"):
+            r = precheck.precheck([_desktop_step("s1", window="")])
+            self.assertEqual(r["issues"][0]["type"], "desktop_unavailable")
+            self.assertFalse(precheck.precheck([{"kind": "wait"}])["issues"])
+
     def test_missing_window_named(self):
         steps = [_desktop_step("s1", window="绝不存在的窗口甲乙丙"), _desktop_step("s2", window="记事本")]
         with mock.patch.object(precheck, "_current_windows", return_value=["记事本 - 无标题", "另一个窗口"]), \

@@ -296,7 +296,7 @@ def finish(result, seconds, pure, status=None):
     try:
         from .screencut import _ffmpeg_bin
 
-        with media_budget.slot("audio-fit", min(media_budget.video_jobs(), 2), status, timeout=60):
+        with media_budget.slot("audio-fit", min(media_budget.video_jobs(), 2), status, idle_timeout=60):
             with tempfile.TemporaryDirectory(prefix="owl-music-") as tmp:
                 return _align(_ffmpeg_bin(), Path(tmp), result, seconds, pure)
     except FileNotFoundError:

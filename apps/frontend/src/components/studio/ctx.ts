@@ -185,6 +185,8 @@ export interface StudioAicutDrawerCtx {
   loadCaps: () => Promise<void>;
   doOneclick: () => Promise<void>;
   oneBusy: Ref<boolean>;
+  oneRestoring: Ref<boolean>;
+  oneTracker: import('../../utils/studioTracker').StudioTracker;
   oneNote: Ref<string>;
   oneReport: Ref<StudioOneclickStep[]>;
   oneStage: Ref<string>;

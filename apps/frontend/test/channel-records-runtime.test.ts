@@ -171,3 +171,48 @@ test('P2-01：卸载后旧 SSE 的迟到响应不应用，也不能重新连接'
     globalThis.fetch = oldFetch;
   }
 });
+
+test('外部通道的保活注释只计入活跃时间，正文跨块解码，正常结束释放读取锁', async () => {
+  const { ChannelRequestGate, startChannelSse } = await loadRuntime();
+  const auth = useAuthStore();
+  auth.setSession('abc', admin);
+  const gate = new ChannelRequestGate();
+  const generation = gate.activate('A');
+  const settled = deferred<void>();
+  const oldFetch = globalThis.fetch;
+  const data: unknown[] = [];
+  let pulses = 0, cancelled = 0, attempts = 0;
+  const bytes = new TextEncoder().encode('data: {"active":true,"text":"已核對"}\n\n');
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      c.enqueue(new TextEncoder().encode(': ping\n\n'));
+      c.enqueue(bytes.slice(0, bytes.length - 6));
+      c.enqueue(bytes.slice(bytes.length - 6));
+      c.close();
+    },
+  });
+  const response = new Response(body);
+  const reader = body.getReader();
+  const cancel = reader.cancel.bind(reader);
+  reader.cancel = async () => { cancelled++; return cancel(); };
+  body.getReader = (() => reader) as typeof body.getReader;
+  globalThis.fetch = (async () => { attempts++; return response; }) as typeof fetch;
+  try {
+    const ctl = startChannelSse({
+      gate, channelId: 'A', generation,
+      onActivity: () => { pulses++; },
+      onData: x => data.push(x),
+      onSettled: () => settled.resolve(),
+    });
+    assert.ok(ctl);
+    await settled.promise;
+    assert.deepEqual(data, [{ active: true, text: '已核對' }]);
+    assert.equal(attempts, 1);
+    assert.equal(pulses, 3);
+    assert.equal(cancelled, 0);
+    assert.equal(body.locked, false);
+  } finally {
+    globalThis.fetch = oldFetch;
+    gate.dispose();
+  }
+});

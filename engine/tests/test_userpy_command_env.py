@@ -371,8 +371,17 @@ class TestPythonNotes(_Base):
         self.assertIn("去掉 --user", say)
         notes = userpy.python_notes("pip uninstall -y numpy", "Not uninstalling numpy at c:\\rt\\lib\\site-packages, outside environment C:\\d", "", None, 0)
         self.assertIn("卸不掉", self._say(notes), "退出码 0 也要点破：没卸掉")
-        self.assertEqual(userpy.python_notes("pip install -U numpy", "Not uninstalling numpy at c:\\rt, outside environment C:\\d\nSuccessfully installed numpy", "", None, 0), [],
-                         "升级时那句是正常过程，不多嘴")
+        cmd = "pip install -U numpy"
+        result = "Not uninstalling numpy at c:\\rt, outside environment C:\\d\nSuccessfully installed numpy"
+        # 不依赖运行测试的终端是否已激活虚拟环境。外部 pip 和应用管理的 pip 给出的安装位置不同。
+        external = {"PATH": self.proj}
+        self.assertEqual(userpy.python_notes(cmd, result, "", external, 0), [],
+                         "升级时那句是正常过程，不应把外部 pip 当成本系统的 pip")
+        managed = userpy.command_env(public_env())
+        notes = userpy.python_notes(cmd, result, "", managed, 0)
+        self.assertEqual(len(notes), 1)
+        self.assertIn(userpy.library_dir(), self._say(notes))
+        self.assertNotIn("卸不掉", self._say(notes), "更新成功时只报告安装位置")
 
     def test_quiet_when_nothing_to_say(self):
         self.assertEqual(userpy.python_notes("python x.py", "", "No module named 'json'", None, 0), [], "命令成功了不多嘴")

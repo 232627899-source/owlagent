@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from . import media_budget, procutil, toolpaths
+from . import media_budget, toolpaths
 
 # 用户明确要求近景、出入画或变景别时，不得为了保全车而改动镜头。
 _FREE = re.compile(
@@ -103,7 +103,7 @@ def safe_window(frames, fps):
 def _ff(ff, args, timeout):
     cmd = [ff, "-v", "error", "-nostdin", "-y", "-protocol_whitelist", "file",
            "-format_whitelist", "mov,matroska,avi,mpeg,mpegts,webm", *map(str, args)]
-    result = procutil.run(media_budget.ffmpeg_cmd(cmd), capture_output=True, bind_lifetime=True, timeout=timeout)
+    result = media_budget.run_ffmpeg(cmd, timeout=timeout)
     if result.returncode:
         raise ValueError("视频处理失败")
     return result.stdout
@@ -132,7 +132,7 @@ def protect(ff, src, output, seconds=None, status=None, *, keep_first=False):
 
     probe = videoqa._ffprobe_bin(ff)
     # 同时提交的完整镜头需要依次补帧。等待名额不扣除每段视频的实际处理时间。
-    with media_budget.slot("video", media_budget.video_jobs(), status, timeout=30*60):
+    with media_budget.slot("video", media_budget.video_jobs(), status, idle_timeout=30*60):
         meta = videoqa.probe_media(probe, str(src), count_frames=False)
         video = meta["video"]
         duration, fps = video["duration_s"] or meta["format"]["duration_s"], video.get("fps")

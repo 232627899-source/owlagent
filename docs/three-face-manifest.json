@@ -410,17 +410,17 @@
       "antiAnchor": "if (ev.typeName === 'text') {",
       "presentIn": [
         "chat",
-        "job"
+        "job",
+        "shared"
       ],
       "absentIn": [
         {
           "faces": [
             "channel",
-            "api",
-            "shared"
+            "api"
           ],
           "status": "decided",
-          "reason": "这三面的正文增量只认 delta：channels/engine-chat.ts:280、apiservice/routes.ts:230、core/engine-run.ts:483 与 :601 都只写了 delta 这一支。",
+          "reason": "通道和对外接口的正文增量只认 delta。",
           "evidence": "AST 判据在这几面的目录前缀下 0 处命中「text」（规则 b 每趟复核）。逐面读过的分发口：外部通道面（channels/engine-chat.ts:280-406 那条 else-if 链，本面唯一的引擎事件消费口）；对外接口面（apiservice/routes.ts:226-236 流式只认 delta / error / usage；:89-100 非流式只收 file / image / video）；共用底座（core/engine-run.ts 六条一次性调用各自的收尾分支 :483-487 / :601-604 / :651-652 / :719-720 / :781-784 / :857-869，以及 core/engine-voice.ts 的 result/error 收尾）。"
         },
         {
@@ -433,7 +433,8 @@
         }
       ],
       "why": "正文增量的另一种写法：对话面的首响计时与镜像直播、定时任务面的正文拼接都把 delta 与 text 一并当正文收。",
-      "fixNote": "2026-09-08 返工修正：首建时写「这几面只认 delta 作正文增量」，被 chat/first-response.ts:35（type === 'delta' || type === 'text' || type === 'thinking'）与 chat/jobs.ts:495 当场证伪——对话面一直在收 text。"
+      "fixNote": "2026-09-08 返工修正：首建时写「这几面只认 delta 作正文增量」，被 chat/first-response.ts:35（type === 'delta' || type === 'text' || type === 'thinking'）与 chat/jobs.ts:495 当场证伪——对话面一直在收 text。",
+      "newNote": "共用底座在 preventsRoundRetry 中按事件判断是否允许整轮重发，不改变各入口原有的展示和落库范围。"
     },
     {
       "id": "event-status",
@@ -606,18 +607,12 @@
       "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'recoverable_restart'",
       "antiAnchor": "if (ev.typeName === 'recoverable_restart') {",
       "presentIn": [
+        "chat",
         "channel",
-        "job"
+        "job",
+        "shared"
       ],
       "absentIn": [
-        {
-          "faces": [
-            "chat"
-          ],
-          "status": "decided",
-          "reason": "对话面的可恢复重启走另一套：看门狗 + kb_resumable / batch_resumable 那本「同一 job.id 续做」台账，不认这条事件。",
-          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「recoverable_restart」（规则 b 每趟复核）。逐面读过的分发口：对话面（chat/jobs.ts:1013 handleLine 那条事件分支链、:495 的镜像直播白名单、:736/740 的完工与就绪握手、:1616-1619 的 journalAppend，外加 chat/delivery.ts:312-362 与几条工具路由各自的收尾分支）。"
-        },
         {
           "faces": [
             "api"
@@ -628,14 +623,6 @@
         },
         {
           "faces": [
-            "shared"
-          ],
-          "status": "decided",
-          "reason": "共用底座上的那几条一次性引擎调用（出文件 / 出数据 / 出图 / 语音 / 群聊正文）只认收尾要用的那几类事件，这一类不在其中。",
-          "evidence": "AST 判据在这几面的目录前缀下 0 处命中「recoverable_restart」（规则 b 每趟复核）。逐面读过的分发口：共用底座 core/engine-run.ts:483-487 / :601-604 / :651-652 / :719-720 / :781-784 / :857-869 六条一次性调用各自的收尾分支，以及 core/engine-voice.ts 的 result/error 收尾。"
-        },
-        {
-          "faces": [
             "groupchat"
           ],
           "status": "decided",
@@ -643,7 +630,33 @@
           "evidence": "AST 判据在这几面的目录前缀下 0 处命中「recoverable_restart」（规则 b 每趟复核）。逐面读过的分发口：群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）。"
         }
       ],
-      "why": "引擎自报「这次中断可以原地重开」：通道面与定时任务面据此自动续跑，不惊动人。"
+      "why": "引擎自报可恢复中断。对话按结构化事件或退出码识别，优先接续未完成计划。已经生成内容、调用工具或返回文件时不重发原命令。通道和定时任务也处理这类事件。",
+      "newNote": "共用底座在 preventsRoundRetry 中按事件判断是否允许整轮重发，不改变各入口原有的展示和落库范围。"
+    },
+    {
+      "id": "event-done",
+      "leg": "事件消费",
+      "event": "done",
+      "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'done'",
+      "antiAnchor": "if (ev.typeName === 'done') {",
+      "why": "只有确认单次调用的完成标记，才能区分半截输出与完整结果。单靠进程退出码为零无法判断。",
+      "presentIn": [
+        "channel",
+        "job",
+        "chat",
+        "api",
+        "shared"
+      ],
+      "absentIn": [
+        {
+          "faces": [
+            "groupchat"
+          ],
+          "status": "decided",
+          "reason": "群聊由共用底座核对结束标记并返回正文与状态，路由不重复解析事件。",
+          "evidence": "apps/backend/src/groupchat/routes.ts:348 调用 runEngineChatText，由 apps/backend/src/core/engine-run.ts 核对单次 done 或常驻 job_done。"
+        }
+      ]
     },
     {
       "id": "event-job_done",
@@ -1158,7 +1171,8 @@
       "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'heartbeat'",
       "antiAnchor": "if (ev.typeName === 'heartbeat') {",
       "presentIn": [
-        "chat"
+        "chat",
+        "shared"
       ],
       "absentIn": [
         {
@@ -1166,8 +1180,7 @@
             "channel",
             "job",
             "api",
-            "groupchat",
-            "shared"
+            "groupchat"
           ],
           "status": "decided",
           "reason": "其余各面各有自己的超时 / 重试判据，不靠这条心跳。",
@@ -1175,7 +1188,8 @@
         }
       ],
       "why": "引擎还活着的心跳：对话面收到就当一次进展，喂给卡死看门狗、不转发前端。",
-      "soloReason": "只有对话面挂着那只按「多久没进展」判卡死的看门狗。"
+      "soloReason": "只有对话面挂着那只按「多久没进展」判卡死的看门狗。",
+      "newNote": "共用底座在 preventsRoundRetry 中按事件判断是否允许整轮重发，不改变各入口原有的展示和落库范围。"
     },
     {
       "id": "event-kb_resumable",
@@ -1339,7 +1353,8 @@
       "soloReason": "首响计时只有对话面在做（chat/first-response.ts 是这条链的真源）；其余各面不计首响，也不把思维链当正文。",
       "antiAnchor": "if (ev.typeName === 'thinking') {",
       "presentIn": [
-        "chat"
+        "chat",
+        "shared"
       ],
       "absentIn": [
         {
@@ -1347,15 +1362,14 @@
             "channel",
             "job",
             "api",
-            "groupchat",
-            "shared"
+            "groupchat"
           ],
           "status": "decided",
-          "reason": "这几面都不计首响、也不把思维链当正文或进度：通道面与定时任务面只收 delta/text，接口面一次请求一次回包，群聊不解析引擎事件，共用底座只认收尾要用的那几类。",
+          "reason": "其余各面不展示内部推理，通道、定时任务和接口各自收取正文，群聊不直接解析事件。",
           "evidence": "AST 判据在这几面的目录前缀下 0 处命中「thinking」（规则 b 每趟复核）。逐面读过的分发口：外部通道面（channels/engine-chat.ts:280-406 那条 else-if 链，本面唯一的引擎事件消费口）；定时任务面（jobs/executor.ts:222-297 那条 if 链，只认 usage / recoverable_restart / delta / text / file / video / image / error 八类）；对外接口面（apiservice/routes.ts:226-236 流式只认 delta / error / usage；:89-100 非流式只收 file / image / video）；群聊面（groupchat/ 前缀下一处事件命中都没有；正文经 groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）；共用底座（core/engine-run.ts 六条一次性调用各自的收尾分支 :483-487 / :601-604 / :651-652 / :719-720 / :781-784 / :857-869，以及 core/engine-voice.ts 的 result/error 收尾）。"
         }
       ],
-      "newNote": "2026-09-08 返工新增：首建时整张 42 条矩阵对这条事件一字未提——旧的行级正则看不见 chat/first-response.ts:35 那种「先取到局部变量再比」的写法。"
+      "newNote": "2026-09-08 返工新增：首建时整张 42 条矩阵对这条事件一字未提——旧的行级正则看不见 chat/first-response.ts:35 那种「先取到局部变量再比」的写法。 共用底座在 preventsRoundRetry 中按事件判断是否允许整轮重发，不改变各入口原有的展示和落库范围。"
     },
     {
       "id": "event-end",
@@ -1416,6 +1430,7 @@
       "why": "快通道升级重跑时若不作废已流出的半截话术，落库成稿与前端气泡都会把断头话焊进成品（真机曾拼出「没法执<think>」）。2026-09-18 起外部通道、群聊成员回复、对外接口（只限非流式调用）也走快通道（与网页对话同一套判据），通道收着的半截话、共用底座与接口交回的正文同样要作废——谁接谁不接必须写明，否则重跑稿与落库稿各说各话。",
       "presentIn": [
         "chat",
+        "job",
         "channel",
         "shared",
         "api"
@@ -1423,12 +1438,11 @@
       "absentIn": [
         {
           "faces": [
-            "job",
             "groupchat"
           ],
           "status": "decided",
-          "reason": "turn_reset 只在快通道升级重跑时由引擎发出；置 fastLane 的只有网页对话（chat/routes.ts）、外部通道（channels/gateway-reply.ts）、群聊成员回复（groupchat/routes.ts）与对外接口的非流式调用（apiservice/routes.ts·2026-09-18 接上）四处——定时任务从不置 fastLane，升级重跑与 turn_reset 在这一面不可能出现；群聊面不自己分发引擎事件：成员回复走的是共用底座 runEngineChatText，turn_reset 在那里作废（共用底座面在场），群聊这边只按触发消息判快通道。",
-          "evidence": "置 fastLane 的四处：apps/backend/src/chat/routes.ts:1206（网页对话 payload）、apps/backend/src/channels/gateway-reply.ts:516（classifyChannelFastLane → payload.fastLane）、apps/backend/src/groupchat/routes.ts:322（classifyGroupFastLane → 经 groupchat/run.ts:218 下发到每位成员）、apps/backend/src/apiservice/routes.ts:514（只给非流式调用·流式已发出去的半截收不回）；消费点：网页对话 apps/backend/src/chat/delivery.ts:355（assembleAssistantReply 见 turn_reset 即作废已累正文）、外部通道 apps/backend/src/channels/engine-chat.ts:290（清掉已收正文与网页端直播）、共用底座 apps/backend/src/core/engine-run.ts:608 与 :735（常驻工位 / 一次性 spawn 两条路见 turn_reset 即清掉已收正文）、对外接口 apps/backend/src/apiservice/routes.ts:242（清掉已收正文，只交回重跑后的完整答复）。定时任务 jobs/executor.ts 的 payload 不带 fastLane。"
+          "reason": "群聊不单独分发引擎事件。成员回复由共用底座 runEngineChatText 处理，其中已清空作废正文。",
+          "evidence": "apps/backend/src/core/engine-run.ts:952 处理群聊正文。apps/backend/src/jobs/executor.ts:302 在重置时丢弃半稿，但保留已调用工具的事实。"
         }
       ]
     },
@@ -1439,7 +1453,8 @@
       "anchor": "[A-Za-z_$][A-Za-z_0-9$]*\\.type\\s*(?:===|!==)\\s*'selfcheck'",
       "antiAnchor": "if (ev.typeName === 'selfcheck') {",
       "presentIn": [
-        "channel"
+        "channel",
+        "shared"
       ],
       "absentIn": [
         {
@@ -1447,16 +1462,16 @@
             "chat",
             "job",
             "api",
-            "groupchat",
-            "shared"
+            "groupchat"
           ],
           "status": "decided",
-          "reason": "只有外部通道在发给引擎的负载里带 selfcheck_note:'aside'，引擎见到它才把「已清掉几种套话」那半句单独发成这条事件；其余各面不带这个开关，引擎照旧把整句自查写在回答末尾，根本收不到这条事件。群聊面经共用底座的 runEngineChatText 拿成稿、自己不解析事件。",
+          "reason": "只有外部通道请求单独的自查说明，其余各面不单独展示这条事件。",
           "evidence": "AST 判据在这几面的目录前缀下 0 处命中「selfcheck」（规则 b 每趟复核）。唯一的开关：apps/backend/src/channels/gateway-reply.ts:526（外部通道负载 selfcheck_note:'aside'）；引擎只在这个开关下发：engine/owlagent_engine/cli_chat.py:752。逐面读过的分发口：对话面（apps/backend/src/chat/jobs.ts:302 handleLine 那条事件分支链）；定时任务面（apps/backend/src/jobs/executor.ts:282 那条 if 链只认正文等几类）；对外接口面（apps/backend/src/apiservice/routes.ts:226-236 流式只认 delta / error / usage）；群聊面（apps/backend/src/groupchat/routes.ts:20 import 的 runEngineChatText 交给共用底座跑）；共用底座（apps/backend/src/core/engine-run.ts:483-487 等收尾分支）。"
         }
       ],
       "why": "套话清理的自查说明（2026-09-26 云端微信真机截图：「（自查：已就地清掉…套话…）」被发给了微信那头）：外部通道那头可能是客户，这半句只挂在网页端那条记录上给主人看。",
-      "soloReason": "只有外部通道既要把它从发给对方的正文里拿掉、又有网页端记录可挂；其余各面照旧写在回答里，不发这条事件。"
+      "soloReason": "只有外部通道既要把它从发给对方的正文里拿掉、又有网页端记录可挂；其余各面照旧写在回答里，不发这条事件。",
+      "newNote": "共用底座在 preventsRoundRetry 中按事件判断是否允许整轮重发，不改变各入口原有的展示和落库范围。"
     },
     {
       "id": "event-files_changed-authorization",
@@ -2566,18 +2581,6 @@
       "reason": "拨号自检的并发探测：`probeOne(…)` 返回的那份报告装着 provider 配置（厂厂的 `type`），它在 `chain.map(…)` 的回调里当返回值流出——回调不在容器账上。与引擎事件无关。"
     },
     {
-      "file": "apps/backend/src/core/engine-run.ts",
-      "via": "容器传给 finish()",
-      "expr": "out.images || out.data ? { images: out.images, data: out.dat",
-      "reason": "子进程收口：成功就交图片/数据、否则交错误文案，两支都交给 finish()。同上一条：`out` 是同名偏严带出来的容器，这处取的是 images / data / status / title，不是按事件名分支。"
-    },
-    {
-      "file": "apps/backend/src/core/engine-run.ts",
-      "via": "容器传给 finish()",
-      "expr": "{ error: out.error || 'AI 处理超时，请稍后重试' }",
-      "reason": "超时收口把一份错误体交给 finish()。它被当成容器是因为同一份文件里 `out` 装过 `{ type: … }`（建拨号参数那几处），按“这份文件里这个名字”记账偏严；这一处取的是 `out.error`（错误文案），不是事件名分支，容器交给 finish() 之后跨函数本闸不跟。"
-    },
-    {
       "file": "apps/backend/src/jobs/executor.ts",
       "via": "容器当返回值流出这个函数（这个函数没进容器账）",
       "expr": "({ type: p.type, baseURL: p.baseURL, apiKey: modelStore.getA",
@@ -2602,13 +2605,6 @@
       "reason": "同上，`mime` 是请求体的媒体 MIME 类型。这一处按**媒体大类**（video/ 或 audio/）决定处理完整后要不要删源文件（BUG-30 留源那段），分的是媒体类别不是事件名。"
     },
     {
-      "file": "apps/backend/src/studio/routes.ts",
-      "via": "容器传给 json()",
-      "expr": "{ job: out }",
-      "count": 2,
-      "reason": "创作台后台任务的返回体 `{ job: out }`（:1085 与 :1101 两处写法逐字相同，登记表按 （文件, via, expr）计，这一条盖住两处）。`out` 在这里是任务句柄，被当成容器是同名偏严（同一文件 :343/:424/:460 的 `const out = await runEngineStudio(…, { type: img.type, … })` 把 `out` 记成了容器）；容器交给 res.json() 发出去，跨函数本闸不跟，不是按事件名分支。"
-    },
-    {
       "file": "apps/backend/src/chat/jobs.ts",
       "via": "算出来就扔，可它是一次调用（值交给了 unref()，判据不跟进去）",
       "expr": "t.unref?.()",
@@ -2617,43 +2613,9 @@
     },
     {
       "file": "apps/backend/src/core/engine-run.ts",
-      "via": "算出来就扔，可它是一次调用（值交给了 setEncoding()，判据不跟进去）",
-      "expr": "out.setEncoding('utf-8')",
-      "count": 1,
-      "reason": "这里的 out 是子进程的 stdout/stderr 流（两处：读 stdout 与读 stderr 各一次），只与同一份文件里另一处名叫 out 的引擎回执重名——局部账按名字记不按作用域的偏严代价。setEncoding 只收一个字面量 'utf-8'，没有值被交出去。"
-    },
-    {
-      "file": "apps/backend/src/core/engine-run.ts",
-      "via": "算出来就扔，可它是一次调用（值交给了 on()，判据不跟进去）",
-      "expr": "out.on('data', onData)",
-      "count": 1,
-      "reason": "同上，out 是子进程流；这一句把行读取器 onData 注册到 data 事件上（Node 流事件，不是引擎事件协议），回调里做的是按换行切片，没有任何一处按事件名分支。"
-    },
-    {
-      "file": "apps/backend/src/core/engine-run.ts",
       "via": "容器传给 codingProfile()",
       "expr": "{ type: p.type, baseURL: p.baseURL, model }",
       "reason": "p.type 是模型服务商的种类，不是引擎事件判别式；这个对象交给 codingProfile 换算编程档位的参数（上下文上限、输出上限之类），回来的 prof 也只被当参数用。"
-    },
-    {
-      "file": "apps/backend/src/core/engine-run.ts",
-      "via": "容器传给 on()",
-      "expr": "onData",
-      "reason": "onData 是本地 stdout 行解析回调，交给 Node 流的 data 监听器。它只切分文本行，不读取或分支引擎事件名。"
-    },
-    {
-      "file": "apps/backend/src/core/engine-run.ts",
-      "via": "容器传给 attachChildLines()",
-      "expr": "out",
-      "count": 2,
-      "reason": "out 是 Node 子进程的 stdout 流，交给共享行解析器做 UTF-8 解码和换行切分。它没有承载引擎事件判别式。"
-    },
-    {
-      "file": "apps/backend/src/core/engine-run.ts",
-      "via": "容器传给 off()",
-      "expr": "onData",
-      "count": 3,
-      "reason": "onData 是前面注册到 stdout data 事件的本地回调，收尾路径只移除监听器，不读取或分支引擎事件名。"
     },
     {
       "file": "apps/backend/src/media/routes.ts",

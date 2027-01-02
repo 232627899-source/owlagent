@@ -94,55 +94,74 @@
     sc.src = 'launch-port.js?_=' + Date.now();
     document.head.appendChild(sc);
   }
+  // 此页可能直接从 file:// 打开，无法读取服务页的同源偏好。只选固定文案，不改脚本路径或进程名。
+  var language = new URLSearchParams(location.search).get('lang') || (typeof navigator !== 'undefined' && navigator.language) || '';
+  var traditional = /^zh[-_](?:Hant(?:[-_](?:TW|HK|MO))?|TW|HK|MO)$/i.test(language);
+  function tr(cn, tw) { return traditional ? tw : cn; }
+  function exitLabel(record) {
+    var labels = {
+      '致命异常': '嚴重錯誤', '异常退出': '異常結束', '一键重启': '重新啟動',
+      '配置错误': '設定錯誤', '看门狗停滞': '背景服務停止回應',
+      '快速失败(0xC0000409)': '快速失敗 (0xC0000409)',
+      '被系统关机结束(0x40010004)': '因系統關機而結束 (0x40010004)',
+      '启动环境不可用(0xC0000142)': '啟動環境無法使用 (0xC0000142)'
+    };
+    return traditional && Object.prototype.hasOwnProperty.call(labels, record.label) ? labels[record.label] : record.label;
+  }
   var s = document.getElementById('s');
+  if (traditional) {
+    if (document.documentElement) document.documentElement.lang = 'zh-TW';
+    document.title = 'OwlAgent · 正在啟動';
+    s.textContent = '正在啟動…';
+  }
   // 提示按真实时间触发。单次探测卡住时，排障说明仍然可见。
-  var dataPaths = '安装包和便携版的数据目录默认为 data\\app，源码版默认为 %USERPROFILE%\\.owlagent\\app。' +
-    '设置过 OWLAGENT_APP_DATA 时，请到它指定的目录查看。';
+  var dataPaths = tr('安装包和便携版的数据目录默认为 data\\app，源码版默认为 %USERPROFILE%\\.owlagent\\app。', '安裝版和可攜版的資料目錄預設為 data\\app，原始碼版預設為 %USERPROFILE%\\.owlagent\\app。') +
+    tr('设置过 OWLAGENT_APP_DATA 时，请到它指定的目录查看。', '如果已設定 OWLAGENT_APP_DATA，請開啟指定的目錄。');
   var hints = [setTimeout(showLastExit, 5000), setTimeout(function () {
-    s.textContent = '启动用时较长，服务就绪后会自动进入。';
+    s.textContent = tr('启动用时较长，服务就绪后会自动进入。', '啟動需要一些時間，服務就緒後會自動進入。');
   }, 60000), setTimeout(function () {
     s.className = 'status help';
-    s.textContent = '等待已超过 3 分钟。可以继续等待，也可以按以下步骤重试。\n' +
-      '1. 安装包请双击「停止 OwlAgent.cmd」，再双击「启动 OwlAgent.cmd」。源码版请双击「停止.cmd」，再双击「双击看首屏.cmd」。\n' +
-      '2. 如果仍未启动，请查看数据目录下 logs 文件夹里的 supervisor.log 和 backend-boot.out。\n' + dataPaths;
+    s.textContent = tr('等待已超过 3 分钟。可以继续等待，也可以按以下步骤重试。\n', '已等候超過 3 分鐘。你可以繼續等候，或依照以下步驟重試。\n') +
+      tr('1. 安装包请双击「停止 OwlAgent.cmd」，再双击「启动 OwlAgent.cmd」。源码版请双击「停止.cmd」，再双击「双击看首屏.cmd」。\n', '1. 安裝版請按兩下「停止 OwlAgent.cmd」，再按兩下「启动 OwlAgent.cmd」。原始碼版請按兩下「停止.cmd」，再按兩下「双击看首屏.cmd」。\n') +
+      tr('2. 如果仍未启动，请查看数据目录下 logs 文件夹里的 supervisor.log 和 backend-boot.out。\n', '2. 如果仍無法啟動，請查看資料目錄下 logs 資料夾中的 supervisor.log 和 backend-boot.out。\n') + dataPaths;
   }, 180000)];
   function showNotice(n) {
-    var start = '双击「启动 OwlAgent.cmd」（源码版用「双击看首屏.cmd」）';
-    var stop = '双击「停止 OwlAgent.cmd」（源码版用「停止.cmd」）';
+    var start = tr('双击「启动 OwlAgent.cmd」（源码版用「双击看首屏.cmd」）', '按兩下「启动 OwlAgent.cmd」（原始碼版請用「双击看首屏.cmd」）');
+    var stop = tr('双击「停止 OwlAgent.cmd」（源码版用「停止.cmd」）', '按兩下「停止 OwlAgent.cmd」（原始碼版請用「停止.cmd」）');
     var nextPort = n.port === 8788 ? 8789 : 8788;
-    var pid = n.pid ? '进程号 ' + n.pid : '';
+    var pid = n.pid ? tr('进程号 ', '處理程序編號 ') + n.pid : '';
     var text = {
-      busy: '端口 ' + n.port + ' 正被别的程序占用：' + (n.name ? n.name + '（' + pid + '）' : pid) + '。\n' +
-        '1. 如果确认能安全退出，请先关闭那个程序，再' + start + '。\n' +
-        '2. 若要同时运行，在 OwlAgent 目录打开 PowerShell，把端口改成没人用的数字，例如 ' + nextPort + '。先运行这一行，再按版本选一条启动命令。\n' +
+      busy: tr('端口 ', '連接埠 ') + n.port + tr(' 正被别的程序占用：', ' 已由其他程式使用：') + (n.name ? n.name + '（' + pid + '）' : pid) + '。\n' +
+        tr('1. 如果确认能安全退出，请先关闭那个程序，再', '1. 確認可以安全離開後，請先關閉該程式，再') + start + '。\n' +
+        tr('2. 若要同时运行，在 OwlAgent 目录打开 PowerShell，把端口改成没人用的数字，例如 ', '2. 若要同時執行，請在 OwlAgent 目錄開啟 PowerShell，改用未被占用的連接埠，例如 ') + nextPort + tr('。先运行这一行，再按版本选一条启动命令。\n', '。請先執行這一行，再依版本選擇啟動指令。\n') +
         '$env:OWLAGENT_PORT = "' + nextPort + '"\n' +
-        '安装包运行 & ".\\启动 OwlAgent.cmd"\n' +
-        '源码版运行 .\\双击看首屏.cmd\n' +
-        '这个设置只在当前窗口生效。请在同一窗口运行对应的停止脚本。',
-      other: '另一份 OwlAgent 正在运行，占着端口 ' + n.port + '（' + pid + '）。\n' +
-        '请先到那一份的文件夹里' + stop + '，再回来启动这一份。不要直接结束它的进程，没做完的任务会丢。',
-      stopping: 'OwlAgent 正在停止，等手上的任务做完就会退出。\n' +
-        '请过一会儿再' + start + '。不要直接结束它的进程，没做完的任务会丢。',
-      stuck: 'OwlAgent 的后台没有响应（' + pid + '）。\n请先' + stop + '，再' + start + '。',
-      build: '源码还没有编译完整，OwlAgent 没有启动。\n' +
-        '请在源码目录打开 PowerShell，依次运行 npm.cmd ci 和 npm.cmd run build。\n' +
-        '编译成功后再双击「双击看首屏.cmd」。首次配置 Python 环境请看「换机开发说明.md」。',
-      upgrade: '此安装的升级或换回尚未完成，OwlAgent 暂未启动。\n' +
-        '操作仍在进行时，请等它完成。如果上次中断，请打开同一份升级包，重新运行上次的「一键升级.cmd」或「换回上一版.cmd」，选择原安装目录。完成后再启动。',
-      incomplete: '安装目录缺少后台或网页文件，OwlAgent 没有启动。\n' +
-        '请保留 data 文件夹，用完整安装包修复程序文件后再启动。',
-      portable: '用户目录已有账号，便携目录还没有。OwlAgent 暂未启动，没有移动数据。\n' +
-        '请在当前源码目录打开 PowerShell，按需要任选一条命令运行。\n' +
-        '沿用用户目录的账号\n$env:OWLAGENT_APP_DATA = "$env:USERPROFILE\\.owlagent\\app"\n' +
-        '在便携目录单独创建账号库\n$env:OWLAGENT_APP_DATA = "$PWD\\data\\app"\n' +
-        '然后在同一窗口运行 .\\双击看首屏.cmd。需要停止时，在该窗口运行 .\\停止.cmd。',
-      check: '没能检查运行状态，可能缺少程序文件，或者端口写错了。\n' +
-        '1. 检查杀毒软件的隔离记录和程序文件是否完整。\n' +
-        '2. 如果设置过 OWLAGENT_PORT，确认它是 1 到 65535 之间的整数。\n' +
-        '3. 安装包请先备份 data，再用匹配的升级包修复。源码版请确认已安装 Node.js 并完成编译。',
+        tr('安装包运行 & ".\\启动 OwlAgent.cmd"\n', '安裝版請執行 & ".\\启动 OwlAgent.cmd"\n') +
+        tr('源码版运行 .\\双击看首屏.cmd\n', '原始碼版請執行 .\\双击看首屏.cmd\n') +
+        tr('这个设置只在当前窗口生效。请在同一窗口运行对应的停止脚本。', '這項設定只在目前的視窗有效。請在同一個視窗執行對應的停止指令。'),
+      other: tr('另一份 OwlAgent 正在运行，占着端口 ', '另一份 OwlAgent 正在執行，使用連接埠 ') + n.port + '（' + pid + '）。\n' +
+        tr('请先到那一份的文件夹里', '請先到該份程式的資料夾') + stop + tr('，再回来启动这一份。不要直接结束它的进程，没做完的任务会丢。', '，再回來啟動這一份。請勿強制結束處理程序，以免遺失未完成的工作。'),
+      stopping: tr('OwlAgent 正在停止，等手上的任务做完就会退出。\n', 'OwlAgent 正在停止，待目前的工作完成後會自動結束。\n') +
+        tr('请过一会儿再', '請稍後再') + start + tr('。不要直接结束它的进程，没做完的任务会丢。', '。請勿強制結束處理程序，以免遺失未完成的工作。'),
+      stuck: tr('OwlAgent 的后台没有响应（', 'OwlAgent 背景服務沒有回應（') + pid + tr('）。\n请先', '）。\n請先') + stop + '，再' + start + '。',
+      build: tr('源码还没有编译完整，OwlAgent 没有启动。\n', '原始碼尚未編譯完成，OwlAgent 無法啟動。\n') +
+        tr('请在源码目录打开 PowerShell，依次运行 npm.cmd ci 和 npm.cmd run build。\n', '請在原始碼目錄開啟 PowerShell，依序執行 npm.cmd ci 和 npm.cmd run build。\n') +
+        tr('编译成功后再双击「双击看首屏.cmd」。首次配置 Python 环境请看「换机开发说明.md」。', '編譯成功後再按兩下「双击看首屏.cmd」。首次設定 Python 環境請參閱「换机开发说明.md」。'),
+      upgrade: tr('此安装的升级或换回尚未完成，OwlAgent 暂未启动。\n', '升級或還原作業尚未完成，OwlAgent 暫時無法啟動。\n') +
+        tr('操作仍在进行时，请等它完成。如果上次中断，请打开同一份升级包，重新运行上次的「一键升级.cmd」或「换回上一版.cmd」，选择原安装目录。完成后再启动。', '請等候作業完成。如果上次作業中斷，請開啟同一份升級包，重新執行上次的「一键升级.cmd」或「换回上一版.cmd」，選擇原安裝目錄。完成後再啟動。'),
+      incomplete: tr('安装目录缺少后台或网页文件，OwlAgent 没有启动。\n', '安裝目錄缺少背景服務或網頁檔案，OwlAgent 無法啟動。\n') +
+        tr('请保留 data 文件夹，用完整安装包修复程序文件后再启动。', '請保留 data 資料夾，使用完整安裝包修復程式檔案後再啟動。'),
+      portable: tr('用户目录已有账号，便携目录还没有。OwlAgent 暂未启动，没有移动数据。\n', '使用者目錄已有帳號，可攜版目錄尚未建立帳號。OwlAgent 暫時沒有啟動，也沒有移動資料。\n') +
+        tr('请在当前源码目录打开 PowerShell，按需要任选一条命令运行。\n', '請在目前的原始碼目錄開啟 PowerShell，選擇下列其中一個指令執行。\n') +
+        tr('沿用用户目录的账号\n$env:OWLAGENT_APP_DATA = "$env:USERPROFILE\\.owlagent\\app"\n', '沿用使用者目錄中的帳號\n$env:OWLAGENT_APP_DATA = "$env:USERPROFILE\\.owlagent\\app"\n') +
+        tr('在便携目录单独创建账号库\n$env:OWLAGENT_APP_DATA = "$PWD\\data\\app"\n', '在可攜版目錄另建帳號資料庫\n$env:OWLAGENT_APP_DATA = "$PWD\\data\\app"\n') +
+        tr('然后在同一窗口运行 .\\双击看首屏.cmd。需要停止时，在该窗口运行 .\\停止.cmd。', '然後在同一個視窗執行 .\\双击看首屏.cmd。需要停止時，在該視窗執行 .\\停止.cmd。'),
+      check: tr('没能检查运行状态，可能缺少程序文件，或者端口写错了。\n', '無法檢查執行狀態，可能是程式檔案不完整，或連接埠設定有誤。\n') +
+        tr('1. 检查杀毒软件的隔离记录和程序文件是否完整。\n', '1. 檢查防毒軟體的隔離紀錄，並確認程式檔案是否完整。\n') +
+        tr('2. 如果设置过 OWLAGENT_PORT，确认它是 1 到 65535 之间的整数。\n', '2. 如果已設定 OWLAGENT_PORT，請確認數值為 1 到 65535 之間的整數。\n') +
+        tr('3. 安装包请先备份 data，再用匹配的升级包修复。源码版请确认已安装 Node.js 并完成编译。', '3. 安裝版請先備份 data，再使用對應的升級包修復。原始碼版請確認已安裝 Node.js 並完成編譯。'),
     }[n.kind];
     hints.forEach(clearTimeout);
-    document.title = 'OwlAgent · 没有启动';
+    document.title = tr('OwlAgent · 没有启动', 'OwlAgent · 未啟動');
     document.querySelector('.dots').style.display = 'none';
     s.className = 'status help';
     s.textContent = text;
@@ -152,13 +171,13 @@
   //   10 分钟新鲜期：更早的旧记录不拿出来吓人；读不到就什么都不说，绝不影响探测与自动进入。
   function showLastExit() {
     var q = new URLSearchParams(location.search).get('reason');
-    if (q) { renderExit('上次退出原因：' + q); return; }
+    if (q) { renderExit(tr('上次退出原因：', '上次結束的原因：') + q); return; }
     var sc = document.createElement('script');
     sc.onload = function () {
       var r = window.__owlLastExit;
       if (!r || !r.code || (Date.now() - (r.at || 0)) > 600000) return;
-      renderExit('上次' + (r.label || '异常退出') + '（exit=' + r.code + '）'
-        + (r.kind === 'fatal-config' ? '。请按照数据目录下 diagnostics 文件夹内最新的「现场.md」修正配置后重启。' + dataPaths : '，正在自动重试。'));
+      renderExit('上次' + (exitLabel(r) || tr('异常退出', '異常結束')) + '（exit=' + r.code + '）'
+        + (r.kind === 'fatal-config' ? tr('。请按照数据目录下 diagnostics 文件夹内最新的「现场.md」修正配置后重启。', '。請依資料目錄下 diagnostics 資料夾中最新的「现场.md」修正設定後重新啟動。') + dataPaths : tr('，正在自动重试。', '，正在自動重試。')));
     };
     sc.onerror = function () { /* 没这份文件＝上次是干净退出，什么都不说 */ };
     sc.src = 'last-exit.js';
@@ -188,7 +207,7 @@
     img.onload = function () {
       if (img.naturalWidth !== 64 || img.naturalHeight !== 64) { retry(); return; }
       clearTimeout(deadline);
-      s.textContent = '正在进入…';
+      s.textContent = tr('正在进入…', '正在進入…');
       location.replace(APP);
     };
     img.onerror = retry;

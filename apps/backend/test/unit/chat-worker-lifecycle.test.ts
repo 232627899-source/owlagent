@@ -145,6 +145,8 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { ChatJobManager } from '../../src/chat/jobs.js';
 import { MemoryStore } from '../../src/memory/store.js';
+import { renewFileLease } from '../../src/runtime/file-lease.js';
+import { bindActiveKnowledgeGrant, issueKnowledgeGrant, resolveKnowledgeGrant, revokeKnowledgeGrant } from '../../src/knowledge/search-grants.js';
 
 type JobsPrivate = {
   pool: ChatWorkerPool;
@@ -254,4 +256,104 @@ test('空闲回收缺省按部署形态：本机 2 小时、云端（公开模�
   assert.equal(cloud, 15 * 60_000, '云端多客户：T114 的 15 分钟口径一字不变');
   const explicit = withEnv('OWLAGENT_CHAT_WORKER_IDLE_MS', '60000', () => withEnv('OWLAGENT_PUBLIC_MODE', undefined, () => new ChatWorkerPool().idleTtlMs));
   assert.equal(explicit, 60000, '显式配置永远最高优先级');
+});
+
+test('常驻进程没发 job_done 就退出，保留半句并报中断，释放名额且不重复报错', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-interrupted-'));
+  try {
+    const mgr = mkManager(tmp);
+    for (const [index, reason] of ['signal', 'zero', 'fault', 'reported', 'cancelled'].entries()) {
+      const child = new StubChild();
+      const w: ResidentWorker = { child: asChild(child), busy: false, idleSince: Date.now() };
+      mgr.pool.__workersForTest().set('u', w);
+      const job = mkJob('j-interrupt-' + index);
+      mgr.jobs.set(String(job.id), job);
+      assert.ok(mgr.spawnEngineWorker(job, OPTS(path.join(tmp, 'ws'))));
+      child.stdout.write(JSON.stringify({ type: 'delta', text: '已核对批次' }) + '\n');
+      if (reason === 'reported') child.stdout.write(JSON.stringify({ type: 'error', error: '本轮已报告' }) + '\n');
+      if (reason === 'cancelled') job.cancelled = true;
+      if (reason === 'fault') child.emit('error', new Error('worker lost'));
+      else child.emit('close', reason === 'zero' ? 0 : null, reason === 'zero' ? null : 'SIGKILL');
+      await waitFor(() => job.done === true);
+      const events = (job.lines as string[]).map(line => JSON.parse(line));
+      assert.equal(events.find(e => e.type === 'delta')?.text, '已核对批次');
+      assert.equal(events.filter(e => e.type === 'error').length, reason === 'cancelled' ? 0 : 1, reason);
+      assert.equal(events.filter(e => e.type === 'end').length, 1);
+      assert.equal(events.at(-1).type, 'end');
+      assert.equal(child.listenerCount('close') + child.listenerCount('error') + child.stdout.listenerCount('data'), 0);
+      assert.equal(w.busy, false);
+      assert.equal(mgr.pool.__workersForTest().has('u'), false);
+    }
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('长任务文件授权只续当前账号、当前子进程的这一轮，取消、收尾和换轮即失效', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'owl-lease-'));
+  try {
+    const mgr = mkManager(tmp);
+    let enabled = true;
+    const active = (user: string, profile: string) => enabled && user === 'u' && profile === 'u/profile';
+    const child = new StubChild();
+    const worker: ResidentWorker = { child: asChild(child), busy: false, idleSince: Date.now() };
+    mgr.pool.__workersForTest().set('u', worker);
+    const job = { ...mkJob('long-a'), profileDir: 'u/profile', external: false, cancelled: false };
+    mgr.jobs.set('long-a', job);
+    const opts = OPTS(path.join(tmp, 'ws'));
+    opts.payload = { capabilityPermit: { fs: { enabled: true, actions: ['read'], roots: [tmp] } }, messages: [] };
+    assert.equal(mgr.spawnEngineWorker(job, opts), true);
+    const { fileLease } = JSON.parse(child.stdinWrites[0]) as { fileLease: string };
+    assert.ok(fileLease);
+    const renew = () => renewFileLease('long-a', fileLease, active);
+    assert.ok((renew() || 0) > Date.now());
+    assert.equal(renewFileLease('other', fileLease, active), undefined);
+    assert.equal(renewFileLease('long-a', 'wrong', active), undefined);
+    enabled = false;
+    assert.equal(renew(), undefined);
+    enabled = true;
+    job.cancelled = true;
+    assert.equal(renew(), undefined);
+    job.cancelled = false;
+    job.profileDir = 'other';
+    assert.equal(renew(), undefined);
+    job.profileDir = 'u/profile';
+    child.killed = true;
+    assert.equal(renew(), undefined);
+    child.killed = false;
+    child.stdout.write('{"type":"job_done"}\n');
+    await waitFor(() => !worker.busy);
+    assert.equal(renew(), undefined);
+    const other = { ...mkJob('long-b'), profileDir: 'u/profile', external: false };
+    mgr.jobs.set('long-b', other);
+    assert.equal(mgr.spawnEngineWorker(other, opts), true);
+    assert.equal(renewFileLease('long-b', fileLease, active), undefined);
+    child.stdout.write('{"type":"job_done"}\n');
+    await waitFor(() => !worker.busy);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('超过六小时仍在执行的检索只能读取原角色，收尾、撤销和停用立即失效，普通票照常过期', () => {
+  const scope = { account: 'u', workspaceKey: 'u:roleA', channel: 'web' as const, ctxWindow: 12345 };
+  const later = 8 * 3600_000;
+  const ticket = issueKnowledgeGrant(scope, 1);
+  assert.equal(bindActiveKnowledgeGrant(ticket, 'u', 'u:roleB', () => true, 5), undefined);
+  assert.equal(bindActiveKnowledgeGrant(ticket, 'v', 'u:roleA', () => true, 5), undefined);
+  const end = bindActiveKnowledgeGrant(ticket, 'u', 'u:roleA', () => true, 5);
+  assert.ok(end);
+  const other = issueKnowledgeGrant(scope, 8);
+  const unused = issueKnowledgeGrant(scope, later);
+  assert.equal(resolveKnowledgeGrant(other, later), undefined);
+  assert.deepEqual(resolveKnowledgeGrant(ticket, later), scope);
+  end();
+  assert.equal(resolveKnowledgeGrant(ticket, later + 5), undefined);
+  revokeKnowledgeGrant(unused);
+  let enabled = true;
+  const key = issueKnowledgeGrant(scope, 15);
+  assert.ok(bindActiveKnowledgeGrant(key, 'u', scope.workspaceKey, () => enabled, 16));
+  enabled = false;
+  assert.equal(resolveKnowledgeGrant(key, 17), undefined);
+  enabled = true;
+  assert.equal(bindActiveKnowledgeGrant(key, 'u', scope.workspaceKey, () => enabled, later), undefined);
+  assert.equal(resolveKnowledgeGrant(key, later), undefined);
 });

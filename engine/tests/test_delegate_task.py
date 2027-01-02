@@ -180,31 +180,29 @@ class TestDelegateTaskOrchestration(unittest.TestCase):
             self.assertFalse((base / "2-子任务2" / "中间稿.md").exists(), "失败子任务没有产出、不落空稿")
             self.assertIn("备查", out)
 
+    @mock.patch.object(tools, "_JOB_ID", "single-resume-job")
     def test_fresh_draft_reused_not_rerun(self):
         """断点复用：15 分钟内的同名新鲜中间稿直接沿用——该子任务不再派子代理重跑（不重复烧额度），
         回执如实标注「沿用」；其余子任务照常跑。"""
-        import hashlib
         import os
         import tempfile
-        from pathlib import Path
         calls = []
 
         def fake_run(providers, prompt, timeout, on_status=None, workspace=None, **_):
             calls.append(prompt)
             return (f"# 新跑：{prompt}", None)
-        fp = hashlib.md5("做第1件事".encode("utf-8")).hexdigest()[:12]
-        with tempfile.TemporaryDirectory() as td:
-            d = Path(td) / "子代理工作区" / "1-子任务1"
-            d.mkdir(parents=True)
-            (d / "中间稿.md").write_text(f"<!-- prompt:{fp} -->\n# 子任务1\n\n刚才已跑完的中间稿", encoding="utf-8")
-            with mock.patch.dict(os.environ, {"OWLAGENT_FS_ROOT": td}), \
-                    mock.patch.object(tools, "_run_delegate_subtask", side_effect=fake_run):
+
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(os.environ, {"OWLAGENT_FS_ROOT": td}):
+            with mock.patch.object(tools, "_run_delegate_subtask", return_value=("刚才已跑完的中间稿", None)):
+                tools.tool_delegate_task({"tasks": self._tasks(1)})
+            with mock.patch.object(tools, "_run_delegate_subtask", side_effect=fake_run):
                 out = tools.tool_delegate_task({"tasks": self._tasks(2)})
         self.assertEqual(len(calls), 1, "有新鲜中间稿的子任务必须沿用、绝不重跑")
         self.assertIn("做第2件事", calls[0], "只有没稿的子任务才重跑")
         self.assertIn("刚才已跑完的中间稿", out)
         self.assertIn("沿用了刚才的中间稿", out, "回执必须如实标注复用（不假装全是重跑的）")
 
+    @mock.patch.object(tools, "_JOB_ID", "single-resume-job")
     def test_same_title_changed_prompt_not_reused(self):
         """同名同位置但 prompt 变了 → 绝不是同一个任务，旧稿绝不沿用（防错拿：指纹对不上就重跑）。"""
         import hashlib
@@ -227,6 +225,7 @@ class TestDelegateTaskOrchestration(unittest.TestCase):
         self.assertEqual(len(calls), 2, "prompt 变了必须全部重跑，绝不错拿旧稿")
         self.assertNotIn("旧任务的中间稿", out)
 
+    @mock.patch.object(tools, "_JOB_ID", "single-resume-job")
     def test_stale_draft_not_reused(self):
         """超过复用窗口（15 分钟）的旧稿绝不沿用——防拿到过时内容，照常重跑。"""
         import os
@@ -940,6 +939,7 @@ class TestDelegateCodeMode(unittest.TestCase):
             self.assertTrue((root / "ok.py").is_file())
             self.assertFalse((root / "half-baked.py").exists(), "失败次的半成品绝不混进最终合并")
 
+    @mock.patch.object(tools, "_JOB_ID", "single-resume-job")
     def test_code_mode_resume_and_meta_never_merged(self):
         """编程子代理断点复用：跑成后隔离区留「完成标记」（指纹+汇报底稿）——同名同 prompt 第二遍直接沿用不重跑；
         完成标记/汇报底稿/项目说明副本这类非产出文件绝不合并进主工作区。"""
@@ -983,6 +983,7 @@ class TestDelegateCodeMode(unittest.TestCase):
             self.assertIn("报告A", out2, "复用的汇报底稿必须进回执")
             self.assertGreater(done_file.stat().st_mtime, stale + 300, "复用必须刷新完成标记时间（滑动窗口不过期）")
 
+    @mock.patch.object(tools, "_JOB_ID", "single-resume-job")
     def test_code_mode_resume_fingerprint_mismatch_reruns(self):
         """编程子代理断点复用·指纹对不上：同名子任务但 prompt 变了 → 绝不错拿旧产出，重跑。"""
         import os

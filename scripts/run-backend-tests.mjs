@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// 回归用例会写入并清理临时附件，禁止继承服务实际使用的独立附件卷。
+delete process.env.OWLAGENT_FILES_ROOT;
 // RWR-B00 · 后端测试运行器：默认跑 apps/backend 的默认套件（npm test＝regression）；传文件参数则 tsx --test 只跑那些。
 // 2026-08-22：补墙钟超时（升级审查「清单里的 timeoutMs 只是描述、从不约束子进程」核验属实收口）——
 //   挂死的测试不再拖死 CI/本地：超时被杀即失败并如实说明。

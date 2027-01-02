@@ -1,7 +1,7 @@
 /**
  * 定时任务的引擎卡死时要停干净（2026-12-23）：看门狗原先只结束引擎这一个进程，它拉起的视频处理、用户命令留在后台
  * 继续占着 CPU、继续写文件；而这一轮按瞬时失败交回上层整轮重跑，新旧两份会同时写同一批文件。
- * 真起两层进程（引擎替身 → 不理会退出信号的孙进程，每 50 毫秒记一笔），时钟用假的，把 15 分钟拨过去。
+ * 真起两层进程（引擎替身 → 不理会退出信号的孙进程，每 50 毫秒记一笔），时钟用假的，按共享的静默上限逐分钟推进。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,11 +10,12 @@ import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { ENGINE_NO_PROGRESS_MS } from '../../src/core/no-progress.js';
 import { runEngineToSummary } from '../../src/jobs/executor.js';
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-test('连续 15 分钟没动静 → 引擎和它拉起的程序都停掉，结果标成可以重跑', { timeout: 60_000 }, async (t) => {
+test('超过静默上限没有新事件 → 引擎和它拉起的程序都停掉，结果标成可以重跑', { timeout: 60_000 }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'owl-jobstall-'));
   const beat = path.join(dir, 'beat');
   const size = (): number => { try { return fs.statSync(beat).size; } catch { return 0; } };
@@ -34,10 +35,11 @@ test('连续 15 分钟没动静 → 引擎和它拉起的程序都停掉，结�
   });
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.now() });
 
+  t.mock.method(performance, 'now', () => Date.now());
   const run = runEngineToSummary('python', dir, { ...process.env }, { providers: [], messages: [], memory: '', logo: null });
   for (let i = 0; i < 1_000 && size() < 3; i += 1) await sleep(10);
   assert.ok(size() >= 3, '前提：引擎拉起的程序正在写文件');
-  t.mock.timers.tick(16 * 60_000);
+  for (let elapsed = 0; elapsed <= ENGINE_NO_PROGRESS_MS; elapsed += 60_000) t.mock.timers.tick(60_000);
   const r = await run;
   assert.match(String(r.error), /长时间无响应/);
   assert.equal(r.transient, true, '上层据此整轮重跑');

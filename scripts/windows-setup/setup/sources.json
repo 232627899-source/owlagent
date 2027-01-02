@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "QA22",
+  "version": "QA24",
   "core": [
     {
       "path": "app/apps/backend/node_modules/onnxruntime-node/bin/napi-v6/win32/x64/onnxruntime.dll",

@@ -8,6 +8,8 @@
  * 纯函数零依赖、可离线单测。
  */
 
+import { routingZh } from '../core/routing-zh.js';
+
 export interface FastLaneInput {
   /** 本轮用户消息（routing 文本，已去技能前缀）。 */
   text: string;
@@ -50,14 +52,14 @@ const FULL_SIGNALS: RegExp[] = [
   /(做|生成|出|画|设计)个?(视频|海报|图|音乐|歌|文档|文件)/,
   /来一?(首|段|个)?.{0,2}(歌|曲|音乐)/,
   /画一?(张|幅|个)?.{0,2}图/,
-  /抠图|去背景|字幕|剪辑|混剪|调色|压缩.{0,4}视频|转.{0,2}格式|转换格式|念出来|读出来|朗读|转语音|转成语音/,
+  /抠图|去背景|字幕|剪辑|混剪|调色|渲染|语音识别|压缩.{0,4}视频|转.{0,2}格式|转换格式|念出来|读出来|朗读|转语音|转成语音/,
   // —— 催促动词+语气词（2026-08-31 用户真机「画出来呀/画吧」被误判闲聊进快通道→没工具画不了）：——
   //   能力动词直接挂语气词，多半是在催上一轮说好的产出——必须回完整通道（任务在上一轮）。
   /(画|做|写|生成|制作|设计|剪|裁|念|朗读|翻译|搜|查|跑|发送|导出|保存|下载|整理|分析)(出来|一下|好|完|成)?[吧呀啊咯嘛呐]/,
   // —— 联网/查询（web_search/doubao/数据集类）——
   /搜索|搜一下|搜搜|联网|查一下|查询|检索|新闻|热搜|最新消息|最近.{0,6}(新闻|消息|事|动态|进展)|最近怎么样|天气(怎么样|如何|预报|冷不冷|热不热|下雨|下雪)|股价|汇率|比分|快递|机票|彩票|开奖|疫情/,
   // —— 编程/命令/操作（run_command/operate/browser/coding 类）——
-  /代码|编程|程序|调试|报错|bug\b|脚本|命令行|运行|执行|安装|部署|爬取|爬虫|抓取|采集|分析.{0,10}(数据|日志|报告|文件)|操作电脑|控制电脑|浏览器|打开网页|点一下|输入框|截图|屏幕|窗口|控件/i,
+  /代码|编程|程序|调试|单元测试|编译|重构|报错|bug\b|脚本|命令行|运行|执行|安装|部署|爬取|爬虫|抓取|采集|分析.{0,10}(数据|日志|报告|文件)|操作电脑|控制电脑|浏览器|打开网页|点一下|输入框|截图|屏幕|窗口|控件/i,
   // 口语的「装 / 下载」（2026-09-18·群聊接快通道时补：「把本地模型装上」「下载个 qwen 模型」只认得「安装 / 部署」时会先进轻量轮、
   //   再自动升级重跑，白绕一圈）——要么点名装 / 下的是模型 / 软件 / 插件 / 驱动，要么是「把 / 帮我 … 装上 / 下下来」这种动手句式；
   //   「装修」「假装」「服装」之类不沾这两种结构，仍走快通道。
@@ -65,7 +67,7 @@ const FULL_SIGNALS: RegExp[] = [
   // —— 系统能力（定时/待办/知识库/记忆/微信/线索/RPA/技能）——
   /定时|提醒|待办|知识库|记忆|记住|微信|发消息|发我|发送|邮件|邮箱|电话|联系人|联系方式|线索|企业.{0,4}(信息|老板|电话)|客户.{0,4}(信息|联系方式)|流程|rpa|回放|录制|技能/i,
   // —— 续作/修改（承上轮工具任务）——
-  /继续|接着做|再来一|再做一|重做|重新做|换一个|改一下|改改|优化一下|调整|补充|改.{0,4}(风格|样式|排版|配色|字体)|换成|换掉|改成|改为|去掉|去除|抠掉/,
+  /继续|接着做|恢复(?:上次|任务|工作)|再来一|再做一|重做|重新做|换一个|改一下|改改|优化一下|调整|补充|改.{0,4}(风格|样式|排版|配色|字体)|换成|换掉|改成|改为|去掉|去除|抠掉/,
   // —— 方案/选择/子代理（propose_plans/delegate_task/consult_models 类）——
   /方案|选择|选哪|怎么选|推荐|建议|几个.{0,4}(选|方|思|路|做）)|对比|比较|优缺点|利弊|子代理|并行处理|会诊|多模型/,
   // —— 文件操作动词（2026-09-11 快通道量化探针实测漏判：「新建一个文件」「改名为」「列一下目录」全漏进快通道）——
@@ -103,16 +105,16 @@ const PREV_CAPABILITY_OFFER =
   /海报|宣传图|图片|照片|视频|短片|动画|文档|文件|表格|幻灯|ppt|课件|手册|电子书|音乐|歌曲|语音|方案|计划|报告|封面|logo|生成|制作|设计|整理|分析|抠图|剪辑|画[一张幅个版]|做[一个张份套]|写[一篇份个]|出[一个张份套版稿]|搜索|查询|爬取|抓取/i;
 
 // 仅当引号外只剩翻译指令时才把引号内整段视作原文。附件、实际交付或追加动作仍保留完整工具。
-const QUOTED_TEXT = /「[^「」]+」|“[^“”]+”|‘[^‘’]+’|"[^"\n]+"/g;
+const QUOTED_TEXT = /『[^『』]+』|「[^「」]+」|“[^“”]+”|‘[^‘’]+’|"[^"\n]+"/g;
 const QUOTED_TRANSLATION = /^(?:请|帮我|麻烦你?)?(?:仅|只)?(?:将|把)?(?:下面|以下|这段|这句|这条)?的?(?:内容|话|文字|句子|说明|原文)?[，,：:\s]*(?:翻译|译)(?:为|成|到)?\s*((?:简体|繁体)?[\u4e00-\u9fff]{1,5}(?:语|文))[，,。.!！?？：:\s]*$/;
 export function quotedTranslation(text: string): { target: string; text: string } | undefined {
-  if (!/翻译|译成|译为/.test(text)) return;
+  if (!/翻[译譯]|[译譯](?:成|为|為)/.test(text)) return;
   const quotes = text.match(QUOTED_TEXT);
   if (quotes?.length !== 1) return;
   const original = quotes[0].slice(1, -1);
   if (!original.trim()) return;
   const outside = text.replace(quotes[0], '').trim();
-  const request = outside
+  const request = routingZh(outside)
     .replace(/^(?:操作说明|说明书?|原文|文中|资料|他|她|客户|对方|文档|这句|消息)(?:中|里)?(?:说|写道|写着|提到)[：:]?\s*[，,。]\s*/, '')
     .replace(/[，,。\s]*(?:请)?(?:只(?:需|要)?(?:给出?|输出|返回|保留)(?:翻译结果|译文)|(?:无需|不用|不需要|不要|禁止)(?:使用|调用)(?:任何)?工具)[。.!！\s]*$/, '');
   const target = request.match(QUOTED_TRANSLATION)?.[1];
@@ -126,7 +128,8 @@ export function isQuotedTranslation(text: string): boolean {
 export function deliveryIntent(text: string) {
   const inactive = { wechat: false, pdf: false, desktop: false };
   if (!/微信|pdf/i.test(text) || isQuotedTranslation(text)) return inactive;
-  const t = text.replace(QUOTED_TEXT, ' ').replace(/《[^《》]+》/g, ' ').replace(/`[^`]*`/g, ' ').trim();
+  const visible = text.replace(QUOTED_TEXT, ' ').replace(/《[^《》]+》/g, ' ').replace(/`[^`]*`/g, ' ').trim();
+  const t = routingZh(visible);
   if (/如何|怎么|怎样|为什么|是否|能不能|可不可以|能否|要不要|假如|如果|假设|举例|示例|比如|例如|是什么意思|[吗么呢？?]\s*[。!！]?\s*$/.test(t)) return inactive;
   const negated = /(?:不(?:要|用|必|能|可|许|准|该|需要|得)|禁止|严禁|取消|别|无需|暂缓|拒绝|避免|停止|莫|勿)[^，,。；;！？!?\n]{0,32}$|不(?:再|自动)?$/;
   const affirmative = (match: RegExp) => {
@@ -135,8 +138,10 @@ export function deliveryIntent(text: string) {
     const lead = t.slice(Math.max(0, pos - 32), pos);
     return !negated.test(lead) && !/(?:不要执行|不要操作|只(?:是|需)?(?:问|解释|说明|翻译))/.test(t);
   };
-  const wechat = !/(?:不要发|别发|不用发|无需发|取消发送|禁止发送|先不发|暂不发|不发了)/.test(t) && affirmative(/(?:发(?:送)?|推送?|转发?)(?:到|去|给|至)?(?:我的?)?微信|微信发(?:给|我)/);
-  const pdf = /这个|那个|这份|那份|刚|上(?:面|方|个)|之前|前面|ppt|幻灯|演示/i.test(text)
+  // 词表只能帮忙识别疑问、否定，不能把其他表述自动升级为外发指令。
+  const send = /(?:发(?:送)?|推送?|转发?)(?:到|去|给|至)?(?:我的?)?微信|微信发(?:给|我)/;
+  const wechat = send.test(visible) && !/(?:不要发|别发|不用发|无需发|取消发送|禁止发送|先不发|暂不发|不发了)/.test(t) && affirmative(send);
+  const pdf = /这个|那个|这份|那份|刚|上(?:面|方|个)|之前|前面|ppt|幻灯|演示/i.test(t)
     && affirmative(/(?:转换?|转成|转为|转化成?|做成|改成|导出|存成|存为|另存为)[^。\n]{0,5}pdf/i);
   return { wechat, pdf, desktop: pdf && affirmative(/桌面|desktop/i) };
 }
@@ -144,11 +149,11 @@ export function deliveryIntent(text: string) {
 export function needsCapabilityBrief(fastLane: boolean, text: string): boolean {
   if (!fastLane) return true;
   if (isQuotedTranslation(text)) return false;
-  return /能做|能干|会做|你会|能否|能不能|能帮|可以帮|能为我|可不可以|你可以|能用|可用|支持|功能|能力|插件|模型配置|配置的模型|有哪些模型|what can you|can you|capabilit|plugins?|available models/i.test(text);
+  return /能做|能干|会做|你会|能否|能不能|能帮|可以帮|能为我|可不可以|你可以|能用|可用|支持|功能|能力|插件|模型配置|配置的模型|有哪些模型|what can you|can you|capabilit|plugins?|available models/i.test(routingZh(text));
 }
 
 export function isPosterDesignRequest(text: string): boolean {
-  const t = (text || '').trim();
+  const t = routingZh((text || '').trim());
   if (!t || !/(海报|poster)/i.test(t) || isQuotedTranslation(t)) return false;
   if (/报告|文档|论文|分析|调研|课件|手册|word|ppt|excel|pdf/i.test(t)) return false;
   if (/发.{0,6}微信|微信.{0,6}发/i.test(t)) return false;
@@ -162,7 +167,7 @@ export function isPosterDesignRequest(text: string): boolean {
  */
 export function classifyFastLane(i: FastLaneInput): boolean {
   if (i.hasAttachments || i.codingMode || i.wantsVideo || i.wantsThreed || i.wantsCutout) return false;
-  const t = (i.text || '').trim();
+  const t = routingZh((i.text || '').trim());
   if (!t) return false; // 空消息不作快通道（保守：空内容按完整通道处理）
   // “不需要调用工具”本身不能触发工具加载。仅忽略独立的否定短语，仍检查其余任务和附件。
   const intent = t.replace(/(^|[，,。.!！?？；;\n])\s*(?:请)?(?:不需要|无需|不要|不用|禁止)(?:使用|调用)(?:任何)?工具(?=\s*[，,。.!！?？；;\n]|\s*$)/g, '$1');
@@ -174,7 +179,7 @@ export function classifyFastLane(i: FastLaneInput): boolean {
   // 应允承上（2026-08-31 用户真机「可以，画吧」三连没画出海报）：本条只是「可以/好的」式应允，
   //   而上一轮 AI 提过工具类产出（海报/文档/方案…）→ 任务是承上一轮的，必须回完整通道。
   //   上一轮纯闲聊时的「好的」不受影响（PREV_CAPABILITY_OFFER 不命中 → 仍快通道，省预填充）。
-  if (i.prevAssistantText && (SHORT_AFFIRMATIVE.test(t) || PLAN_PICK.test(t)) && PREV_CAPABILITY_OFFER.test(i.prevAssistantText)) return false;
+  if (i.prevAssistantText && (SHORT_AFFIRMATIVE.test(t) || PLAN_PICK.test(t)) && PREV_CAPABILITY_OFFER.test(routingZh(i.prevAssistantText))) return false;
   return true;
 }
 

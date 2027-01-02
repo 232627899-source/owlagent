@@ -100,6 +100,7 @@ const {
   restartBackend,
   retryTurn,
   retryVerifyFix,
+  fileReadOnlyReason,
   revertFile,
   revertedFiles,
   revertingFiles,
@@ -607,17 +608,20 @@ const vWideTable = wideTableReader(table => {
                           v-if="f.backup"
                           class="plan-diff"
                           type="button"
-                          @click.stop="openFileDiff(f.path, f.backup)"
+                          @click.stop="openFileDiff(f.path, f.backup, m)"
                           title="查看这次改动的前后对比（红=删/绿=增/灰=未改）"
                         >
                           ⇄ 对比
                         </button>
+                        <span v-if="f.backup && fileReadOnlyReason(m, f.path, f.backup)" class="plan-ended">
+                          {{ fileReadOnlyReason(m, f.path, f.backup) }}
+                        </span>
                         <button
-                          v-if="f.backup"
+                          v-else-if="f.backup"
                           class="plan-revert"
                           type="button"
                           :disabled="revertingFiles.has(f.path)"
-                          @click.stop="revertFile(f.path, f.backup)"
+                          @click.stop="revertFile(f.path, f.backup, m)"
                           :title="revertingFiles.has(f.path) ? '还原中…' : '把覆盖前备份恢复回原文件（一键撤销这次改动）'"
                         >
                           {{ revertingFiles.has(f.path) ? '还原中…' : (revertedFiles.has(f.path) ? '✓ 已还原' : '↩ 还原') }}

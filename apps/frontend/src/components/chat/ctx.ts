@@ -4,6 +4,7 @@
 // 父级（ChatHome）在 setup 顶部 provide；钥匙集中一处，防各写一份漂移。
 import type { InjectionKey, Ref } from 'vue';
 import type { ViewMessage, GenDoc, PlanStep } from '../../utils/conversation';
+import type { DockHtmlPage } from '../../utils/dockServers';
 
 /** 右侧能力坞：操作电脑开关 + 内置浏览器入口（SideDock.vue）。showBrowser/operateOn 都是父级共享态（层栈/发送管线也在读写）。 */
 export interface SideDockCtx {
@@ -12,15 +13,26 @@ export interface SideDockCtx {
 }
 export const SIDE_DOCK_CTX: InjectionKey<SideDockCtx> = Symbol('side-dock-ctx');
 
-/** 任务工作台（WorkbenchDock.vue）：右侧竖条入口 + 悬浮面板。任务聚合全部自 messages 实时算出。 */
+/** 右栏共用对话、权限、服务状态和任务计时，避免各区块独立轮询。 */
 export interface WorkbenchDockCtx {
+  roleName: Ref<string>;
+  availablePanels: Ref<readonly { key: string }[]>;
+  onMenuSelect: (key: string) => void;
+  backendDown: Ref<boolean>;
+  supervisorMissing: Ref<boolean>;
+  mediaUnavailable: Ref<boolean>;
+  dockPages: Ref<readonly DockHtmlPage[]>;
+  previewDockPage: (page: DockHtmlPage) => Promise<void>;
+  activeJobs: ReadonlyMap<string, string>;
+  nowTs: Ref<number>;
   messages: Ref<import('../../utils/conversation').ViewMessage[]>;
   sending: Ref<boolean>;
   entered: Ref<boolean>;
   workbenchOpen: Ref<boolean>;
   currentId: Ref<string>;
-  openFileDiff: (target: string, backup: string) => Promise<void>;
-  revertFile: (target: string, backup: string) => Promise<void>;
+  openFileDiff: (target: string, backup: string, message: ViewMessage) => Promise<void>;
+  revertFile: (target: string, backup: string, message: ViewMessage) => Promise<void>;
+  fileReadOnlyReason: (message: ViewMessage, target: string, backup: string) => string;
   revertedFiles: Ref<Set<string>>;
   revertingFiles: Ref<Set<string>>;
 }
@@ -33,7 +45,7 @@ export interface ChatComposerCtx {
   retryAttachment: (att: import('../../utils/attachments').Attachment) => void;
   activeSkills: Ref<Array<{ id?: string; name: string; prompt: string }>>;
   removeSkillAt: (i: number) => void;
-  queuedTasks: Ref<Array<{ text?: string }>>;
+  queuedTasks: Ref<import('../../utils/chatSend').QueuedTask[]>;
   cancelQueued: (i: number) => void;
   dragOver: Ref<boolean>;
   onComposerDragOver: (e: DragEvent) => void;
@@ -125,7 +137,7 @@ export interface ThreadCtx {
   pauseAutoScroll: () => void;
   openCanvas: (src: string) => void;
   openChangesOverview: (message?: ViewMessage) => void;
-  openFileDiff: (target: string, backup: string) => Promise<void>;
+  openFileDiff: (target: string, backup: string, message: ViewMessage) => Promise<void>;
   openImgMenu: (ev: MouseEvent, src: string) => void;
   openMsgMenu: (e: MouseEvent, i: number) => void;
   openPptEdit: (doc: GenDoc) => void;
@@ -142,7 +154,8 @@ export interface ThreadCtx {
   restartBackend: () => Promise<void>;
   retryTurn: (failed: ViewMessage) => void;
   retryVerifyFix: (m: ViewMessage) => void;
-  revertFile: (target: string, backup: string) => Promise<void>;
+  revertFile: (target: string, backup: string, message: ViewMessage) => Promise<void>;
+  fileReadOnlyReason: (message: ViewMessage, target: string, backup: string) => string;
   revertedFiles: Ref<Set<string>>;
   revertingFiles: Ref<Set<string>>;
   savingPref: Ref<boolean>;
@@ -191,11 +204,16 @@ export interface PreviewCtx {
   zipSelectedImages: ImageViewerApi["zipSelectedImages"];
   overviewFiles: Ref<Array<{ path: string; op: string; backup?: string; backup2?: string; at?: number }>>;
   changesOverview: Ref<{ open: boolean; scoped: boolean; sel: Set<string>; busy: boolean }>;
+  canRestoreOverview: (target: string, backup?: string, earlier?: boolean) => boolean;
+  overviewReadOnlyReason: (target: string, backup?: string, earlier?: boolean) => string;
+  canRestoreSelection: Ref<boolean>;
   closeFileDiff: () => void;
   convImages: Ref<string[]>;
   copyImage: (src: string | null) => Promise<void>;
   copyDiffPath: (path: string) => void;
   diffExpanded: Ref<Set<number>>;
+  diffReadOnlyReason: Ref<string>;
+  revertDiffFile: () => Promise<void>;
   diffModal: Ref<{ open: boolean; target: string; backup: string; hunks: Array<{ type: 'del' | 'add' | 'same'; lines: string[] }>; loading: boolean; error: string }>;
   diffMode: Ref<'unified' | 'side'>;
   diffNavCount: Ref<number>;
@@ -207,7 +225,7 @@ export interface PreviewCtx {
   imgMenuCutout: () => void;
   openFileDiff: (target: string, backup: string) => Promise<void>;
   previewHtml: (filePath: string) => Promise<void>;
-  revertFile: (target: string, backup: string) => Promise<void>;
+  revertFile: (target: string, backup: string, earlier?: boolean) => Promise<void>;
   revertSelectedFiles: () => Promise<void>;
   revertedFiles: Ref<Set<string>>;
   revertingFiles: Ref<Set<string>>;

@@ -24,7 +24,7 @@ const task = {
   content: '<think>' + memo + '</think>已把两台机器人的试运行记录整理成一份交接清单。\n\n**一号车**已通过充电和避障测试。**二号车**还缺一次满载返航记录，暂时不能签字验收。\n\n下一班请补测二号车，记下返航用时和到站电量。',
   tools: [{ name: 'read_file', done: true, summary: '检查记录' }],
   codingPlan: ['核对设备编号', '整理测试结果', '生成交接清单'].map(text => ({ text, status: 'done' })),
-  shellRuns: [{ cmd: 'test-report', code: 0, out: '两台设备，三项检查。' }],
+  shellRuns: [{ cmd: 'test-report', code: 0, cwd: '现场记录/复测', out: '两台设备，三项检查。' }],
   docs: [
     { name: '试运行交接清单', ext: 'docx', url: '/fixture/old.docx' },
     { name: '试运行交接清单.docx', ext: 'docx', url: '/fixture/handover.docx' },
@@ -66,6 +66,14 @@ function history(mode) {
     { role: 'user', content: '你是什么大模型' },
     { role: 'assistant', at, firstDeltaMs: 5500, sources, content: '<think>已核对当前模型设置。</think>我是 OwlAgent，底层用的对话模型是 MiniMax-M4。' },
   ]
+  if (mode === 'codeReply' || mode === 'imageReply') {
+    const skills = [{ name: '核对资料', confidence: 'high' }]
+    const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+    return [request, { role: 'assistant', content: '已核对。', ...(mode === 'codeReply' ? { sources } : { skills }) },
+      { role: 'user', content: '只给我结果。' },
+      mode === 'codeReply' ? { role: 'assistant', content: '~~~js\nconst checked = true;\n~~~', skills }
+        : { role: 'assistant', content: '', images: [image], sources }]
+  }
   if (mode === 'failure') return [request, { ...task, shellRuns: [{ cmd: 'test-report', code: 1, err: '缺少设备编号' }] }]
   if (mode === 'changes') return [request, {
     role: 'assistant', content: '已核对记录。',
@@ -166,7 +174,8 @@ async function check(browser, width, height, mode) {
   const adminReads = []
   const api = {
     ...(mode === 'incomplete' ? {} : system),
-    '/api/version': { version: '1.0.0' },
+    '/api/version': { product: 'OwlAgent', version: '1.0.0' },
+    '/api/health': { product: 'OwlAgent', ok: true, alive: true, healthy: true, ready: true },
     '/api/admin/backup/status': mode === 'incomplete' ? {} : healthyBackup,
     '/api/admin/backup/files': mode === 'incomplete' ? {} : { dir: healthyBackup.targetDir, files: [] },
     '/api/system/update/status': mode === 'incomplete' ? {} : healthyUpdate,
@@ -255,11 +264,23 @@ async function check(browser, width, height, mode) {
     reducedMotion: mode === 'reduced' ? 'reduce' : 'no-preference',
   })
   await actAs(page)
+  if (['task', 'short', 'codeReply', 'imageReply'].includes(mode)) await page.addInitScript(() => {
+    // 复制操作只写入当前场景的内存，绝不读取或改写系统剪贴板。
+    const copies = window.__workspaceCopies = []
+    Object.defineProperty(navigator, 'clipboard', { value: {
+      async writeText(text) { copies.push(text) },
+      async write([item]) {
+        if (item.types.includes('image/png')) copies.push({ pngSize: (await item.getType('image/png')).size })
+        else copies.push(await (await item.getType('text/plain')).text())
+      },
+    } })
+  })
   if (mode === 'references') await page.addInitScript(() => {
     localStorage.setItem('owlagent-draft:demo', JSON.stringify({ second: { input: '@计划' } }))
   })
   page.setDefaultTimeout(4500)
   const errors = [], assets = [], grants = []
+  const diffs = [], reverts = []
   let release, requests = 0, starts = 0
   let mediaProbes = 0
   const held = new Promise(resolve => { release = resolve })
@@ -277,6 +298,7 @@ async function check(browser, width, height, mode) {
   }
   const checkDock = async () => {
     await openPanel()
+    assert.deepEqual(await panel.locator('.dock-toggle > span:first-child').allInnerTexts(), ['环境', '输出内容', '服务器', '后台任务'])
     const footer = panel.locator('footer')
     assert.equal(await footer.locator('details,summary,.owl-control,.quick,.account-trigger').count(), 0)
     if (remote) {
@@ -285,19 +307,89 @@ async function check(browser, width, height, mode) {
       return
     }
     assert.deepEqual(await footer.locator('button').allInnerTexts(), ['操作电脑', '操作浏览器'])
+    await footer.scrollIntoViewIfNeeded()
     const left = await inside(page, '.wb-panel .operate')
     const right = await inside(page, '.wb-panel .browser')
     assert.ok(left.y === right.y && left.x + left.width < right.x && left.height >= 44 && right.height >= 44)
     assert.ok(await footer.locator('.dock-btn').evaluateAll(items => items.every(el => el.scrollWidth <= el.clientWidth + 1)))
   }
   const journal = '.wb-panel [aria-label="查看会话日志"]'
-  const search = panel.locator('.filter input')
-  const tab = async name => {
-    const button = panel.locator('nav button').filter({ hasText: name })
-    await button.click()
-    assert.equal(await button.getAttribute('aria-pressed'), 'true')
-    assert.equal(await panel.locator('nav [aria-pressed=true]').count(), 1)
-    if (name !== '概览') assert.equal(await search.inputValue(), '', '切换视图应清空搜索')
+  const environment = panel.getByRole('region', { name: '环境', exact: true })
+  const output = panel.locator('.dock-outputs')
+  const fileSearch = output.locator('input[type=search]')
+  const findFiles = output.getByRole('button', { name: '搜索文件名' })
+  const directory = panel.locator('.dock-directory')
+  const dirSearch = directory.locator('input[type=search]')
+  const tasks = panel.getByRole('region', { name: '后台任务', exact: true })
+  const taskDetail = tasks.locator('.task-detail')
+  const review = taskDetail.getByRole('button', { name: '起草核对请求' })
+  const dockRow = (section, name) => section.locator('.dock-row').filter({ has: loc('.dock-name').filter({ hasText: name }) })
+  const openDirectory = async () => {
+    if (await directory.isVisible()) return
+    await panel.getByRole('button', { name: '对话目录', exact: true }).click()
+    await directory.locator('input:focus').waitFor()
+    assert.equal(await dirSearch.inputValue(), '', '重新打开目录应清空上次搜索')
+    assert.equal(await panel.locator('.panel-content').isVisible(), false)
+  }
+  const backToDock = async () => {
+    if (await directory.isVisible()) {
+      await directory.getByRole('button', { name: '返回工作台' }).click()
+      await panel.locator('.wb-directory:focus').waitFor()
+    }
+    await environment.waitFor()
+  }
+  const searchFiles = async () => {
+    await findFiles.click()
+    await output.locator('input:focus').waitFor()
+    assert.equal(await findFiles.getAttribute('aria-pressed'), 'true')
+    assert.equal(await fileSearch.inputValue(), '')
+  }
+  const openFile = async (name, href) => {
+    const row = output.locator('.wb-file')
+    assert.deepEqual(await row.locator('.filename').allInnerTexts(), [name])
+    assert.equal(await row.getAttribute('aria-expanded'), 'false')
+    await row.press('Enter')
+    const detail = output.locator('.output-detail')
+    await detail.waitFor()
+    assert.equal(await row.getAttribute('aria-expanded'), 'true')
+    assert.equal(await row.getAttribute('aria-controls'), await detail.getAttribute('id'))
+    assert.equal(await detail.locator('.file-download').getAttribute('href'), href)
+    assert.equal(await detail.locator('.file-download').getAttribute('download'), name)
+  }
+  const selectHistory = async (state = '已结束', index = 0, count = 1) => {
+    const group = dockRow(tasks, state === '含失败项' ? '含失败项' : '已结束')
+    assert.equal(await group.locator('.dock-meta').innerText(), String(count))
+    if (await group.getAttribute('aria-expanded') === 'false') await group.click()
+    const rows = tasks.locator('.past-task')
+    assert.equal(await rows.count(), count)
+    const row = rows.nth(index)
+    // 已结束行展示有依据的时长或首响，未记录时留空。停止、待核对和失败单独标明。
+    const meta = state === '已结束' ? (mode === 'changes' ? [] : ['首响 1.4 秒']) : [state]
+    assert.deepEqual(await row.locator('.dock-meta').allInnerTexts(), meta)
+    assert.equal(await row.locator('.dock-name').innerText(), request.content)
+    if (await row.getAttribute('aria-expanded') === 'false') await row.press('Enter')
+    assert.equal(await tasks.locator('.past-task[aria-expanded=true]').count(), 1)
+    assert.equal(await row.getAttribute('aria-controls'), await taskDetail.getAttribute('id'))
+    assert.equal(await row.locator('.task-title').innerText(), request.content)
+    await taskDetail.waitFor()
+  }
+  const checkServer = async () => {
+    const server = panel.getByTestId('dock-server')
+    const details = panel.locator('.server-detail')
+    assert.equal(await server.getAttribute('aria-expanded'), 'false')
+    assert.equal(await server.locator('.server-state').innerText(), new URL(origin).host)
+    await server.click()
+    await server.locator('[data-state=connected]').waitFor()
+    assert.equal(await server.locator('.server-state').innerText(), '已连接')
+    assert.equal(await server.getAttribute('aria-expanded'), 'true')
+    assert.equal(await details.getByText(origin, { exact: true }).count(), 1)
+    assert.match(await details.innerText(), /v1\.0\.0/)
+    assert.deepEqual(await details.locator('.server-links button').allInnerTexts(), remote ? [] : ['设置', '运行日志'])
+    api['/api/version'].version = '1.0.1'
+    await panel.getByRole('button', { name: '刷新服务器状态' }).click()
+    await details.getByText('v1.0.1', { exact: true }).waitFor()
+    await server.click()
+    await details.waitFor({ state: 'hidden' })
   }
   const locate = async (selector, turn) => {
     await panel.locator(selector).click()
@@ -316,10 +408,31 @@ async function check(browser, width, height, mode) {
   await page.addInitScript(theme => localStorage.setItem('owlagent.theme', theme), process.env.OWLAGENT_TEST_THEME || (width === 320 || (mode === 'tools' && width === 1366) ? 'dark' : 'light'))
   if (account || mode === 'toolsCloud' || mode === 'startRetry') await page.addInitScript(() => localStorage.setItem('owlagent.token', 'test'))
   await page.routeWebSocket('**/*', ws => ws.close())
+  const stoppedJobs = []
+  if (mode === 'delegates') await page.addInitScript(() => {
+    const original = window.fetch.bind(window)
+    window.testPosts = 0
+    window.fetch = (resource, init) => {
+      if (new URL(resource.url || resource, location.href).pathname !== '/api/chat') return original(resource, init)
+      window.testPosts++
+      const stream = new ReadableStream({
+        start(controller) {
+          window.taskEvent = event => controller.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(event) + '\n\n'))
+          window.taskEvent({ type: 'job', jobId: 'qa-dock-job' })
+          init.signal?.addEventListener('abort', () => controller.error(new DOMException('Aborted', 'AbortError')), { once: true })
+        },
+      })
+      return Promise.resolve(new Response(stream, { headers: { 'content-type': 'text/event-stream' } }))
+    }
+  })
   await page.route('**/*', async route => {
     const url = new URL(route.request().url())
     if (url.origin !== origin) return route.abort()
     const p = url.pathname
+    if (mode === 'delegates' && /^\/api\/chat\/jobs\/[^/]+\/cancel$/.test(p)) {
+      stoppedJobs.push([route.request().method(), p])
+      return route.fulfill({ json: { ok: true } })
+    }
     if (mode === 'longNames' && p === '/api/media/capabilities') {
       mediaProbes++
       return route.fulfill({ json: { pipeline: false } })
@@ -343,9 +456,16 @@ async function check(browser, width, height, mode) {
       return route.fulfill({ json: { files: [second ? '乙项目/计划表.xlsx' : '甲项目/计划表.xlsx', '文档/资料.txt'] } })
     }
     if (p === '/api/chat/workspace-files') return route.fulfill({ json: { files: ['现场记录/核对清单.md', '网页/index.html'] } })
-    if (p === '/api/chat/file-diff') return route.fulfill({ json: { hunks: [
-      { type: 'same', lines: ['# 核对清单', '一号车 已通过'] }, { type: 'del', lines: ['二号车 已通过'] }, { type: 'add', lines: ['二号车 还缺一次满载返航记录', '暂时不能签字验收'] },
-    ] } })
+    if (p === '/api/chat/file-diff') {
+      diffs.push(Object.fromEntries(url.searchParams))
+      return route.fulfill({ json: { hunks: [
+        { type: 'same', lines: ['# 核对清单', '一号车 已通过'] }, { type: 'del', lines: ['二号车 已通过'] }, { type: 'add', lines: ['二号车 还缺一次满载返航记录', '暂时不能签字验收'] },
+      ] } })
+    }
+    if (p === '/api/chat/revert-file') {
+      reverts.push([route.request().method(), route.request().postDataJSON()])
+      return route.fulfill({ json: { ok: true } })
+    }
     if (p === '/api/prefs/panels' && route.request().method() === 'PUT') panelWrites.push(route.request().postDataJSON().disabled)
     if (p === '/api/tools/restore-factory') restoreTools++
     if (p === '/') starts++
@@ -776,7 +896,7 @@ async function check(browser, width, height, mode) {
         const last = [...document.querySelectorAll('.bubble.ai')].at(-1)
         const top = sel => Math.round(last.querySelector(sel).getBoundingClientRect().top)
         return { beforeText: top('.md') - top('.assistant-line'), row: document.querySelector('.cs-item')?.clientHeight,
-          plans: document.querySelectorAll('.plan-body').length, side: document.querySelectorAll('.wb-step').length }
+          plans: document.querySelectorAll('.plan-body').length, side: document.querySelectorAll('.wb-panel .task-detail .steps li').length }
       })
       await inside(page, '.msg.assistant:last-child .msg-foot')
       await checkScrollNav(page)
@@ -784,7 +904,7 @@ async function check(browser, width, height, mode) {
       console.log(name, sizes)
       assert.equal(await loc('.stopped-badge').innerText(), '已停止')
       assert.equal(sizes.plans, 0)
-      assert.equal(sizes.side, width >= 1280 ? 4 : 0)
+      assert.equal(sizes.side, 0, '历史任务默认收起，展开后再核对步骤')
       assert.ok(sizes.beforeText <= (width >= 1280 ? 80 : 155))
       if (width >= 1280) {
         assert.ok(sizes.row > 42)
@@ -819,26 +939,27 @@ async function check(browser, width, height, mode) {
       assert.equal(await part('.doc-card').getAttribute('href'), '/fixture/check.docx')
       assert.equal(await loc('.thread').evaluate(el => el.scrollWidth <= el.clientWidth + 1), true)
       await openPanel()
-      const tasks = panel.getByLabel('切换任务')
-      assert.equal(await tasks.locator('option').count(), 2)
-      assert.equal(await panel.locator('.task-title').innerText(), request.content)
-      assert.equal(await panel.locator('.wb-step.unchecked').count(), 2)
-      assert.equal(await panel.locator('.topic').count(), 3)
-      await tasks.selectOption({ index: 1 })
-      assert.equal(await panel.locator('.task-title').innerText(), request.content)
-      assert.equal(await panel.locator('.issue').innerText(), '已停止')
-      assert.equal(await panel.locator('.wb-step').count(), 4)
+      await selectHistory('待核对', 0, 2)
+      assert.equal(await taskDetail.locator('.steps li').count(), 4)
+      assert.equal(await taskDetail.locator('.steps li').filter({ hasText: /^待核对/ }).count(), 2)
+      assert.equal(await taskDetail.locator('.steps li').filter({ hasText: /^完成/ }).count(), 2)
+      assert.match(await taskDetail.innerText(), /计划 2\/4 步/)
+      await selectHistory('已停止', 1, 2)
+      assert.equal(await taskDetail.locator('.steps li').count(), 4)
       await shot('-history')
-      await tasks.selectOption({ index: 0 })
-      assert.equal(await panel.locator('.task-title').innerText(), request.content)
-      await tab('目录')
-      assert.equal(await panel.locator('.topic').count(), 9)
-      await search.fill('第1天')
+      await selectHistory('待核对', 0, 2)
+      await openDirectory()
+      const topics = await directory.locator('.topic-label').allInnerTexts()
+      assert.equal(topics.length, 9)
+      assert.deepEqual(topics.slice(0, 3), ['继续', request.content, '核对第7天的试运行记录。'])
+      await dirSearch.fill('第1天')
       await locate('.topic', 0)
-      await search.fill('第三步时中断')
+      await openDirectory()
+      await dirSearch.fill('第三步时中断')
       await locate('.topic', 14)
-      await tab('概览')
-      await click('.wb-panel .review')
+      await backToDock()
+      await selectHistory('待核对', 0, 2)
+      await review.click()
       await visible('.composer-input:focus')
       assert.match(await input.inputValue(), /请核对「整理机器人试运行记录。哪些设备还不能签字验收？」.*生成交接清单.*先不要修改文件/)
       assert.equal(requests, 0, '核对请求只生成草稿')
@@ -985,7 +1106,17 @@ async function check(browser, width, height, mode) {
           await inside(page, '[data-entry=language] select')
         } else {
           assert.equal(await loc('.settings-search input').inputValue(), 'language')
-          assert.equal(await loc('.theme-name').first().innerText().then(s => s.trim()), '浅色')
+          assert.equal(await loc('.theme-name').first().innerText().then(s => s.trim()), lang === 'zh-TW' ? '淺色' : '浅色')
+          if (lang === 'zh-TW') {
+            assert.equal(await loc('.settings-body').getAttribute('aria-label'), '外觀與閱讀')
+            const search = loc('.settings-search input')
+            for (const [text, entry] of [['夜間模式', 'theme'], ['閱讀字級', 'size'], ['訊息間距', 'density'], ['語言', 'language']]) {
+              await search.fill(text)
+              await visible('[data-match][data-entry="' + entry + '"]')
+            }
+            await search.fill('language')
+            await visible('[data-match][data-entry="language"]')
+          }
         }
       }
       await click('.settings-dialog .x')
@@ -1397,8 +1528,10 @@ async function check(browser, width, height, mode) {
       if (await loc('.workspace-actions').isVisible()) await page.keyboard.press('Escape')
     } else if (mode === 'menu') {
       if (width >= 1280) {
-        assert.equal(await panel.locator('.topic-label').innerText(), request.content)
-        assert.equal(await panel.locator('.task-title').innerText(), request.content)
+        await openDirectory()
+        assert.equal(await directory.locator('.topic-label').innerText(), request.content)
+        await backToDock()
+        await selectHistory()
         await hidden('.cp-input')
         await shot('-details')
         await click(journal)
@@ -1407,6 +1540,8 @@ async function check(browser, width, height, mode) {
         await hidden('.overlay')
         await visible(journal)
         await visible('.wb-panel .task-title')
+        assert.equal(await tasks.locator('.past-task[aria-expanded=true] .task-title').innerText(), request.content)
+        await taskDetail.waitFor()
       }
       await input.fill(memo)
       await menu()
@@ -1480,6 +1615,37 @@ async function check(browser, width, height, mode) {
         await hidden('.workspace-actions')
         await click('.cs-handle')
       }
+    } else if (mode === 'delegates') {
+      await input.fill('核对设备交接资料')
+      await click('.send')
+      await visible('.send.stop')
+      await page.waitForFunction(() => !!window.taskEvent)
+      await openPanel()
+      const update = seconds => page.evaluate(elapsed => {
+        const titles = ['核对技术资料', '检查多车调度表', '整理中英文规格书', '核对图纸尺寸', '检查验收记录']
+        window.taskEvent({ type: 'delegate_progress', tasks: titles.map((title, i) => ({
+          title, status: i === 1 ? 'done' : 'doing', elapsed: elapsed + i, note: '已核对 ' + (elapsed + i) + ' 条记录',
+        })) })
+      }, seconds)
+      await update(10)
+      const children = tasks.locator('.active-child')
+      await children.nth(3).waitFor()
+      assert.equal(await children.count(), 4)
+      await tasks.getByRole('button', { name: '显示更多', exact: true }).click()
+      await children.nth(4).waitFor()
+      await children.first().locator('summary').press('Enter')
+      await children.first().getByText('已核对 10 条记录', { exact: true }).waitFor()
+      await update(15)
+      await children.first().getByText('已核对 15 条记录', { exact: true }).waitFor()
+      assert.equal(await children.first().locator('button').count(), 1)
+      assert.deepEqual(stoppedJobs, [])
+      await shot('-live')
+      await dockRow(tasks, '核对设备交接资料').click()
+      await taskDetail.getByRole('button', { name: '停止生成' }).click()
+      await hidden('.send.stop')
+      await children.first().waitFor({ state: 'hidden' })
+      assert.equal(await page.evaluate(() => window.testPosts), 1)
+      assert.deepEqual(stoppedJobs, [['POST', '/api/chat/jobs/qa-dock-job/cancel']])
     } else if (mode === 'queue') {
       await input.fill('第一条')
       await click('.send')
@@ -1488,6 +1654,25 @@ async function check(browser, width, height, mode) {
       await visible('.send.queue')
       await click('.send.queue')
       await visible('.queue-chip')
+      const queuedText = '请保留型号、检验项目和验收人员。'.repeat(18) + '此项撤回后不应发送。'
+      await input.fill(queuedText)
+      await click('.send.queue')
+      await openPanel()
+      await dockRow(tasks, '排队中').click()
+      const items = tasks.locator('.queue-item')
+      assert.equal(await items.count(), 2)
+      const second = items.nth(1)
+      await second.locator('.dock-row').click()
+      assert.equal(await second.locator('.task-title').innerText(), queuedText)
+      await second.getByRole('button', { name: '取消这条排队' }).click()
+      await second.getByRole('button', { name: '取消', exact: true }).click()
+      assert.equal(await items.count(), 2)
+      await second.getByRole('button', { name: '取消这条排队' }).click()
+      await second.getByRole('button', { name: '确认移出队列' }).click()
+      await second.waitFor({ state: 'detached' })
+      assert.equal(await items.locator('.task-title').innerText(), '只发这条待办')
+      assert.equal(requests, 1)
+      await panel.locator('.wb-close').click()
       await input.fill('还没写完的新草稿')
       release()
       await hidden('.queue-chip')
@@ -1856,14 +2041,21 @@ async function check(browser, width, height, mode) {
       await click('.cs-new')
       await hidden('.device-notice')
       await choose('.details-toggle')
-      await visible('.wb-panel .intro')
+      await visible('.wb-panel .dock-outputs .empty')
       await loc('.thread-empty .starter').first().waitFor()
       await checkDock()
       assert.equal(await panel.locator('.quick,.instrument').count(), 0)
       await shot('-new')
-      assert.match(await panel.locator('.intro').innerText(), /开始新对话/)
+      assert.equal(await loc('.chat-title').innerText(), '新对话')
+      assert.equal(await output.locator('.empty').innerText(), '暂无输出文件')
+      assert.equal(await tasks.locator('.dock-empty').innerText(), '暂无后台任务')
+      assert.equal(await dockRow(environment, '所在目录').locator('.dock-meta').innerText(), '未记录')
       await hidden(journal)
-      assert.equal(await panel.locator('.topic,.wb-file,.task-area,.records details').count(), 0)
+      assert.equal(await panel.locator('.wb-file,.task-title,.task-detail').count(), 0)
+      await openDirectory()
+      assert.equal(await directory.locator('.topic,.records,.answer').count(), 0)
+      assert.equal(await directory.locator('.dock-empty').innerText(), '发送问题后，可从这里跳回原文。')
+      await backToDock()
       await choose('.details-toggle')
       await input.fill('这是隔离环境的普通提问')
       release()
@@ -1882,6 +2074,30 @@ async function check(browser, width, height, mode) {
       await page.keyboard.press('Shift+Tab')
       assert.ok(await focusIs(journal))
       await page.keyboard.press('Shift+Tab')
+      assert.ok(await focusIs('.wb-directory'))
+      await page.keyboard.press('Shift+Tab')
+      assert.ok(await focusIs('.wb-panel .dock-section:first-child .dock-toggle'))
+      await page.keyboard.press('Shift+Tab')
+      assert.equal(await tasks.locator('.dock-row:focus .dock-name').innerText(), '已结束', '反向越过首项后焦点须留在抽屉内')
+      await page.keyboard.press('Tab')
+      assert.ok(await focusIs('.wb-panel .dock-section:first-child .dock-toggle'))
+      await page.keyboard.press('Tab')
+      assert.ok(await focusIs('.wb-directory'))
+      await page.keyboard.press('Enter')
+      await directory.locator('input:focus').waitFor()
+      await page.keyboard.press('Escape')
+      await visible('.wb-directory:focus')
+      await page.keyboard.press('Tab')
+      assert.ok(await focusIs(journal))
+      await page.keyboard.press('Tab')
+      assert.ok(await focusIs('.wb-close'))
+      for (const label of ['当前角色', '知识库', '所在目录', '指令', '记忆']) {
+        await page.keyboard.press('Tab')
+        assert.equal(await environment.locator('.dock-row:focus .dock-name').innerText(), label)
+      }
+      await page.keyboard.press('Tab')
+      assert.ok(await focusIs('.wb-panel .operate'))
+      await page.keyboard.press('Tab')
       assert.ok(await focusIs('.wb-panel .browser'))
       await page.keyboard.press('Shift+Tab')
       assert.ok(await focusIs('.wb-panel .operate'))
@@ -1890,8 +2106,9 @@ async function check(browser, width, height, mode) {
       await page.keyboard.press('Enter')
       assert.equal(await loc('.wb-panel .operate').getAttribute('aria-pressed'), 'false')
       await page.keyboard.press('Tab')
+      assert.ok(await focusIs('.wb-panel .browser'))
       await page.keyboard.press('Tab')
-      assert.ok(await focusIs(journal))
+      assert.ok(await focusIs('.wb-panel .dock-outputs .dock-toggle'))
       await page.keyboard.press('Escape')
       await hidden('.wb-panel')
       assert.equal(await focusIs('.composer-input'), true)
@@ -1925,27 +2142,35 @@ async function check(browser, width, height, mode) {
     } else if (mode === 'archive') {
       await input.fill(memo)
       await openPanel()
-      await panel.locator('nav button span').filter({ hasText: /^33$/ }).waitFor()
-      assert.equal(await panel.locator('.topic').count(), 3)
-      assert.equal(await panel.locator('.wb-file').count(), 3)
+      await output.locator('.dock-count').filter({ hasText: /^33$/ }).waitFor()
+      assert.deepEqual(await output.locator('.filename').allInnerTexts(), [33, 32, 31, 30].map(n => '验收记录-' + n + '.docx'))
       assert.equal(await loc('.thread [data-turn="0"]').count(), 0, '旧消息应先折叠')
-      await tab('文件')
-      assert.equal(await panel.locator('.wb-file').count(), 24)
-      await panel.locator('.more').click()
-      assert.equal(await panel.locator('.wb-file').count(), 33)
-      await search.fill('验收记录-1.docx')
-      assert.equal(await panel.locator('.wb-file').getAttribute('href'), '/fixture/1.docx')
+      await searchFiles()
+      assert.equal(await output.locator('.wb-file').count(), 24)
+      await output.locator('.more').click()
+      assert.equal(await output.locator('.wb-file').count(), 33)
+      await fileSearch.fill('验收记录-1.docx')
+      await openFile('验收记录-1.docx', '/fixture/1.docx')
       await locate('.file-locate', 1)
-      await tab('目录')
-      assert.equal(await panel.locator('.topic').count(), 24)
-      await panel.locator('.more').click()
-      assert.equal(await panel.locator('.topic').count(), 33)
-      await search.fill('QA-27')
-      assert.match(await panel.locator('.topic-text small').innerText(), /待验收编号 QA-27/)
+      if (width >= 1280) {
+        await fileSearch.press('Escape')
+        await output.locator('button[aria-pressed=false]:focus').waitFor()
+        assert.equal(await output.locator('.output-detail').count(), 0)
+      }
+      assert.equal(await output.locator('.wb-file').count(), 4)
+      await openDirectory()
+      assert.equal(await directory.locator('.topic').count(), 24)
+      assert.deepEqual((await directory.locator('.topic-label').allInnerTexts()).slice(0, 3), ['核对第33批次。', '核对第32批次。', '核对第31批次。'])
+      await directory.locator('.more').click()
+      assert.equal(await directory.locator('.topic').count(), 33)
+      await dirSearch.fill('QA-27')
+      assert.match(await directory.locator('.topic-text small').innerText(), /待验收编号 QA-27/)
       await shot('-search')
       await locate('.topic', 0)
-      await search.clear()
-      assert.equal(await panel.locator('.topic').count(), 24)
+      await openDirectory()
+      await dirSearch.clear()
+      assert.equal(await directory.locator('.topic').count(), 24)
+      await backToDock()
       assert.equal(await input.inputValue(), memo)
       assert.deepEqual(assets, [])
       await click('.wb-close')
@@ -2013,6 +2238,9 @@ async function check(browser, width, height, mode) {
     } else if (mode === 'cloudModels') {
       assert.deepEqual(await panel.locator('footer button').allInnerTexts(), ['操作服务器'])
       assert.match(await panel.locator('.operate').getAttribute('title'), /OwlAgent 服务器/)
+      assert.deepEqual(await environment.locator('.dock-name').allInnerTexts(), ['当前角色'])
+      assert.equal(await panel.locator('.browser').count(), 0)
+      await visible(journal)
       await click('.wb-close')
       await menu()
       assert.deepEqual(await loc('.workspace-actions [data-panel]').allInnerTexts(), ['模型配置'])
@@ -2034,50 +2262,106 @@ async function check(browser, width, height, mode) {
       await checkDock()
       assert.equal(await panel.locator('.host,.account-trigger,.workspace-shortcut').count(), 0)
       assert.equal(await panel.locator('.dock-btn.operate, .account-page .picker').count(), 0)
+      assert.deepEqual(await environment.locator('.dock-name').allInnerTexts(), ['当前角色'])
+      await dockRow(environment, '当前角色').click()
+      await visible('.account-page')
+      assert.equal(await loc('.account-page .picker').count(), 0)
+      await page.keyboard.press('Escape')
+      await hidden('.account-page')
+      await checkServer()
       await hidden(journal)
     } else if (mode === 'changes') {
-      const row = panel.locator('.records .change')
-      const summary = panel.locator('.records summary').filter({ hasText: '文件改动' })
+      await selectHistory()
+      const files = taskDetail.locator('details').filter({ has: loc('summary').filter({ hasText: '文件改动' }) })
+      const row = files.locator('.record')
+      const summary = files.locator('summary')
       assert.equal(await row.isVisible(), false)
       await summary.press('Enter')
       await row.waitFor()
       assert.deepEqual(await row.locator('button').allInnerTexts(), ['对比', '还原'])
-      assert.equal(await row.locator('[title]').getAttribute('title'), '现场记录/核对清单.md')
+      const change = { target: '现场记录/核对清单.md', backup: 'fixture-backup' }
+      assert.equal(await row.locator('p').innerText(), '编辑 · ' + change.target)
       await summary.press('Space')
-      await hidden('.records .change')
+      await row.waitFor({ state: 'hidden' })
       await summary.press('Enter')
       assert.match(await row.innerText(), /核对清单/)
+      const action = name => row.getByRole('button', { name, exact: true })
+      await action('对比').click()
+      await loc('.diff-line').first().waitFor()
+      assert.deepEqual(diffs, [change])
+      assert.match(await loc('.diff-modal').innerText(), /二号车 还缺一次满载返航记录/)
+      await page.keyboard.press('Escape')
+      await hidden('.diff-modal')
+      assert.deepEqual(reverts, [], '看差异不能还原文件')
+      await action('还原').click()
+      assert.deepEqual(await row.locator('button').allInnerTexts(), ['对比', '确认还原', '取消'])
+      await action('取消').click()
+      assert.deepEqual(await row.locator('button').allInnerTexts(), ['对比', '还原'])
+      await action('还原').click()
+      assert.deepEqual(reverts, [], '确认前不得发送还原请求')
+      await action('确认还原').click()
+      await action('已还原').waitFor()
+      assert.equal(await action('已还原').isDisabled(), true)
+      assert.deepEqual(reverts, [['POST', change]])
     } else if (mode === 'failure') {
       await visible('.workbench-head .review-flag')
       await visible('.shell-out.err')
-      assert.equal(await panel.locator('.task-box.caution .state').innerText(), '待核对')
-      assert.match(await panel.locator('.task-box .issue').innerText(), /失败/)
-      await panel.locator('.records summary').filter({ hasText: '执行记录' }).click()
-      assert.match(await panel.locator('.command').innerText(), /退出码 1.*test-report/)
+      await selectHistory('含失败项')
+      assert.match(await taskDetail.locator('p.issue').innerText(), /失败/)
+      const runs = taskDetail.locator('details').filter({ has: loc('summary').filter({ hasText: '执行记录' }) })
+      await runs.locator('summary').click()
+      assert.match(await runs.locator('.record').innerText(), /退出码 1.*test-report/)
+      assert.equal(await runs.locator('pre').innerText(), '缺少设备编号')
       await input.fill(memo)
-      await click('.wb-panel .review')
+      await review.click()
       assert.equal(await input.inputValue(), memo, '起草请求不能覆盖已有草稿')
       await input.clear()
-      await click('.wb-panel .review')
+      await review.click()
       await visible('.composer-input:focus')
       assert.match(await input.inputValue(), /整理机器人.*失败.*先不要修改文件/)
       await shot('-draft')
       await click('.workbench-head')
       await hidden('.workbench-body')
       assert.match(await loc('.workbench-head').innerText(), /失败/)
+    } else if (mode === 'codeReply' || mode === 'imageReply') {
+      await openPanel()
+      await openDirectory()
+      assert.equal(await directory.locator('.snippet').innerText(), '查看完整回复')
+      await directory.getByRole('button', { name: '复制全文' }).click()
+      await page.waitForFunction(() => window.__workspaceCopies.length === 1)
+      const copy = await page.evaluate(() => window.__workspaceCopies[0])
+      if (mode === 'codeReply') assert.equal(copy, 'const checked = true;')
+      else assert.deepEqual(copy, { pngSize: Buffer.from(messages[3].images[0].split(',')[1], 'base64').length })
+      await locate('.dock-directory .snippet', 3)
+      const records = directory.locator('details.records')
+      // 窄屏定位后抽屉会关闭，再次打开时要重新展开引用。
+      const openRecords = async () => {
+        await openDirectory()
+        if (!await records.evaluate(el => el.open)) await records.locator('summary').click()
+      }
+      await openRecords()
+      assert.deepEqual(await records.locator('p').allInnerTexts(), [...sources.map(s => s.ref), '技能 · 核对资料'])
+      await locate('.records button:has-text("查看最近引用的回复")', mode === 'codeReply' ? 1 : 3)
+      await openRecords()
+      await locate('.records button:has-text("查看最近使用技能的回复")', mode === 'codeReply' ? 3 : 1)
     } else if (mode === 'confirm') {
       await checkDock()
       await input.fill('整理设备记录')
       await click('.send')
-      await visible('.wb-panel .live-line')
-      await click('.wb-panel .live-line')
+      const live = dockRow(tasks, '整理设备记录')
+      await live.locator('.dock-meta').filter({ hasText: /^执行中$/ }).waitFor()
+      await live.click()
+      await taskDetail.getByRole('button', { name: '定位原文' }).click()
+      await visible('.thread [data-turn="3"]:focus')
+      assert.equal(await taskDetail.getByRole('button', { name: '去确认' }).count(), 0)
       release()
       await visible('.confirm-card')
-      await panel.locator('.live-line').filter({ hasText: '等待确认' }).waitFor()
-      assert.match(await panel.locator('.live-line').innerText(), /等待确认/)
-      await click('.wb-panel .live-line')
+      await live.locator('.dock-meta').filter({ hasText: /^待确认$/ }).waitFor()
+      assert.equal(await live.getAttribute('aria-expanded'), 'true')
+      const confirm = taskDetail.getByRole('button', { name: '去确认' })
+      await confirm.click()
       await visible('.confirm-card:focus')
-      await click('.wb-panel .live-line')
+      await confirm.click()
       await visible('.confirm-card:focus')
       await inside(page, '.confirm-card')
       assert.equal(requests, 1, '定位不能授权或再次发送')
@@ -2107,50 +2391,106 @@ async function check(browser, width, height, mode) {
       }
       await inside(page, '.wb-panel')
       assert.deepEqual(assets, [], '仅打开工作台不应下载动效')
-      assert.equal(await panel.locator('nav [aria-pressed=true]').innerText(), '概览')
-      const evidence = panel.locator('.records details').filter({ hasText: '引用与记忆' })
-      await evidence.locator('summary').press('Enter')
-      const refs = evidence.locator('.source')
-      assert.deepEqual(await refs.allInnerTexts(), sources.map(s => s.ref))
-      assert.deepEqual(await evidence.locator('.source-title').allInnerTexts(), ['引用来源', '长期记忆'])
+      await checkDock()
+      assert.equal(await panel.locator('.dock-toggle[aria-expanded=true]').count(), 4)
+      await environment.locator('.dock-toggle').press('Space')
+      await hidden('.wb-panel .operate')
+      await visible(journal)
+      await visible('.wb-directory')
+      await environment.locator('.dock-toggle').press('Enter')
+      await visible('.wb-panel .operate')
+      await dockRow(environment, '当前角色').getByText('首席品牌官', { exact: true }).waitFor()
+      assert.equal(await dockRow(environment, '知识库').locator('.dock-meta').innerText(), '本次对话引用 · 2')
+      assert.equal(await dockRow(environment, '记忆').locator('.dock-meta').innerText(), '本次对话引用 · 18')
+      const checkEvidence = async () => {
+        await openDirectory()
+        const evidence = directory.locator('details.records')
+        assert.equal(await evidence.locator('summary').innerText(), '引用与记忆')
+        await evidence.locator('summary').press('Enter')
+        await evidence.locator('p').first().waitFor()
+        assert.deepEqual(await evidence.locator('p').allInnerTexts(), sources.map(s => s.ref))
+        assert.deepEqual(await evidence.locator('h4').allInnerTexts(), ['引用来源', '长期记忆'])
+      }
+      await checkEvidence()
+      await directory.getByRole('button', { name: '复制全文' }).click()
+      await page.waitForFunction(() => window.__workspaceCopies.length === 1)
+      const copy = await page.evaluate(() => window.__workspaceCopies[0])
+      const answer = messages[1].content.replace(/<think>.*?<\/think>/s, '').replaceAll('**', '')
+      assert.equal(copy.replace(/\n+/g, '\n'), answer.replace(/\n+/g, '\n'), '只复制完整可见回复，不含折叠思考和 Markdown 标记')
       if (mode === 'task') {
-        assert.equal(await panel.locator('.wb-step.done').count(), 3)
-        assert.equal(await panel.locator('.task-area select').count(), 0)
-        assert.equal(await panel.locator('progress').getAttribute('value'), '3')
-        const commands = panel.locator('.records details').filter({ hasText: '执行记录' })
+        await locate('.dock-directory .records .dock-action', 1)
+        await backToDock()
+        for (const [label, key] of [['当前角色', 'profiles'], ['知识库', 'knowledge'], ['指令', 'skills'], ['记忆', 'memory']]) {
+          await dockRow(environment, label).click()
+          if (key === 'knowledge' || key === 'memory') {
+            const refs = environment.locator('.references')
+            await refs.waitFor()
+            assert.equal(await refs.locator('.reference').count(), key === 'knowledge' ? 2 : 4)
+            if (key === 'memory') {
+              await refs.getByRole('button', { name: '显示更多' }).click()
+              assert.equal(await refs.locator('.reference').count(), 14)
+            }
+            assert.equal(await refs.locator('.ref-content').first().innerText(), sources[key === 'knowledge' ? 0 : 2].ref)
+            await refs.getByRole('button', { name: key === 'knowledge' ? '管理资料与检索内容' : '查看和编辑长期记忆' }).click()
+          }
+          const sheet = '[data-sheet=' + key + ']'
+          await visible(sheet)
+          assert.equal(await panel.isVisible(), width >= 1280)
+          await page.keyboard.press('Escape')
+          await hidden(sheet)
+          await openPanel()
+        }
+        const folder = dockRow(environment, '所在目录')
+        assert.equal(await folder.locator('.dock-meta').innerText(), '复测')
+        await folder.click()
+        assert.equal(await environment.locator('code').innerText(), '现场记录/复测')
+        await environment.getByRole('button', { name: '复制目录路径' }).click()
+        await environment.getByText('已复制', { exact: true }).waitFor()
+        assert.deepEqual(await page.evaluate(() => window.__workspaceCopies), [copy, '现场记录/复测'])
+        await folder.click()
+        await checkServer()
+        await selectHistory()
+        assert.equal(await tasks.locator('select').count(), 0)
+        assert.deepEqual(await taskDetail.locator('.steps li').allInnerTexts(), task.codingPlan.map(step => '完成 · ' + step.text))
+        assert.match(await taskDetail.innerText(), /计划 3\/3 步/)
+        const commands = taskDetail.locator('details').filter({ has: loc('summary').filter({ hasText: '执行记录' }) })
         await commands.locator('summary').click()
-        assert.match(await commands.locator('.command').innerText(), /成功.*test-report/)
+        assert.match(await commands.locator('.record').innerText(), /成功.*test-report/)
+        assert.equal(await commands.locator('pre').innerText(), task.shellRuns[0].out)
         await commands.locator('summary').click()
-        assert.ok(await refs.first().isVisible(), '折叠执行记录不能同时隐藏引用')
+        assert.ok(await taskDetail.locator('.steps li').first().isVisible(), '折叠执行记录不能收起计划')
         await shot('-details')
-        await tab('文件')
-        await search.fill('没有这个文件')
-        assert.equal(await panel.locator('.wb-file').count(), 0)
-        assert.match(await panel.locator('.empty').innerText(), /没有匹配/)
-        await search.fill('交接清单.DOCX')
-        assert.equal(await loc('.wb-file').getAttribute('download'), '试运行交接清单.docx')
-        for (const selector of ['.wb-file', '.doc-card']) {
+        await checkEvidence()
+        await backToDock()
+        await searchFiles()
+        await fileSearch.fill('没有这个文件')
+        assert.equal(await output.locator('.wb-file').count(), 0)
+        assert.match(await output.locator('.empty').innerText(), /没有匹配/)
+        await fileSearch.fill('交接清单.DOCX')
+        await openFile('试运行交接清单.docx', '/fixture/handover.docx')
+        for (const selector of ['.file-download', '.doc-card']) {
           assert.equal(await loc(selector).count(), 1)
           assert.equal(await loc(selector).getAttribute('href'), '/fixture/handover.docx')
         }
         await shot('-files')
         await locate('.file-locate', 1)
       } else {
-        const snippet = await panel.locator('.snippet').innerText()
+        const snippet = await directory.locator('.snippet').innerText()
         assert.match(snippet, /MiniMax-M4/)
         assert.doesNotMatch(snippet, /think|已核对当前模型设置/)
         await locate('.snippet', 1)
       }
-      await tab('目录')
-      await search.fill('没有这个问题')
-      assert.equal(await panel.locator('.topic').count(), 0)
-      await search.fill(mode === 'task' ? memo : '已核对当前模型设置')
-      assert.equal(await panel.locator('.topic').count(), 0, '不应索引隐藏思考')
-      await search.fill(mode === 'task' ? '满载返航' : 'minimax')
-      assert.match(await panel.locator('.topic-text small').innerText(), mode === 'task' ? /满载返航/ : /MiniMax-M4/)
-      assert.equal(await panel.locator('.topic-label').innerText(), messages[0].content)
+      await openDirectory()
+      await dirSearch.fill('没有这个问题')
+      assert.equal(await directory.locator('.topic').count(), 0)
+      assert.equal(await directory.locator('.dock-empty').innerText(), '没有匹配的提问或回答')
+      await dirSearch.fill(mode === 'task' ? memo : '已核对当前模型设置')
+      assert.equal(await directory.locator('.topic').count(), 0, '不应索引隐藏思考')
+      await dirSearch.fill(mode === 'task' ? '满载返航' : 'minimax')
+      assert.match(await directory.locator('.topic-text small').innerText(), mode === 'task' ? /满载返航/ : /MiniMax-M4/)
+      assert.equal(await directory.locator('.topic-label').innerText(), messages[0].content)
       await locate('.topic', 0)
-      await tab('概览')
+      await backToDock()
       if (width >= 1280) {
         await page.keyboard.press(modKey('j'))
         await hidden('.wb-panel')
@@ -2235,10 +2575,11 @@ try {
     [1440,900,'backupFlow'], [390,844,'backupFlow'], [320,640,'backupFlow'],
     [1440,900,'prefs'], [390,844,'prefs'], [320,640,'prefs'], [568,320,'prefs'],
     [768,1024,'prefs'], [1366,840,'limited'], [1440,900,'resize'],
-    [1366,840,'incomplete'], [390,844,'queue'],
+    [1366,840,'incomplete'], [390,844,'queue'], [1440,900,'delegates'], [320,568,'delegates'],
     [1440,900,'menu'], [1152,768,'menu'], [390,844,'menu'], [320,640,'menu'], [568,320,'menu'],
     [1366,840,'switch'], [390,844,'drawer'], [568,320,'drawer'], [1279,768,'drawer'],
     [1440,900,'task'], [1366,840,'short'], [390,844,'task'], [320,640,'short'], [320,568,'task'],
+    [1366,840,'codeReply'], [390,844,'imageReply'],
     [1366,840,'archive'], [320,640,'archive'],
     [1707,940,'long'], [1366,840,'long'], [768,1024,'long'], [568,320,'long'], [390,844,'long'], [320,640,'long'], [1280,768,'failure'], [1366,840,'confirm'],
     [1440,900,'parts'], [390,844,'parts'], [320,640,'parts'],

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ui as uiText } from '../i18n/ui';
+import { ui as uiText, uiLocale } from '../i18n/ui';
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { stalePollNext } from '../utils/stalePoll';
 import { scanCleanup, cleanupRun, cleanupOrphans, type ScanResult, type CleanResult } from '../api/cleanup';
@@ -291,9 +291,9 @@ const willFree = computed(() => preview.value?.freedBytes ?? 0);
           <span
             v-if="scan?.cached && scan.cachedAt"
             class="scanms"
-            :title="'真扫发生在 ' + new Date(scan.cachedAt).toLocaleTimeString('zh-CN') + '；要最新的点「重新扫描」'"
+            :title="'真扫发生在 ' + new Date(scan.cachedAt).toLocaleTimeString(uiLocale) + '；要最新的点「重新扫描」'"
           >
-            {{ scan.stale ? (checking ? '正在刷新' : '结果已过期') : '缓存结果' }} · {{ new Date(scan.cachedAt).toLocaleTimeString('zh-CN', { hour12: false }) }}</span
+            {{ scan.stale ? (checking ? '正在刷新' : '结果已过期') : '缓存结果' }} · {{ new Date(scan.cachedAt).toLocaleTimeString(uiLocale, { hour12: false }) }}</span
           >
           <span
             v-else-if="lastScanMs"

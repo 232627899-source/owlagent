@@ -8,6 +8,7 @@
  *  · 引擎侧一旦某段 enabled=true 即 fail-closed（逃逸/越界/未声明全拒、去敏审计）。
  */
 import path from 'node:path';
+import { FILE_PERMIT_WINDOW_MS } from './file-lease.js';
 import { TOOL_CATALOG } from '../tools/catalog.js';
 import { isPublicMode, resolveAppDataRoot } from '../config/paths.js';
 import { safeSeg } from '../core/strbits.js';
@@ -33,7 +34,7 @@ export function buildPermit(input?: {
   procs?: { enabled?: boolean; allowed?: string[] };
 }): CapabilityPermit {
   return {
-    expires_at: Date.now() + Math.max(60_000, Math.min(input?.ttlMs ?? 30 * 60_000, 24 * 3600_000)),
+    expires_at: Date.now() + Math.max(60_000, Math.min(input?.ttlMs ?? FILE_PERMIT_WINDOW_MS, 24 * 3600_000)),
     fs: { enabled: !!input?.fs?.enabled, roots: input?.fs?.roots || [], actions: input?.fs?.actions || ['read'] },
     net: { enabled: !!input?.net?.enabled, allow_domains: input?.net?.allow_domains || [] },
     procs: { enabled: !!input?.procs?.enabled, allowed: input?.procs?.allowed || [] },

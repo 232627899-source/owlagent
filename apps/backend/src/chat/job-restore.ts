@@ -6,7 +6,7 @@ import type { ChatJob } from './jobs.js'; // 仅类型（编译期擦除·无运
 /**
  * 对话作业「盘上记录」解析与恢复族（T115·2026-09-05 从 chat/jobs.ts 拆出）。
  *
- * 一份 <作业 id>.ndjson 长这样：首行是「作业头」(__meta__：归属/对话/模型等非敏感元信息)，其后每行是一条
+ * 一份 <作业 id>.ndjson 长这样：首行是「作业头」(__meta__：归属/对话/模型等非敏感元信息)，可选的第二行 __lead__ 只供历史恢复。后续每行是一条
  * 「发给前端的事件 JSON」。这里只做**纯解析**（不碰磁盘、不抛异常）：把行数组还原成「归属 + 事件流 +
  * 是否已送达 + 被打断该补哪几行收尾」，供两个调用方共用同一把尺：
  *   · 启动时的整目录恢复（restorePersistedJobs）；
@@ -24,10 +24,13 @@ export interface PersistedJobMeta {
   profileDir: string;
   convId: string;
   model: string;
+  assistantAt?: number;
+  replyModel?: ChatJob['restoredReplyModel'];
 }
 
 export interface ParsedPersistedJob {
   meta: PersistedJobMeta;
+  leadUser?: ChatJob['leadUser'];
   /** 事件流（已滤掉 __ack__ 标记行）。 */
   lines: string[];
   /** 用户那端是否已经收到过这轮的 end（＝结果真送达了）。 */
@@ -39,15 +42,9 @@ export interface ParsedPersistedJob {
   tail: string[];
 }
 
-/** 该行是不是「已送达」标记（便宜预筛 + 严格判定，绝不把正文里含 __ack__ 的字误伤）。 */
-function isAckLine(line: string): boolean {
-  if (!line.includes('"__ack__"')) return false;
-  try {
-    return (JSON.parse(line) as { __ack__?: unknown }).__ack__ === 1;
-  } catch {
-    return false;
-  }
-}
+const DAY_MS = 24 * 60 * 60 * 1000;
+const EXPIRED_UNREAD_MS = 7 * DAY_MS;
+const BROKEN_EVENT = JSON.stringify({ type: 'status', text: '部分记录未写完，正在恢复其余内容…' });
 
 /**
  * 解析一份作业记录的行数组。
@@ -65,19 +62,52 @@ export function parsePersistedRows(rows: string[], now: number): ParsedPersisted
       profileDir?: unknown;
       convId?: unknown;
       model?: unknown;
+      assistantAt?: unknown;
     };
-    const rawLines = rows.slice(1);
-    const acked = rawLines.some(isAckLine);
-    const lines = rawLines.filter((l) => !isAckLine(l));
-    // 事件流里有真正的 end ⟺ 作业当时已完整收尾（每条收尾路径都先 emit end 再 finish）。
-    const hasEnd = lines.some((l) => {
-      if (!l.includes('"end"')) return false;
-      try {
-        return (JSON.parse(l) as { type?: string }).type === 'end';
-      } catch {
-        return false;
+    const lines: string[] = [];
+    let acked = false;
+    let hasEnd = false;
+    let replyModel: ChatJob['restoredReplyModel'];
+    let leadUser: ChatJob['leadUser'];
+    for (let i = 1; i < rows.length; i++) {
+      const raw = rows[i].trim();
+      if (!raw) continue;
+      let ev: Record<string, unknown> | undefined;
+      try { ev = JSON.parse(raw); } catch { /* 断电可能只写完一部分 */ }
+      if (i === 1 && ev && '__lead__' in ev && Object.keys(ev).length === 1) {
+        const user = ev.__lead__ as { id?: unknown; content?: unknown; at?: unknown } | null;
+        if (typeof user?.content === 'string' && user.content.trim() &&
+            typeof user.at === 'number' && Number.isFinite(user.at) && user.at >= 0) {
+          leadUser = {
+            role: 'user',
+            id: typeof user.id === 'string' && user.id.length <= 256 ? user.id : undefined,
+            content: user.content,
+            at: user.at,
+          };
+        }
+        continue;
       }
-    });
+      if (ev?.__ack__ === 1 && Object.keys(ev).length === 1) {
+        if (hasEnd) acked = true;
+        continue;
+      }
+      if (hasEnd) continue;
+      // 损坏的一行也占一个序号。原样重放会使客户端永远重连到同一行，直接删掉又会跳过下一帧。
+      if (!ev || typeof ev.type !== 'string') {
+        lines.push(BROKEN_EVENT);
+        continue;
+      }
+      if (ev.type !== 'end') {
+        lines.push(raw);
+        continue;
+      }
+      hasEnd = true;
+      const model = ev.replyModel as Partial<NonNullable<typeof replyModel>> | undefined;
+      if (typeof model?.model === 'string' && typeof model.provider === 'string') {
+        replyModel = { provider: model.provider, model: model.model, ...(model.fallback === true ? { fallback: true } : {}) };
+      }
+      lines.push(JSON.stringify({ type: 'end', replyModel }));
+    }
     const tail: string[] = [];
     if (!hasEnd) {
       // 被重启打断、没有 end → 补诚实收尾 + end，让前端把"已生成部分"完整呈现、并知道该怎么继续。
@@ -111,7 +141,10 @@ export function parsePersistedRows(rows: string[], now: number): ParsedPersisted
         profileDir: (typeof m.profileDir === 'string' && m.profileDir) || 'default',
         convId: typeof m.convId === 'string' ? m.convId : '',
         model: typeof m.model === 'string' ? m.model : '(未知)',
+        assistantAt: typeof m.assistantAt === 'number' && Number.isFinite(m.assistantAt) && m.assistantAt > 0 ? m.assistantAt : undefined,
+        replyModel,
       },
+      ...(leadUser ? { leadUser } : {}),
       lines,
       acked,
       tail,
@@ -130,7 +163,7 @@ function materialize(parsed: ParsedPersistedJob, file: string): ChatJob {
   if (parsed.tail.length) {
     lines.push(...parsed.tail);
     try {
-      fs.appendFileSync(file, parsed.tail.join('\n') + '\n');
+      fs.appendFileSync(file, '\n' + parsed.tail.join('\n') + '\n');
     } catch {
       /* 补写失败不影响内存里这份已补好的 */
     }
@@ -142,6 +175,10 @@ function materialize(parsed: ParsedPersistedJob, file: string): ChatJob {
     profileDir: parsed.meta.profileDir,
     convId: parsed.meta.convId,
     model: parsed.meta.model,
+    assistantAt: parsed.meta.assistantAt,
+    leadUser: parsed.leadUser,
+    convTitle: parsed.leadUser?.content.trim().slice(0, 24) || undefined,
+    restoredReplyModel: parsed.meta.replyModel,
     lines,
     done: true,
     subs: new Set(),
@@ -187,8 +224,6 @@ export function scanPersistedDir(
   } catch {
     return out;
   }
-  const DAY_MS = 24 * 60 * 60 * 1000;
-  const UNACKED_KEEP_MS = 7 * DAY_MS;
   const entries = names
     .map((f) => {
       try {
@@ -217,7 +252,7 @@ export function scanPersistedDir(
       out.indexed.push(parsed.meta);
       continue;
     }
-    if (Date.now() - mtime > (text.includes('"__ack__"') ? DAY_MS : UNACKED_KEEP_MS)) {
+    if (Date.now() - mtime > (parsed.acked ? DAY_MS : EXPIRED_UNREAD_MS)) {
       try {
         fs.unlinkSync(p);
       } catch {
@@ -241,7 +276,10 @@ export function scanPersistedDir(
  * 这里用同一把尺（同一份 mtime 判据、同一条坏文件就地清规则），只做清理、不恢复进内存；每小时巡一次。
  * 返回被清掉的作业 id（调用方据此从 persistedIndex 里撤掉，listForUser 绝不列出捞不回来的作业）。
  */
-export function sweepPersistedDir(dir: string, now = Date.now(), reconcile: (job: ChatJob) => boolean = () => true): { removed: string[] } {
+export function sweepPersistedDir(
+  dir: string, now = Date.now(), reconcile: (job: ChatJob) => boolean = () => true,
+  protectedJob?: (id: string) => boolean,
+): { removed: string[] } {
   const removed: string[] = [];
   let names: string[];
   try {
@@ -249,25 +287,26 @@ export function sweepPersistedDir(dir: string, now = Date.now(), reconcile: (job
   } catch {
     return { removed };
   }
-  const DAY_MS = 24 * 60 * 60 * 1000;
-  const UNACKED_KEEP_MS = 7 * DAY_MS;
   for (const f of names) {
     const full = path.join(dir, f);
     const id = f.slice(0, -'.ndjson'.length);
     try {
-      const mtime = fs.statSync(full).mtimeMs;
+      if (protectedJob?.(id)) continue;
+      const { mtimeMs: mtime, size } = fs.statSync(full);
+      // 两档都还没到期的大任务无需每小时整份读入解析。启动和按需恢复仍会核对内容。
+      if (now - mtime <= DAY_MS && size > 64 * 1024) continue;
       let text = '';
       try {
         text = fs.readFileSync(full, 'utf8');
       } catch {
         continue; // 读不动就下次再说（与启动扫描同口径）
       }
-      const expired = now - mtime > (text.includes('"__ack__"') ? DAY_MS : UNACKED_KEEP_MS);
       const parsed = parsePersistedRows(text.split('\n').filter(Boolean), now);
       if (!parsed) {
         quarantinePersistedFile(full);
         continue;
       }
+      const expired = now - mtime > (parsed.acked ? DAY_MS : EXPIRED_UNREAD_MS);
       if (!expired || !reconcile(materialize(parsed, full))) continue;
       fs.unlinkSync(full);
       removed.push(id);
@@ -285,11 +324,11 @@ export function sweepPersistedDir(dir: string, now = Date.now(), reconcile: (job
 export function startPersistedSweep(
   dir: string,
   onRemoved: (ids: string[]) => void,
-  opts: { everyMs?: number; onError?: (e: Error) => void; reconcile?: (job: ChatJob) => boolean } = {},
+  opts: { everyMs?: number; protectedJob?: (id: string) => boolean; onError?: (e: Error) => void; reconcile?: (job: ChatJob) => boolean } = {},
 ): NodeJS.Timeout {
   const timer = setInterval(() => {
     try {
-      const { removed } = sweepPersistedDir(dir, Date.now(), opts.reconcile);
+      const { removed } = sweepPersistedDir(dir, Date.now(), opts.reconcile, opts.protectedJob);
       if (removed.length) onRemoved(removed);
     } catch (e) {
       opts.onError?.(e as Error);

@@ -25,7 +25,8 @@ import { isPublicMode, resolveAppDataRoot, ensureDir } from '../config/paths.js'
 import { engineSpawnConfig, buildProviders, buildHarnessContext, onChildLines, stopEngineTree } from '../core/engine-run.js';
 import { setSSE } from '../core/http.js';
 import { buildUserScopedPermit } from '../runtime/capability-permit.js';
-import { mintJobWorkspace } from '../runtime/job-workspace.js'; // T105：这趟 RPA 活归谁——引擎带作业号回调 /api/browser/* 时据此判归属
+import { bindFileLease } from '../runtime/file-lease.js';
+import { mintJobWorkspace, resolveJobWorkspace, unregisterJobWorkspace } from '../runtime/job-workspace.js'; // T105：这趟 RPA 活归谁——引擎带作业号回调 /api/browser/* 时据此判归属
 import { safeSeg } from '../core/strbits.js';
 import path from 'node:path';
 import { listBrowse } from './browse.js';
@@ -160,7 +161,7 @@ async function stopEngineOf(flowId: string): Promise<boolean> {
  * ② stdin 'error'（子进程早夭后写入的异步 EPIPE/流生命周期码）局部吞掉、交 close 兜底出回执——
  *    全局安全网（index.ts + core/benign-errors.ts）只是最后一道，绝不靠它兜底日常路径。
  */
-export function runRpaEngine(sub: string, payload: unknown, idleMs = 30_000, onLine?: (line: string) => void, trackKey?: string, ws?: string, fsRoot?: string | null): Promise<{ ok: boolean; data?: unknown; error?: string }> {
+export function runRpaEngine(sub: string, payload: unknown, idleMs = 30_000, onLine?: (line: string) => void, trackKey?: string, ws?: string, fsRoot?: string | null, owner?: { username: string; profileDir: string }): Promise<{ ok: boolean; data?: unknown; error?: string }> {
   // 工作区隔离（黑盒报告 BUG-17）：ws 随负载下发给引擎 FlowStore——各工作区只见自己的流程；
   // 缺省（本机/管理员）不带 ws → 原目录，存量零迁移、单机体验不变。
   const body = ws && payload && typeof payload === 'object' && !Array.isArray(payload)
@@ -179,27 +180,58 @@ export function runRpaEngine(sub: string, payload: unknown, idleMs = 30_000, onL
     const leaveInflight = enterInflight('rpa'); // T94：关停时算作「在跑的活」——三条收尾路径都注销（幂等）
     const ctx: RunCtx = { child, stopRequested: false, startedAt: Date.now(), partial: [] };
     if (trackKey) runningChildren.set(trackKey, ctx);
-    const untrack = (): void => { if (trackKey && runningChildren.get(trackKey) === ctx) runningChildren.delete(trackKey); }; // 只撤自己的：同一条流程可能已经又跑起来了
+    let settled = false;
+    const data = body as Record<string, unknown> | undefined;
+    const job = typeof data?.job_id === 'string' ? data.job_id : '';
+    const jobOwner = job && owner ? resolveJobWorkspace(job) : null;
+    const managed = !!(jobOwner && owner && jobOwner.username === owner.username && jobOwner.workspaceKey === ws);
+    const lease = managed && owner && (sub === 'run' || sub === 'run-step')
+      ? bindFileLease(job, owner, child, data?.capabilityPermit, () =>
+        !settled && !ctx.stopRequested && (!trackKey || runningChildren.get(trackKey) === ctx))
+      : undefined;
+    function release() {
+      settled = true;
+      lease?.release();
+      if (managed) unregisterJobWorkspace(job);
+      watchdog.stop();
+      leaveInflight();
+      // 同一个 key 可能已被下一轮接管，不能误删新一轮的停止标记。
+      if (trackKey && runningChildren.get(trackKey) === ctx) {
+        runningChildren.delete(trackKey);
+        if (ctx.stopRequested) clearOperateStopFlag(trackKey);
+      }
+    }
     let err = '';
     let began = false; // 有没有哪一步开始跑过
     let final: EngineFinal | null = null;
     const soFar = (): Record<string, unknown> => ({ startedAt: ctx.startedAt, steps: ctx.partial, not_started: !began });
     const aborted = (how: '__stopped' | '__timeout'): { ok: true; data: unknown } => ({ ok: true, data: { [how]: true, ...soFar() } });
-    // ★铁律 0（T130）：原先是一把**固定 600 秒硬铡刀**——到点无条件 kill、回一句「RPA 操作超时」，已跑完的步骤全丢
-    //   （不落账、不通知、不审计），12 步 × 每步 70 秒的**正常**流程必被腰斩。换成「连续 idleMs 一声不吭才判死」：
-    //   正在真干活就绝不打断（长步的心跳由引擎 rpa run 分支注入的 set_task_event 吐出·T122），判死时也把
-    //   已跑完的步骤如实带回来（__timeout），交路由层走与手动停止完全同一条收尾路落账。别的子命令没有步骤可带，如实说没完成。
-    const watchdog = createIdleWatchdog(idleMs, () => {
-      stopEngineTree(child);
-      leaveInflight();                                        // 幂等：漏调＝关停永远等不到在途归零
-      untrack();
-      const waited = idleMs < 60_000 ? `${Math.round(idleMs / 1000)} 秒` : `${Math.round(idleMs / 60_000)} 分钟`;
-      resolve(sub === 'run' ? aborted('__timeout') : { ok: false, error: noAnswer(sub, `引擎 ${waited}没有回应，已经中断`) });
-    });
+    function finish(code: number | null, signal: string | null, idle = false) {
+      if (settled) return;
+      const rest = lines.takeRest().trim();
+      if (rest) takeLine(rest);
+      release();
+      if (idle) stopEngineTree(child);
+      if (sub === 'list' && final) return resolve(listReply(final));
+      if (final?.type === 'result') return resolve({ ok: true, data: final.data });
+      if (ctx.stopRequested) return resolve(aborted('__stopped'));
+      if (idle && !final) {
+        const waited = idleMs < 60_000 ? `${Math.round(idleMs / 1000)} 秒` : `${Math.round(idleMs / 60_000)} 分钟`;
+        return resolve(sub === 'run' ? aborted('__timeout') : { ok: false, error: noAnswer(sub, `引擎 ${waited}没有回应，已经中断`) });
+      }
+      const exited = `引擎中途退出了（${signal || `退出码 ${code}`}）`;
+      const why = final ? final.error || 'RPA 操作失败'
+        : code === 0 ? noAnswer(sub, '引擎回的结果读不出来')
+        : err.slice(0, 300) || (sub === 'run' ? exited : noAnswer(sub, exited));
+      resolve({ ok: false, error: why, ...(sub === 'run' ? { data: soFar() } : {}) });
+    }
+    const startupMs = sub === 'run' ? Math.max(3000, idleMs) : idleMs;
+    const watchdog = createIdleWatchdog(idleMs, () => finish(null, null, true), startupMs);
     // 一行一条，到齐一行处理一行。最后那行结果可能有好几 MB，所以不攒着、也不截尾巴
     const takeLine = (line: string): void => {
       const got = finalOf(line);
-      if (got) { final = got; return; }
+      if (settled) return;
+      if (got) { final = got; watchdog.finish(); return; }
       began ||= anyStepBegan(line);
       ctx.partial.push(...collectPartialSteps(line));
       try { onLine?.(line); } catch { /* 转发异常不连累执行 */ }
@@ -209,37 +241,17 @@ export function runRpaEngine(sub: string, payload: unknown, idleMs = 30_000, onL
     child.stderr.on('data', (c: string) => { err = appendCapped(err, c, RPA_ERR_CAP); watchdog.touch(); }); // 引擎进度也可能走 stderr
     // BUG-26 局部护栏①：spawn 失败（ENOENT 等）——普通失败回执（close 也会跟着来，Promise 二次 resolve 被忽略，不重复记账）
     child.on('error', (e) => {
-      watchdog.stop();
-      leaveInflight();
-      untrack();
+      if (settled) return;
+      release();
       resolve({ ok: false, error: '引擎子进程启动失败：' + e.message });
     });
-    // BUG-26 局部护栏②：子进程秒退后 stdin 写入的异步 EPIPE/WRITE_AFTER_END——吞掉，交 close 出回执
-    child.stdin.on('error', () => { /* 早夭子进程的 stdin 异步错不值得任何动静 */ });
-    child.on('close', (code, signal) => {
-      watchdog.stop();
-      leaveInflight();
-      untrack();
-      const rest = lines.takeRest().trim();
-      if (rest) takeLine(rest);
-      // 谁写谁删：旧进程一退就清旗。留着的话，用户停完马上再执行，新的一次第一步就会被旧旗停掉。
-      if (trackKey && ctx.stopRequested) clearOperateStopFlag(trackKey);
-      // ★ P1-01：用户手动停止（stopRequested）→ 结构化 stopped 结果，绝不再拼「退出码 null」；已收到的步骤交路由层补写终态账。
-      //   引擎在宽限期内自己收完尾的（已落「被停止」的账、结果也吐出来了），走下面的正常结果路，不重复记账。
-      if (sub === 'list' && final) { resolve(listReply(final)); return; }
-      if (final?.type === 'result') { resolve({ ok: true, data: final.data }); return; }
-      if (ctx.stopRequested) { resolve(aborted('__stopped')); return; }
-      const exited = `引擎中途退出了（${signal || `退出码 ${code}`}）`;
-      const why = final ? final.error || 'RPA 操作失败'
-        : code === 0 ? noAnswer(sub, '引擎回的结果读不出来')
-        : err.slice(0, 300) || (sub === 'run' ? exited : noAnswer(sub, exited));
-      resolve({ ok: false, error: why, ...(sub === 'run' ? { data: soFar() } : {}) }); // 跑到一半没了的，做完的步骤和文件也要留下来
-    });
+    child.stdin.on('error', () => { /* 子进程早退时以 close 的结果为准 */ });
+    child.on('close', (code, signal) => finish(code, signal));
     try {
-      child.stdin.write(JSON.stringify(body));
-      child.stdin.end();
+      child.stdin.end(JSON.stringify(lease ? { ...data, fileLease: lease.key } : body));
     } catch (e) {
-      leaveInflight();
+      release();
+      stopEngineTree(child);
       resolve({ ok: false, error: (e as Error).message });
     }
   });
@@ -265,7 +277,7 @@ export function createRpaRouter(deps: RpaRouterDeps = {}): Router {
   /** 带工作区隔离的执行入口（BUG-17）：从 res 取当前用户 workspaceKey 随负载下发。 */
   function run(res: import('express').Response, sub: string, payload: unknown, timeoutMs?: number, onLine?: (line: string) => void, trackKey?: string) {
     const a = getAuth(res);
-    return runEngine(sub, payload, timeoutMs, onLine, trackKey, a?.workspaceKey || '', a ? rpaUserFsRoot(a) : null);
+    return runEngine(sub, payload, timeoutMs, onLine, trackKey, a?.workspaceKey || '', a ? rpaUserFsRoot(a) : null, a || undefined);
   }
 
   // ── 团队模板库 + 可见性（2026-08-19）：自定义模板固定放管理员工作区（team 库·全员共用），
@@ -873,12 +885,7 @@ export function createRpaRouter(deps: RpaRouterDeps = {}): Router {
     //   面板右栏逐步点亮（长流程不再干等）；不带则走原 JSON 一次性返回（API/测试零回归）。
     const wantsSSE = String(req.headers.accept || '').includes('text/event-stream');
     const send = (obj: unknown): void => { try { res.write(`data: ${JSON.stringify(obj)}\n\n`); } catch { /* 客户端断开 */ } };
-    if (wantsSSE) {
-      setSSE(res);
-      // 一步可能跑几分钟，这期间没有数据可发。反向代理一般 60 秒没数据就掐断连接，所以隔一会儿发一行注释（前端不理会它）
-      const beat = setInterval(() => { if (res.writableEnded || res.destroyed) clearInterval(beat); else res.write(': keep-alive\n\n'); }, 25_000);
-      beat.unref();
-    }
+    if (wantsSSE) setSSE(res);
     const onLine = (line: string): void => {
       try {
         const ev = JSON.parse(line) as { type?: string; step?: unknown };

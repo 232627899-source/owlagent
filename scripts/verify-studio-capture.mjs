@@ -188,8 +188,10 @@ async function scenario(browser, kind) {
 
 const cases = ['database-close', 'screen-close', 'camera-close', 'mic-close', 'camera-tab', 'ended', 'repeat', 'dual-start-error', 'screen-record', 'camera-record'];
 let failed = 0;
-for (const type of [chromium, webkit]) {
-  const browser = await type.launch();
+const selected = process.argv[3] || 'both';
+assert.ok(['chromium', 'webkit', 'both'].includes(selected), 'expected chromium, webkit or both');
+for (const type of [chromium, webkit].filter(b => selected === 'both' || selected === b.name())) {
+  const browser = await type.launch({ executablePath: type === chromium ? process.env.OWLAGENT_TEST_CHROME || undefined : undefined });
   try {
     for (const kind of cases) {
       try { await scenario(browser, kind); console.log('PASS', type.name(), kind); }

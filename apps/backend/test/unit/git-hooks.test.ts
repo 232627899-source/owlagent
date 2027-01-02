@@ -20,11 +20,10 @@ import { fileURLToPath } from 'node:url';
 import { copyDirSync } from '../../src/core/copy-dir.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
-const sh = process.platform === 'win32';
 const tmpDirs: string[] = [];
 
 function tmp(prefix: string): string {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'git ' + prefix));
   tmpDirs.push(d);
   return d;
 }
@@ -97,7 +96,7 @@ function runCommitMsg(message: string, env: Record<string, string> = {}) {
 /**
  * 跑一条 git —— **一律 shell:false**。
  *
- * 2026-09-07 实测到的假绿：这几条用例原先用 `shell: sh`（Windows 上＝true），而 shell:true 只做字符串
+ * 2026-09-07 实测到的假绿：这几条用例原先用 `shell: false, windowsHide: true`（Windows 上＝true），而 shell:true 只做字符串
  * 拼接、不加引号，于是 `-m '起底：后端 1/1 · 引擎 1/1 · 前端 1/1'` 被 cmd 在空格处劈成七八个参数，
  * git 报 `pathspec '1/1' did not match…`、退 1 → realRepo 返回 null → 依赖它的**五条**用例
  * 全部打着「本机 git 不可用」跳过，一条都没真跑过（而本机 git 明明是好的）。
@@ -200,10 +199,10 @@ test('T92 钩子 5：文档类提交免检放行（继承 T151 钩子 5 的意�
 
 test('T151 钩子 6：pre-push 逃生口跳过门禁并只留一行日志', () => {
   const logDir = tmp('owl-hooks-log-');
-  const r = spawnSync('node', ['scripts/git-hooks/pre-push.mjs'], {
+  const r = spawnSync(process.execPath, ['scripts/git-hooks/pre-push.mjs'], {
     cwd: root,
     encoding: 'utf8',
-    shell: sh,
+    shell: false, windowsHide: true,
     env: { ...process.env, OWL_HOOKS_SKIP: '1', OWL_HOOKS_LOG_DIR: logDir },
   });
   assert.equal(r.status, 0, `逃生口必须放行：\n${r.stdout}${r.stderr}`);
@@ -220,10 +219,10 @@ test('T151 钩子 7：commit-msg 逃生口同样留痕一行', () => {
   const dir = tmp('owl-hooks-msg2-');
   const file = path.join(dir, 'COMMIT_EDITMSG');
   fs.writeFileSync(file, `随便写点什么 ${denyWords()[0]}`, 'utf8'); // 明知含品牌词，验证逃生口确实绕过判定
-  const r = spawnSync('node', ['scripts/git-hooks/commit-msg.mjs', file], {
+  const r = spawnSync(process.execPath, ['scripts/git-hooks/commit-msg.mjs', file], {
     cwd: root,
     encoding: 'utf8',
-    shell: sh,
+    shell: false, windowsHide: true,
     env: { ...process.env, OWL_HOOKS_SKIP: '1', OWL_HOOKS_LOG_DIR: logDir },
   });
   assert.equal(r.status, 0, '逃生口必须放行');
@@ -234,8 +233,8 @@ test('T151 钩子 7：commit-msg 逃生口同样留痕一行', () => {
 
 test('T151 钩子 8：install-hooks 在非 git 目录只跳过，绝不让 npm install 失败', () => {
   const dir = tmp('owl-hooks-nogit-');
-  const r = spawnSync('node', ['scripts/install-hooks.mjs', '--root', dir], {
-    cwd: root, encoding: 'utf8', shell: sh,
+  const r = spawnSync(process.execPath, ['scripts/install-hooks.mjs', '--root', dir], {
+    cwd: root, encoding: 'utf8', shell: false, windowsHide: true,
   });
   assert.equal(r.status, 0, 'prepare 钩子在非 git 目录必须 exit 0（装依赖不许被门禁拖垮）');
   assert.match(`${r.stdout}${r.stderr}`, /跳过安装/);
@@ -250,8 +249,8 @@ test('T151 钩子 9：install-hooks 在真 git 仓库把 core.hooksPath 指到 s
     t.skip('本机 git 不可用，core.hooksPath 正向用例未跑');
     return;
   }
-  const r = spawnSync('node', ['scripts/install-hooks.mjs', '--root', dir], {
-    cwd: root, encoding: 'utf8', shell: sh,
+  const r = spawnSync(process.execPath, ['scripts/install-hooks.mjs', '--root', dir], {
+    cwd: root, encoding: 'utf8', shell: false, windowsHide: true,
   });
   assert.equal(r.status, 0);
   const got = git(dir, ['config', '--get', 'core.hooksPath']);
@@ -378,7 +377,7 @@ test('T92 钩子 21：提交骨架不许走 commit.template——那条 config �
   assert.ok(!init.error && init.status === 0, `git init 失败：${init.stderr || ''}`);
   // 先把「旧版会设的那条」手工设上，模拟已经被旧版 install-hooks 装过的机器/worktree。
   git(dir, ['config', 'commit.template', '.gitmessage']);
-  const r = spawnSync('node', ['scripts/install-hooks.mjs', '--root', dir], { cwd: root, encoding: 'utf8', shell: sh });
+  const r = spawnSync(process.execPath, ['scripts/install-hooks.mjs', '--root', dir], { cwd: root, encoding: 'utf8', shell: false, windowsHide: true });
   assert.equal(r.status, 0, 'prepare 钩子任何情况下都必须 exit 0');
   const got = git(dir, ['config', '--get', 'commit.template']);
   assert.equal((got.stdout || '').trim(), '', '装钩子时必须把我们自己设的 commit.template=.gitmessage 拆掉（它是个哑雷）');
@@ -389,7 +388,7 @@ test('T92 钩子 22：没有 .gitmessage 的工作副本里，git commit 照样�
   const dir = realRepo('owl-hooks-tplfatal-');
   // 副本里没有 .gitmessage（realRepo 只拷 scripts/ 与词表）。装一遍钩子，再走**编辑器模式**提交：
   // 旧实现在这一步是 `fatal: could not read '.gitmessage'`、exit 128，提交彻底做不成（真机复现过）。
-  spawnSync('node', ['scripts/install-hooks.mjs', '--root', dir], { cwd: root, encoding: 'utf8', shell: sh });
+  spawnSync(process.execPath, ['scripts/install-hooks.mjs', '--root', dir], { cwd: root, encoding: 'utf8', shell: false, windowsHide: true });
   assert.ok(!fs.existsSync(path.join(dir, '.gitmessage')), '前提先自证：这个副本里确实没有模板文件');
   fs.writeFileSync(path.join(dir, 'scripts', 'note.txt'), 'x\n', 'utf8');
   git(dir, ['add', '-A']);
@@ -411,7 +410,7 @@ test('T92 钩子 23：prepare-commit-msg 只在不带 -m 时带骨架，带 -m �
 
   // 来源为空＝普通 git commit（要开编辑器）：骨架必须带出来。
   fs.writeFileSync(msgFile, '', 'utf8');
-  const a = spawnSync('node', ['scripts/git-hooks/prepare-commit-msg.mjs', msgFile], { cwd: dir, encoding: 'utf8', shell: sh });
+  const a = spawnSync(process.execPath, ['scripts/git-hooks/prepare-commit-msg.mjs', msgFile], { cwd: dir, encoding: 'utf8', shell: false, windowsHide: true });
   assert.equal(a.status, 0);
   const withTpl = fs.readFileSync(msgFile, 'utf8');
   assert.match(withTpl, /验证三段/, `骨架必须带出来：\n${withTpl}`);
@@ -497,10 +496,10 @@ test('T92 钩子 26：两个注入口没有 OWL_HOOKS_TEST=1 一律不生效（�
   fs.writeFileSync(path.join(mergeDir, 'MERGE_HEAD'), 'deadbeef\n', 'utf8');
   const logDir = tmp('owl-hooks-injlog-');
   const run = (env: Record<string, string>) => {
-    const r = spawnSync('node', ['scripts/git-hooks/commit-msg.mjs', msgFile], {
+    const r = spawnSync(process.execPath, ['scripts/git-hooks/commit-msg.mjs', msgFile], {
       cwd: dir,
       encoding: 'utf8',
-      shell: sh,
+      shell: false, windowsHide: true,
       env: {
         ...process.env,
         OWL_HOOKS_SKIP: '',

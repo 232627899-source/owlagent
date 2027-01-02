@@ -13,7 +13,7 @@ test('stability-24·次序闸：X-OwlAgent-Job 响应头必须先于 setSSE（fl
   const headerIdx = src.indexOf("res.setHeader('X-OwlAgent-Job', jobId)");
   assert.ok(headerIdx > 0, '作业号响应头必须在（stability-24 的断流接回全靠它先到）');
   // 同一个路由处理函数里，这行之后最近的一次 setSSE 调用必须出现在它**之后**
-  const sseIdx = src.indexOf('setSSE(res)', headerIdx);
+  const sseIdx = src.indexOf("setSSE(res, 'job')", headerIdx);
   assert.ok(sseIdx > headerIdx, 'setSSE（内含 flushHeaders）必须排在 setHeader 之后——反过来会在 e2e 真机上把发送链挂死');
 });
 

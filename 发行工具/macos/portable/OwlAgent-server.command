@@ -10,7 +10,7 @@ for option; do
         -h|--help)
             /bin/cat <<'USAGE'
 OwlAgent  ·  Mac 云服务器版
-  /bin/bash "OwlAgent-server.command" [--check] [--app "$HOME/Applications/OwlAgent-QA22"]
+  /bin/bash "OwlAgent-server.command" [--check] [--app "$HOME/Applications/OwlAgent-QA24"]
 
   --check     只核对程序、目录、账号记录、端口及进程，不创建数据目录，不启动服务。
   --app 路径  选择便携版根目录或 OwlAgent.app。 Choose an extracted folder or OwlAgent.app.
@@ -57,8 +57,8 @@ if [[ -z "$app" ]]; then
     here=$(cd -P -- "$(/usr/bin/dirname "$0")" && pwd -P)
     if [[ -f "$here/owlagent-version.json" && -f "$here/app/scripts/posix-launcher.mjs" ]]; then
         app=$here
-    elif [[ -d "$HOME/Applications/OwlAgent-QA22" && ! -L "$HOME/Applications/OwlAgent-QA22" ]]; then
-        app=$HOME/Applications/OwlAgent-QA22
+    elif [[ -d "$HOME/Applications/OwlAgent-QA24" && ! -L "$HOME/Applications/OwlAgent-QA24" ]]; then
+        app=$HOME/Applications/OwlAgent-QA24
     fi
 fi
 if [[ -z "$app" ]]; then

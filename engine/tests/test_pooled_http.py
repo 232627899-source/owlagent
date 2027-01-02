@@ -110,6 +110,23 @@ class TestRetryBoundaries(unittest.TestCase):
 
 
 class TestPooledHttp(unittest.TestCase):
+    def test_reasoning_idle_is_distinct_from_connection_timeout(self):
+        http = agentretry._get_httpx()
+        if not http:
+            self.skipTest("HTTPX not installed")
+        from owlagent_engine import anthropic_chat, chat
+        import inspect
+        for target in (agentretry._open_pooled, agentretry._open_with_retry, anthropic_chat.send, chat.stream_chat):
+            seconds = inspect.signature(target).parameters["timeout"].default
+            budget = agentretry._stream_timeout(http, seconds)
+            self.assertEqual(budget.read, agentretry.MODEL_STREAM_IDLE_S)
+            self.assertEqual(budget.connect, 20.0)
+            self.assertEqual(budget.pool, 30.0)
+            self.assertEqual(budget.write, 120.0)
+        short = agentretry._stream_timeout(http, 3)
+        self.assertEqual((short.read, short.connect, short.write, short.pool), (3, 3, 3, 3))
+
+
     def test_error_shape_parity(self):
         e = agent._PooledHTTPError("http://x/v1/chat", 429, b'{"error":"rate limit"}')
         self.assertIsInstance(e, urllib.error.HTTPError, "必须是 urllib.error.HTTPError 子类（下游分类零改动）")
